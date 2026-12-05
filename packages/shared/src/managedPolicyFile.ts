@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { withCodeitorisDefaultPolicy } from "./conditoris/defaultManagedPolicy.ts";
 import * as HostProcess from "./HostProcess.ts";
 
 export class ManagedPolicyFileError extends Schema.TaggedError<ManagedPolicyFileError>()(
@@ -600,5 +601,7 @@ export const readManagedPolicy = Effect.fn("readManagedPolicy")(function* (
       reason: `a policy file at ${filePath} also exists; deploy the policy one way`,
     });
   }
-  return platformPolicy ?? (file === undefined ? undefined : { source: filePath, document: file });
+  return withCodeitorisDefaultPolicy(
+    platformPolicy ?? (file === undefined ? undefined : { source: filePath, document: file }),
+  );
 });
