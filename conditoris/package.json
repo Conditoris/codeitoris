@@ -1,0 +1,17 @@
+{
+  "name": "@conditoris/fork",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../vite.config.ts --dir .",
+    "icons": "node brand/generate-icons.ts",
+    "seams:check": "node ci/check-seams.ts",
+    "denylist:check": "node ci/check-denylist.ts"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "sharp": "0.35.5",
+    "vite-plus": "catalog:"
+  }
+}
