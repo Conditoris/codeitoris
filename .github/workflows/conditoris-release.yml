@@ -1,0 +1,71 @@
+# Publishes the unsigned Windows installer and its update feed for a version tag. The desktop
+# app's updater reads latest.yml from this repository's latest release.
+name: Conditoris release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conditoris-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows installer
+    # Only tags a ruleset protects: anyone who can push a tag could otherwise ship an update.
+    if: github.ref_protected
+    runs-on: windows-latest
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not v<major>.<minor>.<patch>[-prerelease]."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Build the unsigned installer
+        shell: bash
+        env:
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+          CSC_LINK: ""
+          WIN_CSC_LINK: ""
+        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "${{ steps.version.outputs.version }}"
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(release/*.exe release/*.exe.blockmap release/latest.yml)
+          if [[ ! -f release/latest.yml || ${#files[@]} -lt 3 ]]; then
+            echo "::error::The build did not produce an installer, blockmap and latest.yml."
+            ls release
+            exit 1
+          fi
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+            --verify-tag --title "Codeitoris $VERSION" --generate-notes "${prerelease[@]}"

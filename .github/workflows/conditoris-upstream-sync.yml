@@ -1,0 +1,112 @@
+# Proposes upstream's latest main as a pull request. The branch is upstream's tip as is, so the
+# pull request shows the real merge and its conflicts; resolve them on the branch.
+name: Conditoris upstream sync
+
+on:
+  schedule:
+    - cron: "17 6 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conditoris-upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://github.com/pingdotgg/t3code.git
+  SYNC_BRANCH: upstream-sync
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # A personal token, because pushes made with GITHUB_TOKEN cannot change workflow files and
+      # do not start the checks on the pull request.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+      - name: Fetch upstream
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --no-tags --filter=blob:none upstream main
+          git fetch --no-tags origin "+refs/heads/$SYNC_BRANCH:refs/remotes/origin/$SYNC_BRANCH" || true
+      - name: Update the sync branch
+        id: branch
+        run: |
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "main already contains upstream/main."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+          # Commits on the branch that upstream lacks are someone's conflict resolution.
+          if git rev-parse --verify -q "origin/$SYNC_BRANCH" >/dev/null &&
+            ! git merge-base --is-ancestor "origin/$SYNC_BRANCH" upstream/main; then
+            echo "::notice::$SYNC_BRANCH has commits of its own; leaving it as it is."
+          else
+            git push --force origin "upstream/main:refs/heads/$SYNC_BRANCH"
+          fi
+      - name: Trial merge
+        id: merge
+        if: steps.branch.outputs.needed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git merge --no-commit --no-ff upstream/main >/dev/null; then
+            echo "conflicts=" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "conflicts<<EOF"
+              git diff --name-only --diff-filter=U
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+          git merge --abort || true
+      - name: Open or update the pull request
+        if: steps.branch.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+        run: |
+          set -euo pipefail
+          upstream_sha="$(git rev-parse --short upstream/main)"
+          {
+            echo "Merges upstream main ($upstream_sha) into main."
+            echo
+            if [[ -n "$CONFLICTS" ]]; then
+              echo "The merge conflicts in these files:"
+              echo
+              while IFS= read -r file; do echo "- \`$file\`"; done <<< "$CONFLICTS"
+              echo
+              echo "Resolve them on \`$SYNC_BRANCH\` by merging main into it. For a file listed in"
+              echo "\`conditoris/SEAMS.md\`, take upstream's version and re-apply the patch described there."
+            else
+              echo "The merge is clean. Merge with a merge commit, not a squash, so upstream's history stays."
+            fi
+          } > "$RUNNER_TEMP/body.md"
+          cp "$RUNNER_TEMP/body.md" "$GITHUB_STEP_SUMMARY"
+          number="$(gh pr list --head "$SYNC_BRANCH" --base main --state open --json number --jq '.[0].number')"
+          if [[ -n "$number" ]]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$SYNC_BRANCH" --base main \
+              --title "chore: sync upstream main" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          if [[ -n "$CONFLICTS" ]]; then
+            while IFS= read -r file; do
+              echo "::error file=$file::Merging upstream main conflicts in $file."
+            done <<< "$CONFLICTS"
+            exit 1
+          fi
