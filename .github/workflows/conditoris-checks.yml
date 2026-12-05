@@ -1,0 +1,150 @@
+# Checks that keep the fork mergeable with upstream and safe to publish. Upstream's own CI
+# runs on Blacksmith runners this repository does not have.
+name: Conditoris checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conditoris-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  UPSTREAM_URL: https://github.com/pingdotgg/t3code.git
+
+jobs:
+  seams:
+    name: Seam allowlist
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Fetch upstream
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --no-tags --filter=blob:none upstream main
+      - name: Check changed upstream files against SEAMS.md
+        run: node conditoris/ci/check-seams.ts upstream/main
+
+  public-content:
+    name: Secrets and denylist
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch upstream
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --no-tags upstream main
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      # Only commits the fork added: upstream's history is upstream's to clean.
+      - name: Scan the fork's commits for secrets
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose \
+            --log-opts="$(git merge-base HEAD upstream/main)..HEAD" .
+      - name: Scan the fork's changes for denylisted text
+        env:
+          CONDITORIS_DENYLIST: ${{ secrets.CONDITORIS_DENYLIST }}
+        run: node conditoris/ci/check-denylist.ts upstream/main
+
+  verify:
+    name: Typecheck, lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Format and lint
+        run: vp check
+      - name: Unused code and dependencies
+        run: vp run knip:check
+      - name: Translations
+        run: vp run i18n:check
+      - name: Typecheck
+        run: vp run typecheck
+      - name: Test
+        run: vp run test
+
+  windows-package:
+    name: Windows package
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Build the unsigned installer
+        shell: bash
+        env:
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: Conditoris/codeitoris
+          CSC_LINK: ""
+        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version 0.0.0-ci.${{ github.run_number }} --keep-stage
+      # An unsigned build must name no publisher, or electron-updater would demand a signature
+      # it cannot find and refuse every update.
+      - name: Check the installer and its update config
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls release
+          compgen -G "release/Codeitoris-*.exe" >/dev/null
+          if compgen -G "release/*T3*" >/dev/null; then
+            echo "::error::An artifact still carries the upstream name."
+            exit 1
+          fi
+          config="$(find "$(node -p 'require("node:os").tmpdir()')" -path '*win-unpacked/resources/app-update.yml' -print -quit)"
+          cat "$config"
+          grep -q '^owner: Conditoris$' "$config"
+          grep -q '^repo: codeitoris$' "$config"
+          if grep -q publisherName "$config"; then
+            echo "::error::app-update.yml names a publisher, so updates would require a signature."
+            exit 1
+          fi
