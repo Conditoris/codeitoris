@@ -15,6 +15,12 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     console.log("[server-compile-cache] Skipping untrusted bundle");
     return;
   }
+  // Codeitoris builds Windows on Windows, where upstream cross-builds it on Linux and never ships
+  // the cache. Its files would break the Windows payload file limit.
+  if (electronPlatformName === "win32") {
+    console.log("[server-compile-cache] Skipping Windows, as upstream's Linux-hosted build does");
+    return;
+  }
   const targetArch = ["ia32", "x64", "armv7l", "arm64", "universal"][arch];
   const runsWithRosetta =
     electronPlatformName === "darwin" &&
