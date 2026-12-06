@@ -34,7 +34,6 @@ jobs:
           sparse-checkout-cone-mode: false
           fetch-depth: 0
           filter: blob:none
-          persist-credentials: false
       - name: Fetch upstream
         run: |
           git remote add upstream "$UPSTREAM_URL"
@@ -56,7 +55,6 @@ jobs:
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
           sparse-checkout-cone-mode: false
           fetch-depth: 0
-          persist-credentials: false
       - name: Fetch upstream
         run: |
           git remote add upstream "$UPSTREAM_URL"
@@ -94,7 +92,6 @@ jobs:
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
           sparse-checkout-cone-mode: false
-          persist-credentials: false
       - uses: ./.github/actions/setup-ci-deps
       - name: Format and lint
         run: vp check
@@ -120,7 +117,6 @@ jobs:
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
           sparse-checkout-cone-mode: false
-          persist-credentials: false
       - uses: ./.github/actions/setup-ci-deps
       - name: Build the unsigned installer
         shell: bash

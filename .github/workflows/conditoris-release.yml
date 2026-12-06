@@ -32,7 +32,17 @@ jobs:
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
           sparse-checkout-cone-mode: false
-          persist-credentials: false
+      # persist-credentials: false makes checkout run `git submodule foreach` over upstream's
+      # .repos gitlinks, which fails, so the write token is dropped here instead.
+      - name: Drop the persisted token
+        shell: bash
+        run: |
+          git config --local --name-only --get-regexp '^(http\..*\.extraheader|includeif\..*)$' \
+            | xargs -r -n1 git config --local --unset-all
+          if git config --get-regexp 'extraheader' >/dev/null; then
+            echo "::error::checkout token is still configured"
+            exit 1
+          fi
       - name: Resolve version
         id: version
         shell: bash
