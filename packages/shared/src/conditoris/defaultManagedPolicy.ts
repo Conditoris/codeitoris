@@ -36,3 +36,8 @@ export function withCodeitorisDefaultPolicy<Found extends FoundPolicy>(
 ): Found | FoundPolicy | undefined {
   return found ?? { source: CODEITORIS_DEFAULT_POLICY_SOURCE, document: CODEITORIS_DEFAULT_POLICY };
 }
+
+/** Whether an administrator deployed `found`, as opposed to it being the built-in policy. */
+export function isDeployedPolicy(found: FoundPolicy | undefined): boolean {
+  return found !== undefined && found.document !== CODEITORIS_DEFAULT_POLICY;
+}

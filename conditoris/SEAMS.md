@@ -16,8 +16,10 @@ Fork-owned code lives in:
 - `conditoris/`: brand plugin, placeholder icons, CI checks and this file.
 - `packages/conditoris-client/`: the Conditoris backend client. Phase 0 ships only URL parsing; no
   app depends on it yet.
-- `apps/web/src/conditoris/`, `apps/server/src/conditoris/`, `packages/shared/src/conditoris/`,
-  `scripts/lib/conditoris/`: the code each patch below calls into.
+- `apps/web/src/conditoris/`, `apps/server/src/conditoris/`, `apps/desktop/src/conditoris/`,
+  `packages/shared/src/conditoris/`, `scripts/lib/conditoris/`: the code each patch below calls
+  into.
+- `.github/workflows/conditoris-*.yml`: the fork's CI and release workflows.
 
 ## Name, icons and identity
 
@@ -86,13 +88,38 @@ Codeitoris builds start with a built-in managed policy
 turns upstream workflows off and locks them off, and disables webhook tasks and T3 telemetry. It hides features without deleting their code, so upstream merges stay clean. A policy an
 administrator deploys replaces it whole.
 
-One side effect comes from upstream: a managed Windows desktop does not offer the WSL backend.
-Because the built-in policy is always present, Codeitoris on Windows never offers it.
-
 | File                                            | Why                                                          | Patch                                                                                                                  |
 | ----------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `packages/shared/src/managedPolicyFile.ts`      | Every app reads the policy here, and only from system paths. | The final return goes through `withCodeitorisDefaultPolicy`, which returns the built-in policy when no other is found. |
 | `packages/shared/src/managedPolicyFile.test.ts` | Upstream's tests expect no policy when none is deployed.     | Those cases expect the built-in policy instead.                                                                        |
+
+### WSL
+
+Upstream hides the WSL backend on any machine with a managed policy, because a server in WSL reads
+Linux's policy and never the Windows one. Codeitoris always has a policy, so without a patch WSL
+would never show. The built-in policy now doesn't count: WSL shows unless an administrator
+deployed a policy, in which case it stays hidden as upstream has it. I did not copy an
+administrator's policy into WSL. The user is root in their own distro and can change any file or
+binary there, so WSL cannot enforce a policy an administrator relies on.
+
+Inside WSL, the server is this fork's build, and it reads its policy through the same
+`readManagedPolicy`. With no `/etc/t3code/policy.json` it applies the built-in policy itself, so
+a WSL session is Claude-only with workflows off, the same as Windows. Before each WSL launch the
+desktop also writes the built-in policy to `/etc/t3code/policy.json` as root
+(`apps/desktop/src/conditoris/wslManagedPolicy.ts`). That file replaces the built-in policy whole,
+so a hand-edited copy would unlock other providers. The write puts it back before the desktop
+starts the server, and the server reads the policy only at startup. Someone who starts the server
+by hand in the distro, or patches the runtime under `~/.t3`, gets around both. That is fine for a
+policy that hides features; it is why administrator policies keep WSL off.
+
+| File                                            | Why                                                                                                        | Patch                                                                                                                                                                                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/wsl/DesktopWslEnvironment.ts` | Decides whether WSL is offered, and owns both steps that launch a server in WSL.                           | `makeIsAvailable` maps the policy through `policyAllowsWsl` instead of `found === undefined`. The layer's effect is piped through `withWslPolicy`, which writes the policy before `prepareRuntime` and `ensureNodePty` run. |
+| `packages/shared/package.json`                  | The desktop needs the built-in policy and `isDeployedPolicy`, and the package only exposes listed modules. | Exports `./conditoris/defaultManagedPolicy`.                                                                                                                                                                                |
+
+Release builds and the "Windows package" PR check build the Linux CLI archive in
+`.github/workflows/conditoris-wsl-runtime.yml` and pass it to the Windows build with
+`--wsl-runtime`. The PR check fails if the package lacks it.
 
 ## Hooks for later phases
 
