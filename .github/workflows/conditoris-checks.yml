@@ -107,6 +107,8 @@ jobs:
       - name: Show why typecheck failed
         if: failure()
         run: vp run --last-details
+      - name: Install the libsecret headers the browser secret helper builds against
+        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
       - name: Test
         run: vp run test
 
