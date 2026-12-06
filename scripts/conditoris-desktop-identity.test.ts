@@ -3,8 +3,12 @@ import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 
-import { createBuildConfig } from "../../build-desktop-artifact.ts";
-import { DESKTOP_APP_ID, DESKTOP_SCHEMES, withCodeitorisIdentity } from "./desktopIdentity.ts";
+import { createBuildConfig } from "./build-desktop-artifact.ts";
+import {
+  DESKTOP_APP_ID,
+  DESKTOP_SCHEMES,
+  withCodeitorisIdentity,
+} from "./lib/conditoris/desktopIdentity.ts";
 
 const releaseRepository = ConfigProvider.layer(
   ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "Conditoris/codeitoris" } }),

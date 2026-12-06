@@ -101,9 +101,9 @@ jobs:
         run: vp run i18n:check
       - name: Install the Electron runtime
         run: vp run --filter @t3tools/desktop ensure:electron
-      # The root script runs four checkers at once, more than a standard runner's memory holds.
+      # The server checker alone takes most of a standard runner's memory, so checkers run one at a time.
       - name: Typecheck
-        run: vp run -r --concurrency-limit 2 typecheck
+        run: vp run -r --concurrency-limit 1 typecheck
       - name: Show why typecheck failed
         if: failure()
         run: vp run --last-details
@@ -129,6 +129,8 @@ jobs:
         env:
           T3CODE_DESKTOP_UPDATE_REPOSITORY: Conditoris/codeitoris
           CSC_LINK: ""
+          # As upstream does for PR previews: skip the server compile cache, which runs the bundle.
+          T3CODE_DESKTOP_UNTRUSTED_BUNDLE: "true"
         run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version 0.0.0-ci.${{ github.run_number }} --keep-stage --verbose
       - name: List the packaged files
         if: failure()
