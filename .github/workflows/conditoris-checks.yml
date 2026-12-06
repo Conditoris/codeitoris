@@ -99,8 +99,14 @@ jobs:
         run: vp run knip:check
       - name: Translations
         run: vp run i18n:check
+      - name: Install the Electron runtime
+        run: vp run --filter @t3tools/desktop ensure:electron
+      # The root script runs four checkers at once, more than a standard runner's memory holds.
       - name: Typecheck
-        run: vp run typecheck
+        run: vp run -r --concurrency-limit 2 typecheck
+      - name: Show why typecheck failed
+        if: failure()
+        run: vp run --last-details
       - name: Test
         run: vp run test
 
@@ -123,7 +129,13 @@ jobs:
         env:
           T3CODE_DESKTOP_UPDATE_REPOSITORY: Conditoris/codeitoris
           CSC_LINK: ""
-        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version 0.0.0-ci.${{ github.run_number }} --keep-stage
+        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version 0.0.0-ci.${{ github.run_number }} --keep-stage --verbose
+      - name: List the packaged files
+        if: failure()
+        shell: bash
+        run: |
+          dir="$(find "$(node -p 'require("node:os").tmpdir()')" -maxdepth 4 -type d -name win-unpacked -print -quit)"
+          find "$dir" -type f | sed "s|^$dir/||" | sort
       # An unsigned build must name no publisher, or electron-updater would demand a signature
       # it cannot find and refuse every update.
       - name: Check the installer and its update config
