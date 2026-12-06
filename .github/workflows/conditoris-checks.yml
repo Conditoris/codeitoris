@@ -112,10 +112,19 @@ jobs:
       - name: Test
         run: vp run test
 
+  wsl-runtime:
+    name: WSL runtime
+    uses: ./.github/workflows/conditoris-wsl-runtime.yml
+    with:
+      version: 0.0.0-ci.${{ github.run_number }}
+
   windows-package:
     name: Windows package
+    needs: wsl-runtime
     runs-on: windows-latest
     timeout-minutes: 90
+    env:
+      VERSION: 0.0.0-ci.${{ github.run_number }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -126,6 +135,11 @@ jobs:
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
           sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-ci-deps
+      - name: Download the WSL runtime
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wsl-runtime-linux-x64
+          path: wsl-runtime
       - name: Build the unsigned installer
         shell: bash
         env:
@@ -133,7 +147,7 @@ jobs:
           CSC_LINK: ""
           # As upstream does for PR previews: skip the server compile cache, which runs the bundle.
           T3CODE_DESKTOP_UNTRUSTED_BUNDLE: "true"
-        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version 0.0.0-ci.${{ github.run_number }} --keep-stage --verbose
+        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "$VERSION" --wsl-runtime "$GITHUB_WORKSPACE/wsl-runtime/t3-$VERSION-linux-x64.tar.gz" --keep-stage --verbose
       - name: List the packaged files
         if: failure()
         shell: bash
@@ -153,6 +167,11 @@ jobs:
             exit 1
           fi
           config="$(find "$(node -p 'require("node:os").tmpdir()')" -path '*win-unpacked/resources/app-update.yml' -print -quit)"
+          resources="$(dirname "$config")"
+          if [[ ! -s "$resources/wsl-runtime.tar.gz" || ! -s "$resources/wsl-runtime.tar.gz.sha256" ]]; then
+            echo "::error::The package carries no WSL runtime, so the WSL backend would not start."
+            exit 1
+          fi
           cat "$config"
           grep -q '^owner: Conditoris$' "$config"
           grep -q '^repo: codeitoris$' "$config"
