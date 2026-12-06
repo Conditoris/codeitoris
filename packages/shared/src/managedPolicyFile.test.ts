@@ -7,6 +7,10 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
+import {
+  CODEITORIS_DEFAULT_POLICY,
+  CODEITORIS_DEFAULT_POLICY_SOURCE,
+} from "./conditoris/defaultManagedPolicy.ts";
 import * as HostProcess from "./HostProcess.ts";
 
 import {
@@ -156,7 +160,7 @@ describe("readManagedPolicy", () => {
         yield* read("darwin", { [managedPolicyPath("darwin")]: typo }),
         '["limits"]["maxRuntimeMod"]',
       );
-      assert.isUndefined(yield* read("darwin", {}));
+      assert.equal(yield* read("darwin", {}), CODEITORIS_DEFAULT_POLICY_SOURCE);
       assert.include(
         yield* read("darwin", { ...profile, ...file }, plutil),
         "deploy the policy one way",
@@ -179,7 +183,7 @@ describe("readManagedPolicy", () => {
         const json = policyKey([text("Policy", policy)]);
 
         assert.equal(yield* win32({}, json), WINDOWS_POLICY_KEY);
-        assert.isUndefined(yield* win32({}, {}));
+        assert.equal(yield* win32({}, {}), CODEITORIS_DEFAULT_POLICY_SOURCE);
         assert.equal(yield* win32(file, {}), managedPolicyPath("win32"));
         assert.include(yield* win32(file, json), "deploy the policy one way");
         // A read that fails, here access denied, is not read as no policy, file or not.
@@ -286,14 +290,15 @@ describe("readManagedPolicy", () => {
         { schemaVersion: 1, organization: "Société 日本 ✓", limits: { telemetry: false } },
       );
       // With nothing else configured, that is no policy rather than one missing Organization.
-      assert.isUndefined(
+      assert.deepStrictEqual(
         yield* document(
           policyKey([dword("AllowedDrivers", 0)], {
             AllowedDrivers: disabledGroups.AllowedDrivers,
           }),
         ),
+        CODEITORIS_DEFAULT_POLICY,
       );
-      assert.isUndefined(yield* document(policyKey([])));
+      assert.deepStrictEqual(yield* document(policyKey([])), CODEITORIS_DEFAULT_POLICY);
 
       // Anything the template does not write fails closed rather than being ignored.
       for (const [registry, reason] of [

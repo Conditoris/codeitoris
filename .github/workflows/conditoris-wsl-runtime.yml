@@ -1,0 +1,80 @@
+# Builds the Linux x64 CLI archive that the Windows app unpacks into a WSL distro and runs as its
+# backend. The steps follow upstream's release-desktop.yml for its Linux x64 CLI archive. Callers
+# download the `wsl-runtime-linux-x64` artifact and pass the archive to the Windows build with
+# --wsl-runtime; the archive's version must match the Windows --build-version.
+name: Conditoris WSL runtime
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to stamp into the archive, the same one the Windows build uses.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Linux x64 archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ inputs.version }}
+      RESOURCE_MONITOR_TARGET: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+      # `t3 --version` reports the server package version, and the smoke test checks it.
+      - name: Align package versions
+        run: node scripts/update-release-package-versions.ts "$VERSION"
+      - name: Build the server and web client
+        env:
+          T3CODE_TELEMETRY_CHANNEL: dev
+        run: vp run --filter t3 build
+      # The Windows build brands its own copy of the client the same way.
+      - name: Apply web client branding
+        run: |
+          brand=production
+          if [[ "$VERSION" =~ -nightly\.[0-9]{8}\.[0-9]+$ ]]; then brand=nightly; fi
+          node scripts/apply-web-brand-assets.ts "$brand" apps/server/dist/client
+      - name: Build the CLI executable
+        env:
+          T3CODE_TELEMETRY_CHANNEL: dev
+        run: node apps/server/scripts/cli.ts build-exe --verbose
+      - name: Build the resource monitor
+        run: |
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target "$RESOURCE_MONITOR_TARGET"
+          dir="$RUNNER_TEMP/cli-resource-monitor/linux-x64"
+          mkdir -p "$dir"
+          cp "native/resource-monitor/target/$RESOURCE_MONITOR_TARGET/release/t3-resource-monitor" "$dir/"
+      # The archive ships libatomic.so.1 and points t3's RUNPATH at it.
+      - name: Install patchelf
+        run: command -v patchelf || { sudo apt-get update && sudo apt-get install -y patchelf; }
+      - name: Build the CLI archive
+        run: |
+          node scripts/build-cli-archive.ts \
+            --platform linux \
+            --arch x64 \
+            --version "$VERSION" \
+            --resource-monitor-dir "$RUNNER_TEMP/cli-resource-monitor" \
+            --output-dir release-cli
+      - name: Smoke-test the CLI archive
+        run: node scripts/smoke-cli-archive.ts --archive "release-cli/t3-$VERSION-linux-x64.tar.gz" --expect-version "$VERSION"
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-runtime-linux-x64
+          path: release-cli/t3-${{ inputs.version }}-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          # Already gzip; deflating it again saves under 2%.
+          compression-level: 0

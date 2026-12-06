@@ -1,4 +1,8 @@
 import { HOSTED_APP_CHANNEL } from "~/branding";
+import {
+  withoutHiddenSettingsItems,
+  withoutHiddenSettingsNavPaths,
+} from "~/conditoris/hiddenSettings";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
@@ -136,7 +140,7 @@ type SettingsNavGroup = {
 };
 
 /** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
-const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = withoutHiddenSettingsNavPaths([
   {
     heading: msg("Preferences"),
     headingHidden: true,
@@ -173,7 +177,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     headingHidden: true,
     paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
   },
-];
+]);
 
 const SETTINGS_NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
   ...group,
@@ -1716,7 +1720,7 @@ export function useSearchableSetting() {
 export function filterAvailableSettingsSearchItems(
   availability: SettingsSearchAvailability,
 ): ReadonlyArray<SettingsSearchItem> {
-  const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
+  const items = withoutHiddenSettingsItems<SettingsSearchItem>(SETTINGS_SEARCH_ITEMS);
   return items.filter(
     (item) =>
       (!item.cloudOnly || availability.hasCloudPublicConfig) &&
