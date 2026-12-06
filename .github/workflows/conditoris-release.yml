@@ -84,7 +84,13 @@ jobs:
           CSC_LINK: ""
           WIN_CSC_LINK: ""
           VERSION: ${{ needs.version.outputs.version }}
-        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "$VERSION" --wsl-runtime "$GITHUB_WORKSPACE/wsl-runtime/t3-$VERSION-linux-x64.tar.gz"
+        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "$VERSION" --wsl-runtime "$GITHUB_WORKSPACE/wsl-runtime/t3-$VERSION-linux-x64.tar.gz" --keep-stage --verbose
+      - name: List the packaged files
+        if: failure()
+        shell: bash
+        run: |
+          dir="$(find "$(node -p 'require("node:os").tmpdir()')" -maxdepth 4 -type d -name win-unpacked -print -quit)"
+          find "$dir" -type f | sed "s|^$dir/||" | sort
       - name: Publish the release
         shell: bash
         env:
