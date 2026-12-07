@@ -1,0 +1,111 @@
+import {
+  CallbackOutcome,
+  CodeitorisStatus,
+  LOCAL_API_PREFIX,
+  LOCAL_PROXY_PREFIX,
+  type SignInReturn,
+  SignInReturnAddress,
+  type SignInReturnTo,
+} from "@conditoris/client/localApi";
+import { SessionView } from "@conditoris/client/schemas";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { HttpClient, HttpClientRequest } from "effect/http";
+
+import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
+import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
+
+/** A local route or the backend behind the proxy refused a request. `message` is fit to show. */
+export class CodeitorisApiError extends Schema.TaggedError<CodeitorisApiError>()(
+  "CodeitorisApiError",
+  { status: Schema.Number, code: Schema.NullOr(Schema.String), detail: Schema.String },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+const ProblemBody = Schema.Struct({
+  code: Schema.optionalKey(Schema.String),
+  detail: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  title: Schema.optionalKey(Schema.String),
+});
+const decodeProblem = Schema.decodeUnknownOption(ProblemBody);
+
+function apiError(status: number, body: unknown): CodeitorisApiError {
+  const problem = decodeProblem(body);
+  const parsed = problem._tag === "Some" ? problem.value : {};
+  return new CodeitorisApiError({
+    status,
+    code: parsed.code ?? null,
+    detail:
+      parsed.detail ??
+      parsed.title ??
+      (status === 0
+        ? "Codeitoris could not reach this environment's server."
+        : `The request failed with HTTP ${status}.`),
+  });
+}
+
+function send(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+      const base = HttpClientRequest.make(method)(resolvePrimaryEnvironmentHttpUrl(path));
+      const request = body === undefined ? base : HttpClientRequest.bodyJsonUnsafe(base, body);
+      const response = yield* client
+        .execute(request)
+        .pipe(Effect.mapError(() => apiError(0, undefined)));
+      const json: unknown = yield* response.json.pipe(Effect.orElseSucceed(() => undefined));
+      if (response.status >= 400) return yield* apiError(response.status, json);
+      return json;
+    }).pipe(Effect.provide(PrimaryEnvironmentHttpLayer.layer)),
+  );
+}
+
+function decodeWith<A>(decode: (input: unknown) => A) {
+  return (json: unknown): A => {
+    try {
+      return decode(json);
+    } catch {
+      throw new CodeitorisApiError({
+        status: 200,
+        code: null,
+        detail: "This environment's server sent an answer Codeitoris could not read.",
+      });
+    }
+  };
+}
+
+const decodeStatus = decodeWith(Schema.decodeUnknownSync(CodeitorisStatus));
+const decodeSessions = decodeWith(Schema.decodeUnknownSync(Schema.Array(SessionView)));
+const decodeReturnAddress = decodeWith(Schema.decodeUnknownSync(SignInReturnAddress));
+const decodeOutcome = decodeWith(Schema.decodeUnknownSync(CallbackOutcome));
+
+const local = (path: string) => `${LOCAL_API_PREFIX}${path}`;
+const proxied = (path: string) => `${LOCAL_PROXY_PREFIX}${path}`;
+
+export const codeitorisApi = {
+  status: (refresh = false) =>
+    send("GET", local(refresh ? "/status?refresh=1" : "/status")).then(decodeStatus),
+  setBackendUrl: (url: string | null) =>
+    send("POST", local("/backend"), { url }).then(decodeStatus),
+  startSignIn: (returnTo?: SignInReturnTo) =>
+    send("POST", local("/sign-in"), returnTo === undefined ? undefined : { returnTo }).then(
+      decodeStatus,
+    ),
+  signInReturnAddress: () =>
+    send("GET", local("/sign-in/return-address")).then(decodeReturnAddress),
+  returnSignIn: (handoff: SignInReturn) =>
+    send("POST", local("/sign-in/return"), handoff).then(decodeOutcome),
+  cancelSignIn: () => send("POST", local("/sign-in/cancel")).then(decodeStatus),
+  signOut: () => send("POST", local("/sign-out")).then(decodeStatus),
+  sessions: () => send("GET", proxied("/auth/sessions")).then(decodeSessions),
+  revokeSession: (id: string) =>
+    send("POST", proxied(`/auth/sessions/${encodeURIComponent(id)}?method=DELETE`)).then(
+      () => undefined,
+    ),
+  notices: () => send("GET", proxied("/auth/sessions/notices")).then(decodeSessions),
+  markNoticesSeen: (through: string) =>
+    send("POST", proxied("/auth/sessions/notices/seen"), { through }).then(() => undefined),
+};

@@ -6,6 +6,34 @@
     "./backendUrl": {
       "types": "./src/backendUrl.ts",
       "import": "./src/backendUrl.ts"
+    },
+    "./client": {
+      "types": "./src/client.ts",
+      "import": "./src/client.ts"
+    },
+    "./desktopBridge": {
+      "types": "./src/desktopBridge.ts",
+      "import": "./src/desktopBridge.ts"
+    },
+    "./localApi": {
+      "types": "./src/localApi.ts",
+      "import": "./src/localApi.ts"
+    },
+    "./loopbackCallback": {
+      "types": "./src/loopbackCallback.ts",
+      "import": "./src/loopbackCallback.ts"
+    },
+    "./pkce": {
+      "types": "./src/pkce.ts",
+      "import": "./src/pkce.ts"
+    },
+    "./problem": {
+      "types": "./src/problem.ts",
+      "import": "./src/problem.ts"
+    },
+    "./schemas": {
+      "types": "./src/schemas.ts",
+      "import": "./src/schemas.ts"
     }
   },
   "scripts": {
@@ -13,9 +41,11 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }
