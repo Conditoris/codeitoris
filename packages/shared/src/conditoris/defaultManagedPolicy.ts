@@ -7,8 +7,8 @@ export const CODEITORIS_DEFAULT_POLICY_SOURCE = "Codeitoris built-in policy";
 /**
  * The policy every Codeitoris build runs with unless an administrator deploys their own, which
  * then replaces it whole. It hides what Codeitoris does not offer instead of deleting the code:
- * only the Claude provider, no upstream workflows or webhook tasks, no T3 telemetry and no T3
- * Connect.
+ * only the Claude provider, no upstream workflows or webhook tasks, no T3 telemetry, no T3
+ * Connect and no agent feedback, which reports to T3's team.
  */
 export const CODEITORIS_DEFAULT_POLICY = Schema.decodeSync(ManagedPolicyDocument)(
   {
@@ -16,6 +16,7 @@ export const CODEITORIS_DEFAULT_POLICY = Schema.decodeSync(ManagedPolicyDocument
     organization: "Codeitoris",
     settings: {
       workflowsEnabled: { value: false, locked: true },
+      agentFeedback: { value: { mode: "off" }, locked: true },
     },
     limits: {
       webhookTasks: false,
