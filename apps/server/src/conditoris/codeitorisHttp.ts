@@ -59,6 +59,7 @@ const statusResponse = (status: CodeitorisStatus) =>
 const searchParams = (request: HttpServerRequest.HttpServerRequest) =>
   new URLSearchParams(request.url.split("?", 2)[1] ?? "");
 
+/** The request body, or null when it is over the limit, checked again for chunked bodies. */
 const readBody = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (Number(request.headers["content-length"] ?? "0") > MAX_BODY_BYTES) return null;
@@ -67,6 +68,16 @@ const readBody = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 });
+
+// Responses render on the app's own origin, so only data the web app reads passes through.
+function isPassableContentType(contentType: string | null): boolean {
+  const mediaType = contentType?.split(";", 1)[0]!.trim().toLowerCase() ?? "";
+  return (
+    mediaType === "application/json" ||
+    mediaType.endsWith("+json") ||
+    mediaType === "text/event-stream"
+  );
+}
 
 /**
  * Upstream's header and cookie auth, not the media variant: these routes change state or read the
@@ -267,6 +278,13 @@ const proxyRoute = HttpRouter.add(
     }
     const query = params.size > 0 ? `?${params.toString()}` : "";
     const body = method === "GET" ? null : yield* readBody;
+    if (method !== "GET" && body === null) {
+      return problem(
+        413,
+        "codeitoris.body-too-large",
+        `The proxy forwards bodies up to ${MAX_BODY_BYTES / 1024 / 1024} MiB.`,
+      );
+    }
     const contentType = request.headers["content-type"];
 
     const response = yield* Effect.tryPromise({
@@ -305,9 +323,21 @@ const proxyRoute = HttpRouter.add(
       });
     }
 
-    const headers: Record<string, string> = { ...NO_STORE, "x-content-type-options": "nosniff" };
+    const headers: Record<string, string> = {
+      ...NO_STORE,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox",
+    };
     for (const [name, value] of response.headers) {
       if (RESPONSE_HEADERS_KEPT.has(name)) headers[name] = value;
+    }
+    if (response.body !== null && !isPassableContentType(response.headers.get("content-type"))) {
+      yield* Effect.promise(() => response.body!.cancel().catch(() => undefined));
+      return problem(
+        502,
+        "codeitoris.unexpected-response",
+        "The Conditoris backend answered with something other than JSON or an event stream.",
+      );
     }
     if (response.body === null) {
       return HttpServerResponse.empty({ status: response.status, headers });

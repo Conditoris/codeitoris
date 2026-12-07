@@ -171,6 +171,38 @@ describe("Codeitoris proxy", () => {
     expect(sent).toEqual([]);
   });
 
+  it("answers 413 for a body over 1 MiB instead of dropping it", async () => {
+    const { handler, sent } = fixture(
+      [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      async () => Response.json({}),
+    );
+    const response = await handler(
+      proxied("/auth/sessions/notices/seen", {
+        method: "POST",
+        body: "x".repeat(1024 * 1024 + 1),
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    expect(response.status).toBe(413);
+    expect(sent).toEqual([]);
+  });
+
+  it("passes JSON through sandboxed, and refuses to pass HTML", async () => {
+    const json = fixture([AuthOrchestrationReadScope], async () => Response.json([]));
+    const passed = await json.handler(proxied("/auth/sessions"));
+    expect(passed.status).toBe(200);
+    expect(passed.headers.get("content-security-policy")).toBe("sandbox");
+
+    const html = fixture(
+      [AuthOrchestrationReadScope],
+      async () =>
+        new Response("<script>alert(1)</script>", { headers: { "content-type": "text/html" } }),
+    );
+    const refused = await html.handler(proxied("/auth/sessions"));
+    expect(refused.status).toBe(502);
+    expect(await refused.text()).not.toContain("<script>");
+  });
+
   it("answers 502 when the backend can't be reached", async () => {
     const { handler } = fixture([AuthOrchestrationReadScope], async () => {
       throw new TypeError("fetch failed");
