@@ -33,6 +33,8 @@ interface StubBackend {
   holdSessionCheck?: Hold;
   /** Holds the answer to the code exchange until the test lets it go. */
   holdExchange?: Hold;
+  /** Holds the answer to the first sign-out until the test lets it go. */
+  holdFirstRevoke?: Hold | undefined;
   redirectUri?: string;
 }
 
@@ -97,6 +99,12 @@ function stubBackend(stub: StubBackend) {
       return Response.json({ ...session("ada"), current: true });
     }
     if (route === "DELETE /v1/auth/sessions/current") {
+      const hold = stub.holdFirstRevoke;
+      if (hold) {
+        stub.holdFirstRevoke = undefined;
+        hold.reached();
+        await hold.release;
+      }
       if (stub.forgotSession) return problem(401, "auth.token-unknown", "Unknown session.");
       return new Response(null, { status: 204 });
     }
@@ -454,7 +462,11 @@ describe("CodeitorisConnection", () => {
   const pendingRevokes = Effect.gen(function* () {
     return yield* (yield* CodeitorisStore).readPendingRevokes;
   });
-  const QUEUED = { backendUrl: `${BACKEND}/`, token: "token-old" };
+  // Far ahead, so the queued sign-out never looks too old to retry.
+  const RECENT = "2100-01-01T00:00:00Z";
+  const QUEUED = { backendUrl: `${BACKEND}/`, token: "token-old", queuedAt: RECENT, attempts: 0 };
+  const owed = (pending: ReadonlyArray<PendingRevoke>) =>
+    pending.map(({ token, attempts }) => ({ token, attempts }));
 
   it.live("owes the backend the sign-out while it is down and sends it once it answers", () => {
     const stub: StubBackend = { down: true };
@@ -467,9 +479,7 @@ describe("CodeitorisConnection", () => {
       const status = yield* connection.signOut;
       assert.strictEqual(status.account.state, "signed-out");
       assert.isNull(yield* (yield* CodeitorisStore).readToken);
-      assert.deepStrictEqual(yield* pendingRevokes, [
-        { backendUrl: `${BACKEND}/`, token: "token-ada" },
-      ]);
+      assert.deepStrictEqual(owed(yield* pendingRevokes), [{ token: "token-ada", attempts: 0 }]);
 
       stub.down = false;
       yield* connection.status({ refresh: true });
@@ -505,18 +515,54 @@ describe("CodeitorisConnection", () => {
   });
 
   it.live("keeps owing a sign-out while the backend stays down", () => {
-    const { layer, backend } = testLayer(
+    const { layer, savedRevokes } = testLayer(
       { down: true },
       { backendUrl: BACKEND, token: "token-ada", pendingRevokes: [QUEUED] },
     );
     return Effect.gen(function* () {
-      // Queuing this sign-out waits for the start-up retry, so both have run when it returns.
       yield* (yield* CodeitorisConnection).signOut;
-      assert.include(backend.calls, "DELETE /v1/auth/sessions/current");
-      assert.deepStrictEqual(yield* pendingRevokes, [
-        QUEUED,
-        { backendUrl: `${BACKEND}/`, token: "token-ada" },
-      ]);
+      yield* savedRevokes((pending) =>
+        pending.some((revocation) => revocation.token === "token-old" && revocation.attempts === 1),
+      );
+      const pending = yield* pendingRevokes;
+      assert.deepStrictEqual(
+        pending.map((revocation) => revocation.token),
+        ["token-old", "token-ada"],
+      );
+      assert.isAtLeast(pending[0]!.attempts, 1);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("signs out without waiting for sign-outs it still owes", () => {
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { layer, savedRevokes } = testLayer(
+      { holdFirstRevoke: { reached: reached.resolve, release: release.promise } },
+      { backendUrl: BACKEND, token: "token-ada", pendingRevokes: [QUEUED] },
+    );
+    return Effect.gen(function* () {
+      const connection = yield* CodeitorisConnection;
+      yield* Effect.promise(() => reached.promise);
+      // The start-up retry is still waiting on the backend.
+      const status = yield* connection.signOut;
+      assert.strictEqual(status.account.state, "signed-out");
+      release.resolve();
+      yield* savedRevokes((pending) => pending.length === 0);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live.each([
+    { when: "after too many tries", stale: { ...QUEUED, attempts: 50 } },
+    { when: "after a month", stale: { ...QUEUED, queuedAt: "2000-01-01T00:00:00Z" } },
+  ])("gives up on a sign-out $when", ({ stale }) => {
+    const { layer, backend, savedRevokes } = testLayer(
+      { down: true },
+      { backendUrl: BACKEND, pendingRevokes: [stale] },
+    );
+    return Effect.gen(function* () {
+      yield* CodeitorisConnection;
+      yield* savedRevokes((pending) => pending.length === 0);
+      assert.notInclude(backend.calls, "DELETE /v1/auth/sessions/current");
     }).pipe(Effect.provide(layer));
   });
 

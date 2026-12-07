@@ -65,7 +65,14 @@ describe("CodeitorisStore in WSL", () => {
       const store = yield* CodeitorisStore;
       const config = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
-      const owed = [{ backendUrl: "https://backend.example.com/", token: "owed-token" }];
+      const owed = [
+        {
+          backendUrl: "https://backend.example.com/",
+          token: "owed-token",
+          queuedAt: "2026-12-07T10:00:00Z",
+          attempts: 0,
+        },
+      ];
       yield* store.writeBackendUrl("https://backend.example.com");
       yield* store.writePendingRevokes(owed);
       assert.deepStrictEqual(yield* store.readPendingRevokes, owed);

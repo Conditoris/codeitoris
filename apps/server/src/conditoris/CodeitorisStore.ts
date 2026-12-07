@@ -18,7 +18,13 @@ const SESSION_TOKEN_SECRET = "codeitoris-backend-session";
 // Sessions signed out here while the backend was down. They hold tokens, so they live with them.
 const PENDING_REVOKES_SECRET = "codeitoris-pending-revokes";
 
-export const PendingRevoke = Schema.Struct({ backendUrl: Schema.String, token: Schema.String });
+export const PendingRevoke = Schema.Struct({
+  backendUrl: Schema.String,
+  token: Schema.String,
+  /** ISO-8601. */
+  queuedAt: Schema.String,
+  attempts: Schema.Number,
+});
 export type PendingRevoke = typeof PendingRevoke.Type;
 const PendingRevokes = Schema.fromJsonString(Schema.Array(PendingRevoke));
 const decodePendingRevokes = Schema.decodeUnknownEffect(PendingRevokes);

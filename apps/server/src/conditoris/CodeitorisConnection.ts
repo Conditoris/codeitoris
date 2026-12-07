@@ -113,6 +113,11 @@ export interface ConnectionOptions {
   readonly deviceLabel?: string;
 }
 
+// A backend that stays away this long, or keeps failing, is not going to take the sign-out; the
+// session expires on its side anyway.
+const MAX_REVOKE_AGE = Duration.days(30);
+const MAX_REVOKE_ATTEMPTS = 50;
+
 // A closed tab never calls back, so the listener gives up after this long.
 const DEFAULT_CALLBACK_TIMEOUT = Duration.minutes(5);
 // The web app polls status while it shows the page; the backend is asked at most this often.
@@ -229,8 +234,10 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     yield* Ref.set(probe, null);
   });
 
-  // Appends and retries share one lock so a retry never writes back over a new sign-out.
+  // Writes to the queue share one lock so a retry never writes back over a new sign-out. Network
+  // calls stay outside it, so a sign-out never waits on retries to a backend that is down.
   const revokeLock = yield* Semaphore.make(1);
+  const retrying = yield* Ref.make(false);
   const readPendingRevokes = store.readPendingRevokes.pipe(
     Effect.catch((cause) =>
       Effect.logWarning("Codeitoris could not read the sign-outs it owes the backend.", {
@@ -249,7 +256,10 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
   const hasPendingRevokes = yield* Ref.make(true);
 
   /** True once the backend no longer holds the session: it confirmed, or it was already gone. */
-  const revoke = Effect.fn("CodeitorisConnection.revoke")(function* (revocation: PendingRevoke) {
+  const revoke = Effect.fn("CodeitorisConnection.revoke")(function* (revocation: {
+    readonly backendUrl: string;
+    readonly token: string;
+  }) {
     const baseUrl = parseBackendUrl(revocation.backendUrl);
     if (isBackendUrlError(baseUrl)) return true;
     const result = yield* Effect.result(clientFor(baseUrl, revocation.token).signOut());
@@ -260,26 +270,62 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     return false;
   });
 
-  const queueRevoke = (revocation: PendingRevoke) =>
+  const queueRevoke = (backendUrl: string, token: string) =>
     revokeLock.withPermits(1)(
       Effect.gen(function* () {
-        yield* savePendingRevokes([...(yield* readPendingRevokes), revocation]);
+        const queued: PendingRevoke = { backendUrl, token, queuedAt: yield* nowIso, attempts: 0 };
+        yield* savePendingRevokes([...(yield* readPendingRevokes), queued]);
         yield* Ref.set(hasPendingRevokes, true);
       }),
     );
 
-  const retryPendingRevokes = revokeLock.withPermits(1)(
-    Effect.gen(function* () {
-      if (!(yield* Ref.get(hasPendingRevokes))) return;
-      const pending = yield* readPendingRevokes;
-      const remaining: Array<PendingRevoke> = [];
-      for (const revocation of pending) {
-        if (!(yield* revoke(revocation))) remaining.push(revocation);
+  const isGivenUp = (revocation: PendingRevoke, now: number) =>
+    revocation.attempts >= MAX_REVOKE_ATTEMPTS ||
+    !(Date.parse(revocation.queuedAt) + Duration.toMillis(MAX_REVOKE_AGE) > now);
+
+  const retryOnce = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const settled = new Set<string>();
+    const failed = new Set<string>();
+    for (const revocation of yield* readPendingRevokes) {
+      if (isGivenUp(revocation, now)) {
+        yield* Effect.logWarning(
+          "Codeitoris stopped retrying a sign-out the backend never heard.",
+          {
+            backendUrl: revocation.backendUrl,
+            queuedAt: revocation.queuedAt,
+            attempts: revocation.attempts,
+          },
+        );
+        settled.add(revocation.token);
+      } else if (yield* revoke(revocation)) {
+        settled.add(revocation.token);
+      } else {
+        failed.add(revocation.token);
       }
-      if (remaining.length !== pending.length) yield* savePendingRevokes(remaining);
-      yield* Ref.set(hasPendingRevokes, remaining.length > 0);
-    }),
-  );
+    }
+    yield* revokeLock.withPermits(1)(
+      Effect.gen(function* () {
+        // Read again: a sign-out may have queued another token while this one was calling.
+        const remaining = (yield* readPendingRevokes)
+          .filter((revocation) => !settled.has(revocation.token))
+          .map((revocation) =>
+            failed.has(revocation.token)
+              ? { ...revocation, attempts: revocation.attempts + 1 }
+              : revocation,
+          );
+        if (settled.size > 0 || failed.size > 0) yield* savePendingRevokes(remaining);
+        yield* Ref.set(hasPendingRevokes, remaining.length > 0);
+      }),
+    );
+  });
+
+  const retryPendingRevokes = Effect.gen(function* () {
+    if (!(yield* Ref.get(hasPendingRevokes))) return;
+    // One retry at a time; another trigger finds the queue again on the next status check.
+    if (yield* Ref.getAndSet(retrying, true)) return;
+    yield* retryOnce.pipe(Effect.ensuring(Ref.set(retrying, false)));
+  });
   const retryPendingRevokesInBackground = retryPendingRevokes.pipe(
     Effect.forkIn(serviceScope),
     Effect.asVoid,
@@ -401,9 +447,10 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     const baseUrl = yield* currentBackend;
     const token = yield* currentToken;
     if (baseUrl !== null && token !== null) {
-      const revocation = { backendUrl: baseUrl.href, token };
       // This machine forgets the session either way; the backend hears about it when it answers.
-      if (!(yield* revoke(revocation))) yield* queueRevoke(revocation);
+      if (!(yield* revoke({ backendUrl: baseUrl.href, token }))) {
+        yield* queueRevoke(baseUrl.href, token);
+      }
     }
     yield* clearSession;
     yield* Ref.set(endedReason, null);
@@ -431,8 +478,9 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
         const { token, session } = issued.success;
         const stored = yield* Effect.result(store.writeToken(token));
         if (stored._tag === "Failure") {
-          const revocation = { backendUrl: baseUrl.href, token };
-          if (!(yield* revoke(revocation))) yield* queueRevoke(revocation);
+          if (!(yield* revoke({ backendUrl: baseUrl.href, token }))) {
+            yield* queueRevoke(baseUrl.href, token);
+          }
           const message = `${stored.failure.message} Sign in again.`;
           yield* Ref.set(attempt, failedAttempt("backend-error", message));
           return { signedIn: false, message };
