@@ -444,6 +444,10 @@
       "types": "./src/conditoris/githubApp.ts",
       "import": "./src/conditoris/githubApp.ts"
     },
+    "./conditoris/wslSession": {
+      "types": "./src/conditoris/wslSession.ts",
+      "import": "./src/conditoris/wslSession.ts"
+    },
     "./FeatureFlags": {
       "types": "./src/FeatureFlags.ts",
       "import": "./src/FeatureFlags.ts"
