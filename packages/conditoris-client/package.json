@@ -6,6 +6,26 @@
     "./backendUrl": {
       "types": "./src/backendUrl.ts",
       "import": "./src/backendUrl.ts"
+    },
+    "./client": {
+      "types": "./src/client.ts",
+      "import": "./src/client.ts"
+    },
+    "./localApi": {
+      "types": "./src/localApi.ts",
+      "import": "./src/localApi.ts"
+    },
+    "./pkce": {
+      "types": "./src/pkce.ts",
+      "import": "./src/pkce.ts"
+    },
+    "./problem": {
+      "types": "./src/problem.ts",
+      "import": "./src/problem.ts"
+    },
+    "./schemas": {
+      "types": "./src/schemas.ts",
+      "import": "./src/schemas.ts"
     }
   },
   "scripts": {
@@ -16,6 +36,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }
