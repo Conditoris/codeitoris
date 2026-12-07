@@ -123,6 +123,15 @@ Release builds and the "Windows package" PR check build the Linux CLI archive in
 `.github/workflows/conditoris-wsl-runtime.yml` and pass it to the Windows build with
 `--wsl-runtime`. The PR check fails if the package lacks it.
 
+## Updates
+
+The release notes start with `conditoris/release/install-notes.md`, which walks a new person
+through the one SmartScreen click before they meet it.
+
+| File                                         | Why                                                                                                              | Patch                                                                                                                                                                                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/desktop/src/updates/DesktopUpdates.ts` | A download that fails its hash check showed electron-updater's own text: the error code and two SHA-512 digests. | The download failure message goes through `describeDownloadFailure` (`apps/desktop/src/conditoris/updateMessages.ts`), which says in plain words that the check failed and what to do. Other failures keep upstream's message. |
+
 ## Hooks for later phases
 
 | File                                                 | Why                                                                                                                                                             | Patch                                                                                                                                                |
