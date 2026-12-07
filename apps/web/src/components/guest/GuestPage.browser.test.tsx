@@ -388,11 +388,15 @@ describe("GuestPage", () => {
     await expect.element(screen.getByText("Reply 11")).toBeInTheDocument();
     const scroller = () =>
       screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    // The list measures rows a frame after layout and follows after that, so a slow runner takes seconds.
     const expectAtEnd = () =>
-      vi.waitFor(() => {
-        const node = scroller();
-        expect(node.scrollHeight - node.scrollTop - node.clientHeight).toBeLessThan(2);
-      });
+      vi.waitFor(
+        () => {
+          const node = scroller();
+          expect(node.scrollHeight - node.scrollTop - node.clientHeight).toBeLessThan(2);
+        },
+        { timeout: 10_000 },
+      );
     await expectAtEnd();
 
     // A new reply streams in at the end.
