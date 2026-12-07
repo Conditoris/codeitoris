@@ -75,7 +75,7 @@ keeps upstream's scheme, because the built-in policy turns Codex off.
 | `packages/shared/src/promptLinks.test.ts`              | Upstream's test expects a `t3code` link.                                 | Expects a `codeitoris` link.                                                       |
 | `packages/shared/src/remote.ts`                        | Pairing links open in the desktop app by scheme.                         | Reads links with `APP_LINK_PROTOCOL` and builds `codeitoris://pair` links.         |
 | `packages/shared/src/remote.test.ts`                   | Upstream's test expects a `t3code://pair` link.                          | Expects a `codeitoris://pair` link.                                                |
-| `apps/desktop/src/app/DesktopAppIdentity.test.ts`      | Upstream's tests expect T3 Code's user data folders.                     | Expect `codeitoris` and `codeitoris-dev`.                                          |
+| `apps/desktop/src/app/DesktopAppIdentity.test.ts`      | Upstream's test expects T3 Code's user data folder.                      | Expects `codeitoris`.                                                              |
 | `apps/desktop/src/app/DesktopClerk.test.ts`            | Upstream's tests expect T3 Code's user data folder and `t3code` links.   | Expect the Codeitoris folder and schemes.                                          |
 | `apps/desktop/src/app/DesktopLifecycle.test.ts`        | Upstream's test relaunches from a `t3code` link.                         | Uses a `codeitoris` link.                                                          |
 | `apps/desktop/src/app/DesktopLinuxUrlHandler.test.ts`  | Upstream's tests expect the Linux handler to claim `t3code`.             | Expect `codeitoris` where the test compares with what the app registers.           |
@@ -167,16 +167,10 @@ single list they all read from costs one patched file.
 
 ## Flaky tests
 
-These browser tests failed on the fork's GitHub runners and blocked `dev`. Three of them waited
-for a slow step with `vi.waitFor`'s default of one second.
+These browser tests failed on the fork's GitHub runners, which are slower than upstream's. Each
+waited for a slow step with `vi.waitFor`'s default of one second.
 
-Upstream deleted two of them in `c4c0b716c2` ("delete 21k low-value tests"), which the fork has
-not merged yet. On the sync that brings it in, take upstream's version of
-`AttachmentFilePreview.browser.test.tsx` and drop both of those rows.
-
-| File                                                                    | Why                                                                                                                                                                            | Patch                                                                                                                     |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/files/FilePreviewPanel.browser.test.tsx`       | The drag tests that cross a window shift wait for Chromium's selection autoscroll, which moves once per frame.                                                                 | The wait for the shifted window allows 10 seconds.                                                                        |
-| `apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx`  | "indexes the file when its first-screen response body stalls" waits for a worker to index a 1.1 MB file.                                                                       | The final wait allows 10 seconds, like the other worker tests in the file. Upstream deleted this test.                    |
-| `apps/web/src/components/settings/SidebarRowLayoutRow.browser.test.tsx` | The dialog drag test fails when the release lands before the last move renders. That is a real bug, fixed upstream in `61524cc81b`.                                            | Deleted, as upstream deleted it. The fix arrives with the sync.                                                           |
-| `apps/web/src/components/chat/MessagesTimeline.browser.test.tsx`        | "puts rows back in item order soon after a continuous scroll stops" renders 120 long rows through 80 scroll steps, which ran past the 15-second test timeout on a busy runner. | The test allows 30 seconds. Upstream deleted it in `c4c0b716c2`; on that sync, take upstream's version and drop this row. |
+| File                                                              | Why                                                                                                                                                                                                               | Patch                                              |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `apps/web/src/components/files/FilePreviewPanel.browser.test.tsx` | The drag tests that cross a window shift wait for Chromium's selection autoscroll, which moves once per frame.                                                                                                    | The wait for the shifted window allows 10 seconds. |
+| `apps/web/src/components/ChatView.browser.test.tsx`               | "a mounted thread view lets go of the thread structures it has replaced" collects garbage until replaced thread structures are freed. It timed out twice on the sync of upstream `fb6836f7f3` and passes locally. | The garbage collection wait allows 10 seconds.     |
