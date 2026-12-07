@@ -36,6 +36,7 @@ const problem = (status: number, code: string, detail: string) =>
 /** The backend's sign-in routes, as the README describes them. */
 function stubBackend(stub: StubBackend) {
   const calls: string[] = [];
+  const exchangedRedirects: string[] = [];
   const fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
@@ -55,7 +56,8 @@ function stubBackend(stub: StubBackend) {
       });
     }
     if (route === "POST /v1/auth/sessions") {
-      const body = JSON.parse(String(init?.body)) as { code: string };
+      const body = JSON.parse(String(init?.body)) as { code: string; redirectUri: string };
+      exchangedRedirects.push(body.redirectUri);
       if (stub.rejectCode) return problem(401, "auth.code-rejected", "The code expired.");
       return Response.json(
         { token: `token-${body.code}`, session: session(body.code) },
@@ -75,7 +77,7 @@ function stubBackend(stub: StubBackend) {
     if (route === "DELETE /v1/auth/sessions/current") return new Response(null, { status: 204 });
     return problem(401, "auth.unauthenticated", "Unknown path.");
   };
-  return { fetch: fetch as typeof globalThis.fetch, calls };
+  return { fetch: fetch as typeof globalThis.fetch, calls, exchangedRedirects };
 }
 
 const testLayer = (
@@ -106,6 +108,8 @@ const returnFromBrowser = (authorizeUrl: string, params: Record<string, string>)
   Effect.promise(async () => {
     const authorize = new URL(authorizeUrl);
     const redirect = new URL(authorize.searchParams.get("redirect_uri")!);
+    // A browser tries 127.0.0.1 for localhost when ::1 refuses; Node's fetch may not.
+    if (redirect.hostname === "localhost") redirect.hostname = "127.0.0.1";
     redirect.searchParams.set("state", authorize.searchParams.get("state")!);
     for (const [key, value] of Object.entries(params)) redirect.searchParams.set(key, value);
     const response = await fetch(redirect);
@@ -292,6 +296,27 @@ describe("CodeitorisConnection", () => {
         status.signIn.phase === "failed" && status.signIn.reason,
         "backend-unreachable",
       );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("sends back exactly the host and path the backend named, with its own port", () => {
+    const { layer, backend } = testLayer({ redirectUri: "http://localhost/oauth/done" });
+    return Effect.gen(function* () {
+      const authorizeUrl = yield* startAndWait;
+      const redirectUri = new URL(authorizeUrl).searchParams.get("redirect_uri")!;
+      assert.match(redirectUri, /^http:\/\/localhost:[1-9]\d*\/oauth\/done$/);
+      const page = yield* returnFromBrowser(authorizeUrl, { code: "ada" });
+      assert.strictEqual(page.status, 200);
+      assert.deepStrictEqual(backend.exchangedRedirects, [redirectUri]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("uses 127.0.0.1 and /callback when the backend names them", () => {
+    const { layer } = testLayer({});
+    return Effect.gen(function* () {
+      const authorizeUrl = yield* startAndWait;
+      const redirectUri = new URL(authorizeUrl).searchParams.get("redirect_uri")!;
+      assert.match(redirectUri, /^http:\/\/127\.0\.0\.1:[1-9]\d*\/callback$/);
     }).pipe(Effect.provide(layer));
   });
 
