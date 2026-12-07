@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - apps/mobile-nitro/Modules/*
+  - conditoris
   - evals
   - infra/*
   - oxlint-plugin-t3code

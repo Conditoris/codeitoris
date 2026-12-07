@@ -17,6 +17,7 @@ import { satisfiesSemverRange } from "@t3tools/shared/semver";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
+import { policyAllowsWsl, withWslPolicy } from "../conditoris/wslManagedPolicy.ts";
 import { parseWslDistroList, type WslDistro } from "./wslPathParsing.ts";
 
 const PROCESS_TERMINATE_GRACE = Duration.seconds(1);
@@ -1180,7 +1181,7 @@ export const makeIsAvailable = Effect.fn("DesktopWslEnvironment.makeIsAvailable"
   if (!(yield* wslServiceRegistered)) return false;
   // A server in WSL reads Linux's policy, never this machine's, so a managed machine runs none.
   return yield* (yield* DesktopManagedPolicy.DesktopManagedPolicy).read.pipe(
-    Effect.map((found) => found === undefined),
+    Effect.map(policyAllowsWsl),
     Effect.orElseSucceed(() => false),
   );
 });
@@ -1353,5 +1354,5 @@ export const layer = Layer.effect(
         },
       ),
     });
-  }),
+  }).pipe(withWslPolicy),
 );

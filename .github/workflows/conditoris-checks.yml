@@ -1,0 +1,201 @@
+# Checks that keep the fork mergeable with upstream and safe to publish. Upstream's own CI
+# runs on Blacksmith runners this repository does not have.
+name: Conditoris checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conditoris-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  UPSTREAM_URL: https://github.com/pingdotgg/t3code.git
+
+jobs:
+  seams:
+    name: Seam allowlist
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Fetch upstream
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --no-tags --filter=blob:none upstream main
+      - name: Check changed upstream files against SEAMS.md
+        run: node conditoris/ci/check-seams.ts upstream/main
+
+  public-content:
+    name: Secrets and denylist
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+          fetch-depth: 0
+      - name: Fetch upstream
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --no-tags upstream main
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      # Only commits the fork added: upstream's history is upstream's to clean.
+      - name: Scan the fork's commits for secrets
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose \
+            --log-opts="$(git merge-base HEAD upstream/main)..HEAD" .
+      - name: Scan the fork's changes for denylisted text
+        env:
+          CONDITORIS_DENYLIST: ${{ secrets.CONDITORIS_DENYLIST }}
+        run: node conditoris/ci/check-denylist.ts upstream/main
+
+  verify:
+    name: Typecheck, lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Format and lint
+        run: vp check
+      - name: Unused code and dependencies
+        run: vp run knip:check
+      - name: Translations
+        run: vp run i18n:check
+      - name: Install the Electron runtime
+        run: vp run --filter @t3tools/desktop ensure:electron
+      # The server checker alone takes most of a standard runner's memory, so checkers run one at a time.
+      - name: Typecheck
+        run: vp run -r --concurrency-limit 1 typecheck
+      - name: Show why typecheck failed
+        if: failure()
+        run: vp run --last-details
+      - name: Install the libsecret headers the browser secret helper builds against
+        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
+      # The web browser tests launch Playwright's Chromium headless shell.
+      - name: Resolve Playwright version
+        id: playwright_version
+        run: echo "version=$(node -p "require('./apps/web/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Chromium
+        id: chromium_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}
+      - name: Install Chromium
+        if: steps.chromium_cache.outputs.cache-hit != 'true'
+        run: node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+      - name: Install missing Chromium system dependencies
+        run: |
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          test -n "$browser"
+          if ldd "$browser" | grep '=> not found'; then
+            node apps/web/node_modules/playwright/cli.js install-deps chromium
+          fi
+      - name: Test
+        run: vp run test
+
+  wsl-runtime:
+    name: WSL runtime
+    uses: ./.github/workflows/conditoris-wsl-runtime.yml
+    with:
+      version: 0.0.0-ci.${{ github.run_number }}
+
+  windows-package:
+    name: Windows package
+    needs: wsl-runtime
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VERSION: 0.0.0-ci.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Upstream's vendored reference repos hold gitlinks that checkout cannot resolve.
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Download the WSL runtime
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wsl-runtime-linux-x64
+          path: wsl-runtime
+      - name: Build the unsigned installer
+        shell: bash
+        env:
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: Conditoris/codeitoris
+          CSC_LINK: ""
+          # As upstream does for PR previews: skip the server compile cache, which runs the bundle.
+          T3CODE_DESKTOP_UNTRUSTED_BUNDLE: "true"
+        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "$VERSION" --wsl-runtime "$GITHUB_WORKSPACE/wsl-runtime/t3-$VERSION-linux-x64.tar.gz" --keep-stage --verbose
+      - name: List the packaged files
+        if: failure()
+        shell: bash
+        run: |
+          dir="$(find "$(node -p 'require("node:os").tmpdir()')" -maxdepth 4 -type d -name win-unpacked -print -quit)"
+          find "$dir" -type f | sed "s|^$dir/||" | sort
+      # An unsigned build must name no publisher, or electron-updater would demand a signature
+      # it cannot find and refuse every update.
+      - name: Check the installer and its update config
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls release
+          compgen -G "release/Codeitoris-*.exe" >/dev/null
+          if compgen -G "release/*T3*" >/dev/null; then
+            echo "::error::An artifact still carries the upstream name."
+            exit 1
+          fi
+          config="$(find "$(node -p 'require("node:os").tmpdir()')" -path '*win-unpacked/resources/app-update.yml' -print -quit)"
+          resources="$(dirname "$config")"
+          if [[ ! -s "$resources/wsl-runtime.tar.gz" || ! -s "$resources/wsl-runtime.tar.gz.sha256" ]]; then
+            echo "::error::The package carries no WSL runtime, so the WSL backend would not start."
+            exit 1
+          fi
+          cat "$config"
+          grep -q '^owner: Conditoris$' "$config"
+          grep -q '^repo: codeitoris$' "$config"
+          if grep -q publisherName "$config"; then
+            echo "::error::app-update.yml names a publisher, so updates would require a signature."
+            exit 1
+          fi
