@@ -37,20 +37,20 @@ GitHub App** (`https://github.com/organizations/Conditoris/settings/apps/new`).
 
 Set these under "Permissions". Anything not listed stays at "No access".
 
-| Permission                   | Access         | Needed by                                                                                                                                                       |
-| ---------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Repository → Metadata        | Read-only      | Both. GitHub sets it and it can't be removed.                                                                                                                   |
-| Repository → Pull requests   | Read and write | Both. Listing, opening, editing, reviewing and merging pull requests.                                                                                           |
-| Repository → Contents        | Read and write | Both. Stack rebases push branches, deleting and reverting branches, and merging. The backend's `push` events need at least read.                                |
-| Repository → Issues          | Read and write | Fork. Issue view, comments, labels and status.                                                                                                                  |
-| Repository → Checks          | Read and write | Both. Check runs and their annotations. The backend's `check_suite` and `check_run` events need at least read.                                                  |
-| Repository → Actions         | Read and write | Both. Workflow runs and job logs, re-running jobs, approving runs from outside contributors. The backend's `workflow_run` events need at least read.            |
-| Repository → Commit statuses | Read-only      | Fork. Status checks on a pull request.                                                                                                                          |
-| Repository → Workflows       | Read and write | Both. GitHub refuses a push or merge that changes a file in `.github/workflows` without it, and the network repos have workflow files.                          |
-| Repository → Packages        | Read-only      | Backend only. The `package` events in 7.6.                                                                                                                      |
-| Repository → Administration  | Read and write | Fork, optional. Only for creating a new repository from Codeitoris. I didn't confirm whether upstream falls back to your own GitHub login when this is missing. |
-| Organization → Members       | Read-only      | Fork. Offering teams as reviewers.                                                                                                                              |
-| Account → Starring           | Read and write | Fork, optional. The "star this repository" action.                                                                                                              |
+| Permission                   | Access         | Needed by                                                                                                                                            |
+| ---------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repository → Metadata        | Read-only      | Both. GitHub sets it and it can't be removed.                                                                                                        |
+| Repository → Pull requests   | Read and write | Both. Listing, opening, editing, reviewing and merging pull requests.                                                                                |
+| Repository → Contents        | Read and write | Both. Stack rebases push branches, deleting and reverting branches, and merging. The backend's `push` events need at least read.                     |
+| Repository → Issues          | Read and write | Fork. Issue view, comments, labels and status.                                                                                                       |
+| Repository → Checks          | Read and write | Both. Check runs and their annotations. The backend's `check_suite` and `check_run` events need at least read.                                       |
+| Repository → Actions         | Read and write | Both. Workflow runs and job logs, re-running jobs, approving runs from outside contributors. The backend's `workflow_run` events need at least read. |
+| Repository → Commit statuses | Read-only      | Fork. Status checks on a pull request.                                                                                                               |
+| Repository → Workflows       | Read and write | Both. GitHub refuses a push or merge that changes a file in `.github/workflows` without it, and the network repos have workflow files.               |
+| Repository → Packages        | Read-only      | Backend only. The `package` events in 7.6.                                                                                                           |
+| Repository → Administration  | Read and write | Fork. Creating a new repository from Codeitoris.                                                                                                     |
+| Organization → Members       | Read-only      | Fork. Offering teams as reviewers.                                                                                                                   |
+| Account → Starring           | Read and write | Fork, optional. The "star this repository" action.                                                                                                   |
 
 ### Events
 

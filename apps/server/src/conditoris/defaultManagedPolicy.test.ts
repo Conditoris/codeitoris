@@ -21,7 +21,13 @@ it.layer(Layer.merge(NodeServices.layer, noRegistry))("Codeitoris built-in polic
       const policy = yield* ManagedPolicy.fromDocument(found!.source, found!.document);
       const limits = policy.summary?.limits;
 
-      assert.deepEqual(policy.summary?.lockedSettings, ["workflowsEnabled"]);
+      assert.sameMembers(
+        [...(policy.summary?.lockedSettings ?? [])],
+        ["workflowsEnabled", "agentFeedback"],
+      );
+      assert.deepEqual(policy.settings.applyLocks(policy.settings.defaults).agentFeedback, {
+        mode: "off",
+      });
       assert.deepEqual(limits?.providers?.allowedDrivers?.map(String), ["claudeAgent"]);
       assert.isFalse(limits?.webhookTasks);
       assert.isFalse(limits?.telemetry);
