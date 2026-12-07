@@ -2,6 +2,8 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { renameAppPhrases } from "./appNamePhrases.ts";
+
 const APP_NAME = "Codeitoris";
 // German translations join the name into compounds such as "T3-Code-Server".
 const UPSTREAM_APP_NAME = /T3[ -]Code/g;
@@ -12,9 +14,9 @@ interface TransformResult {
 }
 
 // The rename never adds or removes a line, so `map: null` keeps every line mapping right; only
-// columns after a renamed string on the same line drift by three.
+// columns after a renamed string on the same line drift.
 export function rewriteBrand(code: string): TransformResult | null {
-  const renamed = code.replace(UPSTREAM_APP_NAME, APP_NAME);
+  const renamed = renameAppPhrases(code.replace(UPSTREAM_APP_NAME, APP_NAME));
   return renamed === code ? null : { code: renamed, map: null };
 }
 
