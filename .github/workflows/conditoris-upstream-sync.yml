@@ -53,9 +53,11 @@ jobs:
             exit 0
           fi
           echo "needed=true" >> "$GITHUB_OUTPUT"
-          # Commits on the branch that upstream lacks are someone's conflict resolution.
+          # Commits on the branch that upstream lacks are someone's conflict resolution, unless
+          # the base branch already has them because the last sync was merged.
           if git rev-parse --verify -q "origin/$SYNC_BRANCH" >/dev/null &&
-            ! git merge-base --is-ancestor "origin/$SYNC_BRANCH" upstream/main; then
+            ! git merge-base --is-ancestor "origin/$SYNC_BRANCH" upstream/main &&
+            ! git merge-base --is-ancestor "origin/$SYNC_BRANCH" HEAD; then
             echo "::notice::$SYNC_BRANCH has commits of its own; leaving it as it is."
           else
             git push --force origin "upstream/main:refs/heads/$SYNC_BRANCH"
