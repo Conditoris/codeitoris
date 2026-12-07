@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
+import { vi } from "vite-plus/test";
 
 import { makeCli } from "../binCli.ts";
 import { CLOUD_CLI_DESIRED_LINK_SECRET } from "../cloud/CliState.ts";
@@ -29,6 +30,12 @@ import {
 } from "../serverRuntimeState.ts";
 import { acquireRelayClientForLink } from "./connect.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
+
+// Codeitoris's built-in policy turns T3 Connect off; these tests cover a machine with no policy.
+vi.mock("@t3tools/shared/conditoris/defaultManagedPolicy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/conditoris/defaultManagedPolicy")>()),
+  withCodeitorisDefaultPolicy: (found: unknown) => found,
+}));
 
 const managedExecutable = {
   status: "available",
