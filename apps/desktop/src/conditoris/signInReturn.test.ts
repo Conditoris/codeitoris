@@ -2,6 +2,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 
 import { awaitSignInReturn, finishSignInReturn, openSignInReturn } from "./signInReturn.ts";
 
@@ -54,6 +55,37 @@ describe("the desktop's sign-in return listener", () => {
       const stale = yield* Effect.flip(awaitSignInReturn(first.state));
       assert.include(stale.message, "no longer waiting");
       yield* finishSignInReturn({ state: second.state, outcome: null });
+    }),
+  );
+
+  it.live("lets a stale wait end without closing the newer sign-in", () =>
+    Effect.gen(function* () {
+      const first = yield* openSignInReturn("http://127.0.0.1/callback");
+      const staleWait = yield* Effect.forkChild(awaitSignInReturn(first.state));
+      yield* Effect.yieldNow;
+      const second = yield* openSignInReturn("http://127.0.0.1/callback");
+      assert.isNull(yield* Fiber.join(staleWait));
+
+      const page = yield* Effect.forkChild(
+        browserReturns(second.redirectUri, { state: second.state, code: "ada" }),
+      );
+      assert.deepStrictEqual(yield* awaitSignInReturn(second.state), { _tag: "Code", code: "ada" });
+      yield* finishSignInReturn({
+        state: second.state,
+        outcome: { signedIn: true, message: "ok" },
+      });
+      assert.strictEqual((yield* Fiber.join(page)).status, 200);
+    }),
+  );
+
+  it.effect("closes the port when nobody collects the result", () =>
+    Effect.gen(function* () {
+      const opened = yield* openSignInReturn("http://127.0.0.1/callback");
+      const waiting = yield* Effect.forkChild(awaitSignInReturn(opened.state));
+      yield* TestClock.adjust("10 minutes");
+      assert.isNull(yield* Fiber.join(waiting));
+      const closed = yield* Effect.flip(awaitSignInReturn(opened.state));
+      assert.include(closed.message, "no longer waiting");
     }),
   );
 });

@@ -6,6 +6,7 @@ import {
 import { CallbackOutcome, CallbackResult } from "@conditoris/client/localApi";
 import { type LoopbackListener, openLoopbackListener } from "@conditoris/client/loopbackCallback";
 import { loopbackRedirect, randomToken } from "@conditoris/client/pkce";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -16,8 +17,8 @@ import * as Scope from "effect/Scope";
 
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 
-// The server gives up on the attempt after five minutes; this only has to outlast it.
-const CALLBACK_WAIT = Duration.minutes(10);
+// The server gives up on the attempt after five minutes; the port only has to stay open that long.
+const LISTEN_FOR = Duration.minutes(10);
 
 export class CodeitorisSignInReturnError extends Schema.TaggedError<CodeitorisSignInReturnError>()(
   "CodeitorisSignInReturnError",
@@ -32,6 +33,8 @@ interface OpenReturn {
   readonly state: string;
   readonly listener: LoopbackListener;
   readonly scope: Scope.Closeable;
+  /** Done once the listener closes, so a waiting renderer stops waiting. */
+  readonly closed: Deferred.Deferred<void>;
 }
 
 /** One sign-in at a time, so a renderer that never finishes leaves at most one port open. */
@@ -40,6 +43,15 @@ const current = Ref.makeUnsafe<OpenReturn | null>(null);
 const closeCurrent = Effect.flatMap(Ref.getAndSet(current, null), (open) =>
   open === null ? Effect.void : Scope.close(open.scope, Exit.void),
 );
+
+/** Closes the listener for `state` only, so a stale caller cannot close a newer sign-in. */
+const closeFor = (state: string) =>
+  Effect.flatMap(
+    Ref.modify(current, (open) =>
+      open !== null && open.state === state ? [open, null] : [null, open],
+    ),
+    (open) => (open === null ? Effect.void : Scope.close(open.scope, Exit.void)),
+  );
 
 const openFor = (state: string) =>
   Ref.get(current).pipe(
@@ -65,6 +77,8 @@ export const openSignInReturn = Effect.fn("desktop.conditoris.openSignInReturn")
   yield* closeCurrent;
   const state = randomToken(16);
   const scope = yield* Scope.make("sequential");
+  const closed = yield* Deferred.make<void>();
+  yield* Scope.addFinalizer(scope, Deferred.succeed(closed, undefined));
   const listener = yield* openLoopbackListener(state, redirect).pipe(
     Effect.provideService(Scope.Scope, scope),
     Effect.onError(() => Scope.close(scope, Exit.void)),
@@ -72,7 +86,13 @@ export const openSignInReturn = Effect.fn("desktop.conditoris.openSignInReturn")
       (error) => new CodeitorisSignInReturnError({ detail: `${error.message} Try again.` }),
     ),
   );
-  yield* Ref.set(current, { state, listener, scope });
+  yield* Ref.set(current, { state, listener, scope, closed });
+  // Closes the port even if the renderer never asks for the result.
+  yield* Deferred.await(closed).pipe(
+    Effect.timeoutOrElse({ duration: LISTEN_FOR, orElse: () => Effect.void }),
+    Effect.andThen(closeFor(state)),
+    Effect.forkDetach,
+  );
   return { redirectUri: listener.redirectUri, state };
 });
 
@@ -80,9 +100,10 @@ export const awaitSignInReturn = Effect.fn("desktop.conditoris.awaitSignInReturn
   state: string,
 ) {
   const open = yield* openFor(state);
-  const result = yield* open.listener.callback.pipe(Effect.timeoutOption(CALLBACK_WAIT));
-  if (Option.isNone(result)) yield* closeCurrent;
-  return Option.getOrNull(result);
+  return yield* Effect.raceFirst(
+    Effect.map(open.listener.callback, (result): CallbackResult | null => result),
+    Effect.as(Deferred.await(open.closed), null),
+  );
 });
 
 export const finishSignInReturn = Effect.fn("desktop.conditoris.finishSignInReturn")(function* ({
@@ -95,7 +116,7 @@ export const finishSignInReturn = Effect.fn("desktop.conditoris.finishSignInRetu
   const open = yield* Effect.option(openFor(state));
   if (Option.isNone(open)) return;
   if (outcome !== null) yield* open.value.listener.finish(outcome);
-  yield* closeCurrent;
+  yield* closeFor(state);
 });
 
 const State = Schema.String.check(Schema.isMaxLength(256));
