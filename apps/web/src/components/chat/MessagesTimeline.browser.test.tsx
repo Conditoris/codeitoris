@@ -1596,6 +1596,7 @@ describe("MessagesTimeline messages", () => {
     expect(shortfalls).toEqual(shortfalls.map(() => 0));
   });
 
+  // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- 120 long rows rendered through 80 scroll steps on fake timers: CPU-bound, not a hidden wait.
   it("puts rows back in item order soon after a continuous scroll stops", async () => {
     setup();
     const props = baseProps();
@@ -1644,7 +1645,7 @@ describe("MessagesTimeline messages", () => {
     await act(() => vi.advanceTimersByTime(300));
     const turns = turnsInDomOrder();
     expect(turns).toEqual(turns.toSorted((a, b) => a - b));
-  });
+  }, 30_000);
 
   it("steps the minimap's next turn past two adjacent user messages", async () => {
     const props = baseProps();
