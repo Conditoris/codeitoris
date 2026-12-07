@@ -199,3 +199,16 @@ jobs:
             echo "::error::app-update.yml names a publisher, so updates would require a signature."
             exit 1
           fi
+          # A sandboxed preload can only require electron and a few Node polyfills. Any other
+          # require throws before the bridge is exposed, and the window then has no server.
+          compgen -G "apps/desktop/dist-electron/preload.cjs" >/dev/null || {
+            echo "::error::No preload bundle at apps/desktop/dist-electron, so the require check has nothing to read."
+            exit 1
+          }
+          for preload in apps/desktop/dist-electron/*preload*.cjs; do
+            stray="$(grep -oE 'require\("[^"]+"\)' "$preload" | grep -vE 'require\("(electron|events|timers|url|node:events|node:timers|node:url)"\)' | sort -u || true)"
+            if [[ -n "$stray" ]]; then
+              echo "::error file=$preload::The preload requires modules a sandbox cannot load: $stray"
+              exit 1
+            fi
+          done
