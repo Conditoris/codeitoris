@@ -25,7 +25,12 @@ import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
-import { authenticateMediaRequest } from "../auth/http.ts";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import {
+  failEnvironmentAuthInvalid,
+  failEnvironmentInternal,
+  failEnvironmentScopeRequired,
+} from "../auth/http.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -63,6 +68,30 @@ const readBody = Effect.gen(function* () {
   );
 });
 
+/**
+ * Upstream's header and cookie auth, not the media variant: these routes change state or read the
+ * session's data, so a `wsTicket` in the query string must not open them.
+ */
+const authenticateRequest = Effect.fnUntraced(function* (requiredScope: AuthEnvironmentScope) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+  const session = yield* environmentAuth.authenticateHttpRequest(request).pipe(
+    Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
+      failEnvironmentAuthInvalid(
+        EnvironmentAuth.serverAuthCredentialReason(error),
+        EnvironmentAuth.serverAuthDpopFailureReason(error),
+      ),
+    ),
+    Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+      failEnvironmentInternal("internal_error", error),
+    ),
+  );
+  if (!session.scopes.includes(requiredScope)) {
+    return yield* failEnvironmentScopeRequired(requiredScope);
+  }
+  return session;
+});
+
 const route = (
   method: "GET" | "POST",
   path: string,
@@ -76,7 +105,7 @@ const route = (
   HttpRouter.add(
     method,
     `${LOCAL_API_PREFIX}${path}`,
-    authenticateMediaRequest(scope).pipe(
+    authenticateRequest(scope).pipe(
       Effect.andThen(handler),
       Effect.catchTags({
         CodeitorisRequestError: (error) => Effect.succeed(requestProblem(error)),
@@ -217,7 +246,7 @@ const proxyRoute = HttpRouter.add(
     if (!PROXIED_METHODS.has(method)) {
       return problem(405, "codeitoris.method-not-allowed", `The proxy does not forward ${method}.`);
     }
-    yield* authenticateMediaRequest(
+    yield* authenticateRequest(
       method === "GET" ? AuthOrchestrationReadScope : AuthOrchestrationOperateScope,
     );
 

@@ -1,8 +1,10 @@
 import { makeBackendClient } from "@conditoris/client/client";
+import type { CodeitorisStatus } from "@conditoris/client/localApi";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSessionId,
+  AuthSettingsWriteScope,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -16,6 +18,13 @@ import { routes } from "./codeitorisHttp.ts";
 
 const BACKEND = new URL("https://backend.example.com/prefix");
 
+const STATUS: CodeitorisStatus = {
+  backendUrl: "https://backend.example.com/prefix",
+  account: { state: "signed-out", endedReason: null },
+  reachability: null,
+  signIn: { phase: "idle" },
+};
+
 const disposers: Array<() => Promise<void>> = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -28,6 +37,12 @@ function fixture(
   signedIn = true,
 ) {
   const ended: string[] = [];
+  const session = {
+    sessionId: AuthSessionId.make("test"),
+    subject: "test",
+    method: "bearer-access-token" as const,
+    scopes,
+  };
   const sent: Array<{ url: string; method: string; authorization: string | null }> = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init = {}) => {
     const url = String(input);
@@ -48,17 +63,23 @@ function fixture(
               : null,
           ),
           endSession: (reason) => Effect.sync(() => void ended.push(reason)),
+          status: () => Effect.succeed(STATUS),
+          startSignIn: () => Effect.succeed(STATUS),
+          cancelSignIn: Effect.succeed(STATUS),
+          signOut: Effect.succeed(STATUS),
+          setBackendUrl: () => Effect.succeed(STATUS),
+          signInReturnAddress: Effect.succeed("http://127.0.0.1/callback"),
+          returnSignIn: () => Effect.succeed({ signedIn: true, message: "ok" }),
         }),
       ),
       Layer.provideMerge(
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-          authenticateWebSocketUpgrade: () =>
-            Effect.succeed({
-              sessionId: AuthSessionId.make("test"),
-              subject: "test",
-              method: "bearer-access-token",
-              scopes,
-            }),
+          authenticateHttpRequest: (request) =>
+            request.headers.authorization === undefined
+              ? Effect.fail(new EnvironmentAuth.ServerAuthMissingCredentialError())
+              : Effect.succeed(session),
+          // Accepts anything, so a test fails if a route takes the query-string ticket.
+          authenticateWebSocketUpgrade: () => Effect.succeed(session),
         }),
       ),
     ),
@@ -68,8 +89,11 @@ function fixture(
   return { handler, sent, ended };
 }
 
-const proxied = (path: string, init?: RequestInit) =>
-  new Request(`http://t3.test/api/conditoris/v1${path}`, init);
+const authed = (url: string, init: RequestInit = {}) =>
+  new Request(url, { ...init, headers: { authorization: "Bearer local", ...init.headers } });
+const local = (path: string, init?: RequestInit) =>
+  authed(`http://t3.test/api/conditoris${path}`, init);
+const proxied = (path: string, init?: RequestInit) => local(`/v1${path}`, init);
 
 describe("Codeitoris proxy", () => {
   it("forwards a read as this machine's session and drops other headers", async () => {
@@ -113,7 +137,7 @@ describe("Codeitoris proxy", () => {
 
   it("never forwards a path that leaves /v1/", async () => {
     const { handler, sent } = fixture([AuthOrchestrationReadScope], async () => new Response(""));
-    const response = await handler(new Request("http://t3.test/api/conditoris/v1/%2e%2e/mcp"));
+    const response = await handler(authed("http://t3.test/api/conditoris/v1/%2e%2e/mcp"));
     expect(response.status).toBeGreaterThanOrEqual(400);
     expect(sent).toEqual([]);
   });
@@ -154,5 +178,44 @@ describe("Codeitoris proxy", () => {
     const response = await handler(proxied("/auth/sessions"));
     expect(response.status).toBe(502);
     expect(await response.json()).toMatchObject({ code: "codeitoris.backend-unreachable" });
+  });
+});
+
+describe("Codeitoris local routes", () => {
+  const json = (body: unknown): RequestInit => ({
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "content-type": "application/json" },
+  });
+
+  it("reads the status with read access", async () => {
+    const { handler } = fixture([AuthOrchestrationReadScope], async () => new Response(""));
+    const response = await handler(local("/status"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ signIn: { phase: "idle" } });
+  });
+
+  it.each([
+    ["/backend", json({ url: null })],
+    ["/sign-in", { method: "POST" }],
+    ["/sign-in/cancel", { method: "POST" }],
+    ["/sign-in/return", json({ state: "s", result: { _tag: "Code", code: "c" } })],
+    ["/sign-out", { method: "POST" }],
+  ] satisfies Array<[string, RequestInit]>)(
+    "needs settings access for POST %s",
+    async (path, init) => {
+      const reader = fixture([AuthOrchestrationReadScope], async () => new Response(""));
+      expect((await reader.handler(local(path, init))).status).toBe(403);
+      const admin = fixture([AuthSettingsWriteScope], async () => new Response(""));
+      expect((await admin.handler(local(path, init))).status).toBe(200);
+    },
+  );
+
+  it("refuses a wsTicket in place of a credential", async () => {
+    const { handler } = fixture([AuthSettingsWriteScope], async () => new Response(""));
+    const response = await handler(
+      new Request("http://t3.test/api/conditoris/sign-out?wsTicket=replayed", { method: "POST" }),
+    );
+    expect(response.status).toBe(401);
   });
 });
