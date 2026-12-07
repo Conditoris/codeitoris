@@ -409,6 +409,46 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     yield* Ref.set(endedReason, null);
   });
 
+  /**
+   * Trades the code for a session and stores it. Cancel and sign-out wait for this to finish, so a
+   * session the backend issued is never left without this machine knowing its token.
+   */
+  const redeem = (
+    baseUrl: URL,
+    request: Parameters<BackendClient["signIn"]>[0],
+  ): Effect.Effect<CallbackOutcome> =>
+    Effect.uninterruptible(
+      Effect.gen(function* () {
+        const issued = yield* Effect.result(clientFor(baseUrl).signIn(request));
+        if (issued._tag === "Failure") {
+          const failed = signInFailure(issued.failure);
+          yield* Ref.set(attempt, failed);
+          return {
+            signedIn: false,
+            message: failed.phase === "failed" ? failed.message : "Sign in again.",
+          };
+        }
+        const { token, session } = issued.success;
+        const stored = yield* Effect.result(store.writeToken(token));
+        if (stored._tag === "Failure") {
+          const revocation = { backendUrl: baseUrl.href, token };
+          if (!(yield* revoke(revocation))) yield* queueRevoke(revocation);
+          const message = `${stored.failure.message} Sign in again.`;
+          yield* Ref.set(attempt, failedAttempt("backend-error", message));
+          return { signedIn: false, message };
+        }
+        yield* writeMcpServer(codeitorisMcpServer(baseUrl, token));
+        yield* Ref.set(lastSession, session);
+        yield* Ref.set(endedReason, null);
+        yield* Ref.set(probe, null);
+        yield* Ref.set(attempt, IDLE);
+        return {
+          signedIn: true,
+          message: `Signed in as ${session.member.displayName}. You can close this tab and go back to Codeitoris.`,
+        };
+      }),
+    );
+
   const exchange = Effect.fn("CodeitorisConnection.exchange")(function* (
     baseUrl: URL,
     listener: LoopbackListener,
@@ -434,39 +474,13 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
       return;
     }
     yield* Ref.set(attempt, { phase: "exchanging" });
-    const issued = yield* Effect.result(
-      clientFor(baseUrl).signIn({
-        code: callback.value.code,
-        codeVerifier: verifier,
-        redirectUri: listener.redirectUri,
-        deviceLabel,
-      }),
-    );
-    if (issued._tag === "Failure") {
-      const failed = signInFailure(issued.failure);
-      yield* Ref.set(attempt, failed);
-      yield* listener.finish({
-        signedIn: false,
-        message: failed.phase === "failed" ? failed.message : "Sign in again.",
-      });
-      return;
-    }
-    const stored = yield* Effect.result(store.writeToken(issued.success.token));
-    if (stored._tag === "Failure") {
-      const message = `${stored.failure.message} Sign in again.`;
-      yield* Ref.set(attempt, failedAttempt("backend-error", message));
-      yield* listener.finish({ signedIn: false, message });
-      return;
-    }
-    yield* writeMcpServer(codeitorisMcpServer(baseUrl, issued.success.token));
-    yield* Ref.set(lastSession, issued.success.session);
-    yield* Ref.set(endedReason, null);
-    yield* Ref.set(probe, null);
-    yield* Ref.set(attempt, IDLE);
-    yield* listener.finish({
-      signedIn: true,
-      message: `Signed in as ${issued.success.session.member.displayName}. You can close this tab and go back to Codeitoris.`,
+    const outcome = yield* redeem(baseUrl, {
+      code: callback.value.code,
+      codeVerifier: verifier,
+      redirectUri: listener.redirectUri,
+      deviceLabel,
     });
+    yield* listener.finish(outcome);
   });
 
   /** Stands in for the loopback listener while the desktop app listens on the person's machine. */
@@ -587,6 +601,14 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
           if (current.phase === "waiting" || current.phase === "exchanging") {
             if (returnTo === undefined) return;
             yield* stopAttempt;
+          }
+          // A second sign-in would leave the first session open on the backend with no token here.
+          if ((yield* currentToken) !== null) {
+            return yield* new CodeitorisRequestError({
+              status: 409,
+              code: "codeitoris.signed-in",
+              detail: "This machine is already signed in. Sign out first to switch accounts.",
+            });
           }
           const prepared = yield* prepareSignIn;
           if (prepared._tag === "Failed") {

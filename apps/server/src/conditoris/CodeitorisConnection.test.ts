@@ -17,6 +17,11 @@ import { CodeitorisStore, layerMemory, type PendingRevoke } from "./CodeitorisSt
 
 const BACKEND = "https://backend.example.com";
 
+interface Hold {
+  readonly reached: () => void;
+  readonly release: Promise<void>;
+}
+
 interface StubBackend {
   down?: boolean;
   signInRoute?: boolean;
@@ -25,7 +30,9 @@ interface StubBackend {
   /** Answers a sign-out as if the session were already gone. */
   forgotSession?: boolean;
   /** Holds the answer to a session check until the test lets it go. */
-  holdSessionCheck?: { readonly reached: () => void; readonly release: Promise<void> };
+  holdSessionCheck?: Hold;
+  /** Holds the answer to the code exchange until the test lets it go. */
+  holdExchange?: Hold;
   redirectUri?: string;
 }
 
@@ -65,6 +72,10 @@ function stubBackend(stub: StubBackend) {
     if (route === "POST /v1/auth/sessions") {
       const body = JSON.parse(String(init?.body)) as { code: string; redirectUri: string };
       exchangedRedirects.push(body.redirectUri);
+      if (stub.holdExchange) {
+        stub.holdExchange.reached();
+        await stub.holdExchange.release;
+      }
       if (stub.rejectCode) return problem(401, "auth.code-rejected", "The code expired.");
       return Response.json(
         { token: `token-${body.code}`, session: session(body.code) },
@@ -396,6 +407,15 @@ describe("CodeitorisConnection", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.live("refuses to sign in again while signed in", () => {
+    const { layer, backend } = testLayer({}, { backendUrl: BACKEND, token: "token-ada" });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip((yield* CodeitorisConnection).startSignIn());
+      assert.strictEqual(error.code, "codeitoris.signed-in");
+      assert.notInclude(backend.calls, "GET /v1/auth/sign-in");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.live("keeps a newer session when the backend ends an older one", () => {
     const reached = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -596,6 +616,27 @@ describe("CodeitorisConnection", () => {
         );
         assert.strictEqual(replay.code, "codeitoris.sign-in-not-waiting");
         assert.deepStrictEqual(backend.exchangedRedirects, [desktop.redirectUri]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.live("keeps a session the backend issued while the person cancelled", () => {
+      const reached = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const { layer } = testLayer({
+        holdExchange: { reached: reached.resolve, release: release.promise },
+      });
+      return Effect.gen(function* () {
+        const connection = yield* CodeitorisConnection;
+        const desktop = returnTo();
+        yield* connection.startSignIn(desktop);
+        yield* Effect.forkChild(
+          connection.returnSignIn({ state: desktop.state, result: { _tag: "Code", code: "ada" } }),
+        );
+        yield* Effect.promise(() => reached.promise);
+        const cancel = yield* Effect.forkChild(connection.cancelSignIn);
+        release.resolve();
+        yield* Fiber.join(cancel);
+        assert.strictEqual(yield* (yield* CodeitorisStore).readToken, "token-ada");
       }).pipe(Effect.provide(layer));
     });
 
