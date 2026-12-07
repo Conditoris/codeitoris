@@ -12,6 +12,12 @@ describe("rewriteBrand", () => {
     expect(result?.code.split("\n")).toHaveLength(code.split("\n").length);
   });
 
+  it("renames the hyphenated name in German compounds", () => {
+    expect(rewriteBrand('"Aktualisiere den T3-Code-Server."')?.code).toBe(
+      '"Aktualisiere den Codeitoris-Server."',
+    );
+  });
+
   it("leaves code without the upstream name untouched", () => {
     expect(rewriteBrand('const scheme = "t3code";')).toBeNull();
   });

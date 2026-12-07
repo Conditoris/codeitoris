@@ -25,6 +25,7 @@ it.layer(Layer.merge(NodeServices.layer, noRegistry))("Codeitoris built-in polic
       assert.deepEqual(limits?.providers?.allowedDrivers?.map(String), ["claudeAgent"]);
       assert.isFalse(limits?.webhookTasks);
       assert.isFalse(limits?.telemetry);
+      assert.isFalse(limits?.connect);
     }),
   );
 });

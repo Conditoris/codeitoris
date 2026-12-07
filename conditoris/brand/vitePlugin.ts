@@ -3,7 +3,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 const APP_NAME = "Codeitoris";
-const UPSTREAM_APP_NAME = "T3 Code";
+// German translations join the name into compounds such as "T3-Code-Server".
+const UPSTREAM_APP_NAME = /T3[ -]Code/g;
 
 interface TransformResult {
   readonly code: string;
@@ -13,8 +14,8 @@ interface TransformResult {
 // The rename never adds or removes a line, so `map: null` keeps every line mapping right; only
 // columns after a renamed string on the same line drift by three.
 export function rewriteBrand(code: string): TransformResult | null {
-  if (!code.includes(UPSTREAM_APP_NAME)) return null;
-  return { code: code.replaceAll(UPSTREAM_APP_NAME, APP_NAME), map: null };
+  const renamed = code.replace(UPSTREAM_APP_NAME, APP_NAME);
+  return renamed === code ? null : { code: renamed, map: null };
 }
 
 // Vite copies public files verbatim, so the web manifest is renamed after it is written.
