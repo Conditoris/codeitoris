@@ -1,0 +1,340 @@
+// @effect-diagnostics globalFetch:off globalFetchInEffect:off - The test plays the browser, which reaches the loopback listener over real HTTP.
+// @effect-diagnostics nodeBuiltinImport:off - A plain Node server holds a port to make it busy.
+import * as NodeNet from "node:net";
+
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ServerSettings from "../serverSettings.ts";
+import { CodeitorisConnection, layer as connectionLayer } from "./CodeitorisConnection.ts";
+import { CODEITORIS_MCP_SERVER } from "./codeitorisMcpServer.ts";
+import { CodeitorisStore, layerMemory } from "./CodeitorisStore.ts";
+
+const BACKEND = "https://backend.example.com";
+
+interface StubBackend {
+  down?: boolean;
+  signInRoute?: boolean;
+  rejectCode?: boolean;
+  revoked?: boolean;
+}
+
+const session = (code: string) => ({
+  id: "s-1",
+  deviceLabel: "test machine",
+  createdAt: "2026-12-07T10:00:00Z",
+  lastUsedAt: "2026-12-07T10:00:00Z",
+  member: { id: "m-1", accountId: "a-1", displayName: code === "ada" ? "Ada" : "Someone" },
+});
+
+const problem = (status: number, code: string, detail: string) =>
+  Response.json({ title: "Problem", status, code, detail }, { status });
+
+/** The backend's sign-in routes, as the README describes them. */
+function stubBackend(stub: StubBackend) {
+  const calls: string[] = [];
+  const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    calls.push(`${method} ${url.pathname}`);
+    if (stub.down) throw new TypeError("fetch failed");
+    const route = `${method} ${url.pathname}`;
+    if (route === "GET /health/ready") return new Response(null, { status: 200 });
+    if (route === "GET /v1/auth/sign-in") {
+      if (stub.signInRoute === false)
+        return problem(401, "auth.unauthenticated", "Send a session.");
+      return Response.json({
+        authorizationEndpoint: "https://platform.example.com/oauth/authorize",
+        clientId: "client-1",
+        scopes: ["openid", "links"],
+      });
+    }
+    if (route === "POST /v1/auth/sessions") {
+      const body = JSON.parse(String(init?.body)) as { code: string };
+      if (stub.rejectCode) return problem(401, "auth.code-rejected", "The code expired.");
+      return Response.json(
+        { token: `token-${body.code}`, session: session(body.code) },
+        { status: 201 },
+      );
+    }
+    if (route === "GET /v1/auth/sessions/current") {
+      if (stub.revoked) {
+        return problem(
+          401,
+          "auth.token-revoked",
+          "This session was signed out: lost laptop. Sign in again.",
+        );
+      }
+      return Response.json({ ...session("ada"), current: true });
+    }
+    if (route === "DELETE /v1/auth/sessions/current") return new Response(null, { status: 204 });
+    return problem(401, "auth.unauthenticated", "Unknown path.");
+  };
+  return { fetch: fetch as typeof globalThis.fetch, calls };
+}
+
+const testLayer = (
+  stub: StubBackend,
+  store: { backendUrl?: string | null; token?: string | null } = { backendUrl: BACKEND },
+  options: { callbackTimeout?: number; loopbackPort?: number } = {},
+) => {
+  const backend = stubBackend(stub);
+  return {
+    backend,
+    layer: connectionLayer({
+      fetch: backend.fetch,
+      deviceLabel: "test machine",
+      ...(options.callbackTimeout === undefined
+        ? {}
+        : { callbackTimeout: options.callbackTimeout }),
+      ...(options.loopbackPort === undefined ? {} : { loopbackPort: options.loopbackPort }),
+    }).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(layerMemory(store), ServerSettings.ServerSettingsService.layerTest()),
+      ),
+    ),
+  };
+};
+
+/** Plays the browser: follows the platform's redirect back to the loopback listener. */
+const returnFromBrowser = (authorizeUrl: string, params: Record<string, string>) =>
+  Effect.promise(async () => {
+    const authorize = new URL(authorizeUrl);
+    const redirect = new URL(authorize.searchParams.get("redirect_uri")!);
+    redirect.searchParams.set("state", authorize.searchParams.get("state")!);
+    for (const [key, value] of Object.entries(params)) redirect.searchParams.set(key, value);
+    const response = await fetch(redirect);
+    return { status: response.status, html: await response.text() };
+  });
+
+const startAndWait = Effect.gen(function* () {
+  const connection = yield* CodeitorisConnection;
+  const started = yield* connection.startSignIn;
+  assert.strictEqual(started.signIn.phase, "waiting");
+  return started.signIn.phase === "waiting" ? started.signIn.authorizeUrl : "";
+});
+
+const mcpEntry = Effect.flatMap(ServerSettings.ServerSettingsService, (settings) =>
+  Effect.map(settings.getSettings, (current) => current.mcpServers[CODEITORIS_MCP_SERVER]),
+);
+
+describe("CodeitorisConnection", () => {
+  it.live("starts empty when no backend is set", () => {
+    const { layer } = testLayer({}, { backendUrl: null });
+    return Effect.gen(function* () {
+      const status = yield* (yield* CodeitorisConnection).status();
+      assert.deepStrictEqual(status, {
+        backendUrl: null,
+        account: { state: "no-backend" },
+        reachability: null,
+        signIn: { phase: "idle" },
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("refuses an address that is not https, and names the problem", () => {
+    const { layer } = testLayer({}, { backendUrl: null });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        (yield* CodeitorisConnection).setBackendUrl("http://backend.example.com"),
+      );
+      assert.strictEqual(error.status, 422);
+      assert.include(error.detail, "must use https");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("says when the backend is unreachable", () => {
+    const { layer } = testLayer({ down: true });
+    return Effect.gen(function* () {
+      const status = yield* (yield* CodeitorisConnection).status();
+      assert.strictEqual(status.reachability?.reachable, false);
+      assert.include(
+        status.reachability?.reachable === false ? status.reachability.message : "",
+        "Can't reach the Conditoris backend at https://backend.example.com",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("signs in through the loopback listener and writes the MCP entry", () => {
+    const { layer, backend } = testLayer({});
+    return Effect.gen(function* () {
+      const connection = yield* CodeitorisConnection;
+      const authorizeUrl = yield* startAndWait;
+      const authorize = new URL(authorizeUrl);
+      assert.strictEqual(
+        authorize.origin + authorize.pathname,
+        "https://platform.example.com/oauth/authorize",
+      );
+      assert.match(
+        authorize.searchParams.get("redirect_uri")!,
+        /^http:\/\/127\.0\.0\.1:\d+\/callback$/,
+      );
+      assert.strictEqual(authorize.searchParams.get("code_challenge_method"), "S256");
+
+      // A second click while the browser is open keeps the same attempt.
+      const again = yield* connection.startSignIn;
+      assert.strictEqual(
+        again.signIn.phase === "waiting" && again.signIn.authorizeUrl,
+        authorizeUrl,
+      );
+
+      const page = yield* returnFromBrowser(authorizeUrl, { code: "ada" });
+      assert.strictEqual(page.status, 200);
+      assert.include(page.html, "Signed in as Ada");
+
+      const status = yield* connection.status();
+      assert.strictEqual(status.account.state, "signed-in");
+      assert.deepStrictEqual(status.signIn, { phase: "idle" });
+      assert.strictEqual(yield* (yield* CodeitorisStore).readToken, "token-ada");
+
+      const entry = yield* mcpEntry;
+      assert.strictEqual(entry?.transport.type === "http" && entry.transport.url, `${BACKEND}/mcp`);
+      assert.include(backend.calls, "POST /v1/auth/sessions");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("says the code expired when the backend refuses it", () => {
+    const { layer } = testLayer({ rejectCode: true });
+    return Effect.gen(function* () {
+      const page = yield* returnFromBrowser(yield* startAndWait, { code: "old" });
+      assert.include(page.html, "expired");
+      const status = yield* (yield* CodeitorisConnection).status();
+      assert.strictEqual(status.signIn.phase === "failed" && status.signIn.reason, "code-rejected");
+      assert.strictEqual(status.account.state, "signed-out");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("says the sign-in was declined", () => {
+    const { layer } = testLayer({});
+    return Effect.gen(function* () {
+      const page = yield* returnFromBrowser(yield* startAndWait, { error: "access_denied" });
+      assert.include(page.html, "declined");
+      const status = yield* (yield* CodeitorisConnection).status();
+      assert.strictEqual(status.signIn.phase === "failed" && status.signIn.reason, "denied");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("ignores a callback from an earlier attempt", () => {
+    const { layer } = testLayer({});
+    return Effect.gen(function* () {
+      const authorizeUrl = new URL(yield* startAndWait);
+      authorizeUrl.searchParams.set("state", "stale");
+      const page = yield* returnFromBrowser(authorizeUrl.href, { code: "ada" });
+      assert.strictEqual(page.status, 400);
+      const status = yield* (yield* CodeitorisConnection).status();
+      assert.strictEqual(status.signIn.phase, "waiting");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("gives up when the browser tab never comes back", () => {
+    const { layer } = testLayer({}, undefined, { callbackTimeout: 300_000 });
+    return Effect.gen(function* () {
+      yield* startAndWait;
+      yield* TestClock.adjust("5 minutes");
+      const status = yield* (yield* CodeitorisConnection).status();
+      assert.strictEqual(
+        status.signIn.phase === "failed" && status.signIn.reason,
+        "browser-timeout",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("lets the person cancel and start again", () => {
+    const { layer } = testLayer({});
+    return Effect.gen(function* () {
+      const connection = yield* CodeitorisConnection;
+      const first = yield* startAndWait;
+      const cancelled = yield* connection.cancelSignIn;
+      assert.deepStrictEqual(cancelled.signIn, { phase: "idle" });
+      const second = yield* startAndWait;
+      assert.notStrictEqual(second, first);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("reports a busy loopback port", () => {
+    return Effect.acquireUseRelease(
+      Effect.promise(
+        () =>
+          new Promise<NodeNet.Server>((resolve) => {
+            const server = NodeNet.createServer();
+            server.listen(0, "127.0.0.1", () => resolve(server));
+          }),
+      ),
+      (busy) => {
+        const port = (busy.address() as NodeNet.AddressInfo).port;
+        const { layer } = testLayer({}, undefined, { loopbackPort: port });
+        return Effect.gen(function* () {
+          const status = yield* (yield* CodeitorisConnection).startSignIn;
+          assert.strictEqual(
+            status.signIn.phase === "failed" && status.signIn.reason,
+            "port-unavailable",
+          );
+          assert.include(
+            status.signIn.phase === "failed" ? status.signIn.message : "",
+            `Port ${port} is already in use`,
+          );
+        }).pipe(Effect.provide(layer));
+      },
+      (busy) => Effect.promise(() => new Promise<void>((resolve) => busy.close(() => resolve()))),
+    );
+  });
+
+  it.live("says when the backend is down at sign-in", () => {
+    const { layer } = testLayer({ down: true });
+    return Effect.gen(function* () {
+      const status = yield* (yield* CodeitorisConnection).startSignIn;
+      assert.strictEqual(
+        status.signIn.phase === "failed" && status.signIn.reason,
+        "backend-unreachable",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("says when the backend has no browser sign-in route", () => {
+    const { layer } = testLayer({ signInRoute: false });
+    return Effect.gen(function* () {
+      const status = yield* (yield* CodeitorisConnection).startSignIn;
+      assert.strictEqual(
+        status.signIn.phase === "failed" && status.signIn.reason,
+        "sign-in-unsupported",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("returns to sign-in with the reason when the backend ends the session", () => {
+    const { layer } = testLayer({ revoked: true }, { backendUrl: BACKEND, token: "token-ada" });
+    return Effect.gen(function* () {
+      const status = yield* (yield* CodeitorisConnection).status();
+      assert.deepStrictEqual(status.account, {
+        state: "signed-out",
+        endedReason: "This session was signed out: lost laptop. Sign in again.",
+      });
+      assert.isNull(yield* (yield* CodeitorisStore).readToken);
+      assert.isUndefined(yield* mcpEntry);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("keeps the session when the backend is only unreachable", () => {
+    const { layer } = testLayer({ down: true }, { backendUrl: BACKEND, token: "token-ada" });
+    return Effect.gen(function* () {
+      const status = yield* (yield* CodeitorisConnection).status();
+      assert.strictEqual(status.account.state, "signed-in");
+      assert.strictEqual(status.reachability?.reachable, false);
+      assert.strictEqual(yield* (yield* CodeitorisStore).readToken, "token-ada");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("signs out on a new backend address", () => {
+    const { layer, backend } = testLayer({}, { backendUrl: BACKEND, token: "token-ada" });
+    return Effect.gen(function* () {
+      const status = yield* (yield* CodeitorisConnection).setBackendUrl(
+        "https://other.example.com/",
+      );
+      assert.strictEqual(status.backendUrl, "https://other.example.com");
+      assert.deepStrictEqual(status.account, { state: "signed-out", endedReason: null });
+      assert.include(backend.calls, "DELETE /v1/auth/sessions/current");
+    }).pipe(Effect.provide(layer));
+  });
+});

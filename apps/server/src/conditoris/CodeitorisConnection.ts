@@ -1,0 +1,509 @@
+// @effect-diagnostics nodeBuiltinImport:off - The machine's host name labels its backend session.
+import * as NodeOS from "node:os";
+
+import { BackendUrlError, parseBackendUrl } from "@conditoris/client/backendUrl";
+import { type BackendClient, makeBackendClient } from "@conditoris/client/client";
+import type {
+  AccountState,
+  CodeitorisStatus,
+  Reachability,
+  SignInAttempt,
+} from "@conditoris/client/localApi";
+import { buildAuthorizeUrl, createPkcePair, randomToken } from "@conditoris/client/pkce";
+import {
+  type BackendError,
+  CODE_REJECTED,
+  isBackendProblem,
+  isBackendUnreachable,
+  isSessionEnded,
+} from "@conditoris/client/problem";
+import type { SessionView, SignInConfig } from "@conditoris/client/schemas";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+
+import * as ServerSettings from "../serverSettings.ts";
+import { CODEITORIS_MCP_SERVER, codeitorisMcpServer } from "./codeitorisMcpServer.ts";
+import { CodeitorisStore } from "./CodeitorisStore.ts";
+import { type LoopbackListener, openLoopbackListener } from "./loopbackCallback.ts";
+
+/** A local route was asked for something it can't do. Becomes a problem response. */
+export class CodeitorisRequestError extends Schema.TaggedError<CodeitorisRequestError>()(
+  "CodeitorisRequestError",
+  { status: Schema.Number, code: Schema.String, detail: Schema.String },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+export interface ActiveSession {
+  readonly client: BackendClient;
+  readonly baseUrl: URL;
+  readonly token: string;
+}
+
+export class CodeitorisConnection extends Context.Service<
+  CodeitorisConnection,
+  {
+    /** `refresh` skips the short cache of the backend's last answer, for a retry button. */
+    readonly status: (options?: { readonly refresh?: boolean }) => Effect.Effect<CodeitorisStatus>;
+    readonly setBackendUrl: (
+      raw: string | null,
+    ) => Effect.Effect<CodeitorisStatus, CodeitorisRequestError>;
+    readonly startSignIn: Effect.Effect<CodeitorisStatus, CodeitorisRequestError>;
+    readonly cancelSignIn: Effect.Effect<CodeitorisStatus>;
+    readonly signOut: Effect.Effect<CodeitorisStatus>;
+    /** The signed-in backend, for the proxy. */
+    readonly activeSession: Effect.Effect<ActiveSession | null>;
+    /** The backend said this machine's session is over. Open work is untouched. */
+    readonly endSession: (reason: string) => Effect.Effect<void>;
+  }
+>()("t3/conditoris/CodeitorisConnection") {}
+
+export interface ConnectionOptions {
+  readonly fetch?: typeof globalThis.fetch;
+  /** 0 lets the OS choose. Tests pin it to check a busy port. */
+  readonly loopbackPort?: number;
+  readonly callbackTimeout?: Duration.Input;
+  readonly deviceLabel?: string;
+}
+
+// A closed tab never calls back, so the listener gives up after this long.
+const DEFAULT_CALLBACK_TIMEOUT = Duration.minutes(5);
+// The web app polls status while it shows the page; the backend is asked at most this often.
+const PROBE_CACHE = Duration.seconds(10);
+const IDLE: SignInAttempt = { phase: "idle" };
+const isBackendUrlError = Schema.is(BackendUrlError);
+
+interface Probe {
+  readonly at: number;
+  readonly baseUrl: string;
+  readonly token: string | null;
+  readonly reachability: Reachability;
+}
+
+const failedAttempt = (
+  reason: Extract<SignInAttempt, { phase: "failed" }>["reason"],
+  message: string,
+): SignInAttempt => ({ phase: "failed", reason, message });
+
+/** The message and reason for a backend failure during sign-in. */
+function signInFailure(error: BackendError): SignInAttempt {
+  if (isBackendUnreachable(error)) {
+    return failedAttempt(
+      "backend-unreachable",
+      `${error.message} Check the address and that the backend is running, then try again.`,
+    );
+  }
+  if (isBackendProblem(error) && error.code === CODE_REJECTED) {
+    return failedAttempt(
+      "code-rejected",
+      "The sign-in code expired or was already used before Codeitoris could redeem it. Sign in again.",
+    );
+  }
+  return failedAttempt("backend-error", error.message);
+}
+
+function isUsableAuthorizationEndpoint(raw: string): boolean {
+  if (!URL.canParse(raw)) return false;
+  const url = new URL(raw);
+  return url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1");
+}
+
+const deniedMessage = (error: string, description: string | null) =>
+  error === "access_denied"
+    ? "Sign-in was declined in the browser. Sign in again to approve it."
+    : `The platform refused the sign-in (${error})${description ? `: ${description}` : "."} Sign in again.`;
+
+const make = Effect.fn("CodeitorisConnection.make")(function* (options: ConnectionOptions = {}) {
+  const store = yield* CodeitorisStore;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const serviceScope = yield* Effect.scope;
+  const lock = yield* Semaphore.make(1);
+
+  const attempt = yield* Ref.make<SignInAttempt>(IDLE);
+  const attemptFiber = yield* Ref.make<Fiber.Fiber<void> | null>(null);
+  const endedReason = yield* Ref.make<string | null>(null);
+  const lastSession = yield* Ref.make<SessionView | null>(null);
+  const lastReachableAt = yield* Ref.make<string | null>(null);
+  const probe = yield* Ref.make<Probe | null>(null);
+
+  const deviceLabel = (options.deviceLabel ?? NodeOS.hostname()).slice(0, 100) || "Codeitoris";
+  const clientFor = (baseUrl: URL, token?: string) =>
+    makeBackendClient({
+      baseUrl,
+      token,
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    });
+  const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+
+  const currentBackend = store.readBackendUrl.pipe(
+    Effect.map((raw) => {
+      if (raw === null) return null;
+      const parsed = parseBackendUrl(raw);
+      return isBackendUrlError(parsed) ? null : parsed;
+    }),
+    Effect.orElseSucceed(() => null),
+  );
+  const currentToken = store.readToken.pipe(Effect.orElseSucceed(() => null));
+
+  const writeMcpServer = (entry: ReturnType<typeof codeitorisMcpServer> | null) =>
+    settings.updateSettings({ mcpServers: { [CODEITORIS_MCP_SERVER]: entry } }).pipe(
+      Effect.asVoid,
+      Effect.catch((cause) =>
+        Effect.logWarning("Codeitoris could not update its MCP server entry.", { cause }),
+      ),
+    );
+
+  const clearSession = Effect.gen(function* () {
+    yield* store
+      .writeToken(null)
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Codeitoris could not forget its session.", { cause }),
+        ),
+      );
+    yield* writeMcpServer(null);
+    yield* Ref.set(lastSession, null);
+    yield* Ref.set(probe, null);
+  });
+
+  const endSession = Effect.fn("CodeitorisConnection.endSession")(function* (reason: string) {
+    if ((yield* currentToken) === null) return;
+    yield* Effect.logInfo("The Codeitoris backend ended this machine's session.", { reason });
+    yield* clearSession;
+    yield* Ref.set(endedReason, reason);
+  });
+
+  const reachable = (at: string): Effect.Effect<Reachability> =>
+    Ref.set(lastReachableAt, at).pipe(Effect.as({ reachable: true as const, checkedAt: at }));
+  const unreachable = (message: string, at: string): Effect.Effect<Reachability> =>
+    Effect.map(Ref.get(lastReachableAt), (last) => ({
+      reachable: false as const,
+      message,
+      checkedAt: at,
+      lastReachableAt: last,
+    }));
+
+  const runProbe = Effect.fn("CodeitorisConnection.runProbe")(function* (
+    baseUrl: URL,
+    token: string | null,
+  ) {
+    const at = yield* nowIso;
+    if (token === null) {
+      const health = yield* Effect.result(clientFor(baseUrl).health());
+      return health._tag === "Success"
+        ? yield* reachable(at)
+        : yield* unreachable(health.failure.message, at);
+    }
+    const current = yield* Effect.result(clientFor(baseUrl, token).currentSession());
+    if (current._tag === "Success") {
+      yield* Ref.set(lastSession, current.success);
+      return yield* reachable(at);
+    }
+    if (isSessionEnded(current.failure)) {
+      yield* endSession(current.failure.message);
+      return yield* reachable(at);
+    }
+    return yield* unreachable(current.failure.message, at);
+  });
+
+  const reachabilityOf = Effect.fn("CodeitorisConnection.reachabilityOf")(function* (
+    baseUrl: URL,
+    token: string | null,
+    refresh: boolean,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const cached = yield* Ref.get(probe);
+    if (
+      !refresh &&
+      cached !== null &&
+      cached.baseUrl === baseUrl.href &&
+      cached.token === token &&
+      now - cached.at < Duration.toMillis(PROBE_CACHE)
+    ) {
+      return cached.reachability;
+    }
+    const result = yield* runProbe(baseUrl, token);
+    // The probe may have ended the session, so the cache keys on the token after it.
+    yield* Ref.set(probe, {
+      at: now,
+      baseUrl: baseUrl.href,
+      token: yield* currentToken,
+      reachability: result,
+    });
+    return result;
+  });
+
+  const status = Effect.fn("CodeitorisConnection.status")(function* (
+    statusOptions: { readonly refresh?: boolean } = {},
+  ) {
+    const signIn = yield* Ref.get(attempt);
+    const baseUrl = yield* currentBackend;
+    if (baseUrl === null) {
+      return {
+        backendUrl: null,
+        account: { state: "no-backend" },
+        reachability: null,
+        signIn,
+      } satisfies CodeitorisStatus;
+    }
+    const reachability = yield* reachabilityOf(
+      baseUrl,
+      yield* currentToken,
+      statusOptions.refresh === true,
+    );
+    const token = yield* currentToken;
+    const account: AccountState =
+      token === null
+        ? { state: "signed-out", endedReason: yield* Ref.get(endedReason) }
+        : { state: "signed-in", session: yield* Ref.get(lastSession) };
+    return {
+      backendUrl: baseUrl.href.replace(/\/+$/, ""),
+      account,
+      reachability,
+      // A probe can end the attempt's session race; read the attempt last.
+      signIn: yield* Ref.get(attempt),
+    } satisfies CodeitorisStatus;
+  });
+
+  const stopAttempt = Effect.gen(function* () {
+    const fiber = yield* Ref.getAndSet(attemptFiber, null);
+    if (fiber !== null) yield* Fiber.interrupt(fiber);
+  });
+
+  const signOutLocked = Effect.gen(function* () {
+    yield* stopAttempt;
+    yield* Ref.set(attempt, IDLE);
+    const baseUrl = yield* currentBackend;
+    const token = yield* currentToken;
+    if (baseUrl !== null && token !== null) {
+      // Best effort: a backend that is down keeps the session until it expires or is revoked
+      // from another machine, but this machine forgets it either way.
+      yield* clientFor(baseUrl, token)
+        .signOut()
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Codeitoris signed out locally; the backend did not confirm.", {
+              cause: cause.message,
+            }),
+          ),
+        );
+    }
+    yield* clearSession;
+    yield* Ref.set(endedReason, null);
+  });
+
+  const exchange = Effect.fn("CodeitorisConnection.exchange")(function* (
+    baseUrl: URL,
+    listener: LoopbackListener,
+    verifier: string,
+  ) {
+    const callback = yield* listener.callback.pipe(
+      Effect.timeoutOption(options.callbackTimeout ?? DEFAULT_CALLBACK_TIMEOUT),
+    );
+    if (callback._tag === "None") {
+      yield* Ref.set(
+        attempt,
+        failedAttempt(
+          "browser-timeout",
+          "The browser did not come back with a sign-in. If you closed the tab or it is still waiting, sign in again.",
+        ),
+      );
+      return;
+    }
+    if (callback.value._tag === "Refused") {
+      const message = deniedMessage(callback.value.error, callback.value.description);
+      yield* Ref.set(attempt, failedAttempt("denied", message));
+      yield* listener.finish({ signedIn: false, message });
+      return;
+    }
+    yield* Ref.set(attempt, { phase: "exchanging" });
+    const issued = yield* Effect.result(
+      clientFor(baseUrl).signIn({
+        code: callback.value.code,
+        codeVerifier: verifier,
+        redirectUri: listener.redirectUri,
+        deviceLabel,
+      }),
+    );
+    if (issued._tag === "Failure") {
+      const failed = signInFailure(issued.failure);
+      yield* Ref.set(attempt, failed);
+      yield* listener.finish({
+        signedIn: false,
+        message: failed.phase === "failed" ? failed.message : "Sign in again.",
+      });
+      return;
+    }
+    const stored = yield* Effect.result(store.writeToken(issued.success.token));
+    if (stored._tag === "Failure") {
+      const message = `${stored.failure.message} Sign in again.`;
+      yield* Ref.set(attempt, failedAttempt("backend-error", message));
+      yield* listener.finish({ signedIn: false, message });
+      return;
+    }
+    yield* writeMcpServer(codeitorisMcpServer(baseUrl, issued.success.token));
+    yield* Ref.set(lastSession, issued.success.session);
+    yield* Ref.set(endedReason, null);
+    yield* Ref.set(probe, null);
+    yield* Ref.set(attempt, IDLE);
+    yield* listener.finish({
+      signedIn: true,
+      message: `Signed in as ${issued.success.session.member.displayName}. You can close this tab and go back to Codeitoris.`,
+    });
+  });
+
+  const beginAttempt = Effect.fn("CodeitorisConnection.beginAttempt")(function* (
+    baseUrl: URL,
+    config: SignInConfig,
+  ) {
+    const pkce = yield* Effect.promise(createPkcePair);
+    const state = randomToken(16);
+    const listenerScope = yield* Scope.make("sequential");
+    const listener = yield* openLoopbackListener(state, options.loopbackPort ?? 0).pipe(
+      Effect.provideService(Scope.Scope, listenerScope),
+      Effect.onError(() => Scope.close(listenerScope, Exit.void)),
+    );
+    const authorizeUrl = buildAuthorizeUrl(config, {
+      redirectUri: listener.redirectUri,
+      state,
+      challenge: pkce.challenge,
+    }).href;
+    const expiresAt = DateTime.formatIso(
+      DateTime.addDuration(
+        yield* DateTime.now,
+        Duration.fromInputUnsafe(options.callbackTimeout ?? DEFAULT_CALLBACK_TIMEOUT),
+      ),
+    );
+    yield* Ref.set(attempt, { phase: "waiting", authorizeUrl, expiresAt });
+    const fiber = yield* exchange(baseUrl, listener, pkce.verifier).pipe(
+      Effect.ensuring(Scope.close(listenerScope, Exit.void)),
+      Effect.ensuring(Ref.set(attemptFiber, null)),
+      Effect.forkIn(serviceScope),
+    );
+    yield* Ref.set(attemptFiber, fiber);
+  });
+
+  const startSignIn = lock
+    .withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* Ref.get(attempt);
+        // A second click while the browser is open keeps the first attempt.
+        if (current.phase === "waiting" || current.phase === "exchanging") return;
+        const baseUrl = yield* currentBackend;
+        if (baseUrl === null) {
+          return yield* new CodeitorisRequestError({
+            status: 409,
+            code: "codeitoris.no-backend",
+            detail: "Set the Conditoris backend address before signing in.",
+          });
+        }
+        const config = yield* Effect.result(clientFor(baseUrl).signInConfig());
+        if (config._tag === "Failure") {
+          const error = config.failure;
+          // The backend answers 401 for any path it does not know, so an older one looks like this.
+          const unsupported =
+            isBackendProblem(error) && (error.status === 401 || error.status === 404);
+          yield* Ref.set(
+            attempt,
+            unsupported
+              ? failedAttempt(
+                  "sign-in-unsupported",
+                  `The backend at ${baseUrl.href.replace(/\/+$/, "")} does not offer browser sign-in (GET /v1/auth/sign-in). Check the address, or update the backend.`,
+                )
+              : signInFailure(error),
+          );
+          return;
+        }
+        if (!isUsableAuthorizationEndpoint(config.success.authorizationEndpoint)) {
+          yield* Ref.set(
+            attempt,
+            failedAttempt(
+              "backend-error",
+              "The backend's sign-in address is not https, so Codeitoris will not open it.",
+            ),
+          );
+          return;
+        }
+        yield* beginAttempt(baseUrl, config.success).pipe(
+          Effect.catchTags({
+            LoopbackUnavailable: (error) =>
+              Ref.set(attempt, failedAttempt("port-unavailable", `${error.message} Try again.`)),
+          }),
+        );
+      }),
+    )
+    .pipe(Effect.andThen(status()));
+
+  const cancelSignIn = lock
+    .withPermits(1)(Effect.andThen(stopAttempt, Ref.set(attempt, IDLE)))
+    .pipe(Effect.andThen(status()));
+
+  const signOut = lock.withPermits(1)(signOutLocked).pipe(Effect.andThen(status()));
+
+  const setBackendUrl = (raw: string | null) =>
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const next = raw === null || raw.trim() === "" ? null : parseBackendUrl(raw);
+          if (isBackendUrlError(next)) {
+            return yield* new CodeitorisRequestError({
+              status: 422,
+              code: `codeitoris.backend-url.${next.reason}`,
+              detail: next.message,
+            });
+          }
+          const current = yield* currentBackend;
+          if (current?.href === next?.href) return;
+          // A session belongs to one backend, so a new address starts signed out.
+          yield* signOutLocked;
+          yield* store.writeBackendUrl(next === null ? null : next.href.replace(/\/+$/, "")).pipe(
+            Effect.mapError(
+              (error) =>
+                new CodeitorisRequestError({
+                  status: 500,
+                  code: "codeitoris.settings-unwritable",
+                  detail: error.message,
+                }),
+            ),
+          );
+          yield* Ref.set(lastReachableAt, null);
+        }),
+      )
+      .pipe(Effect.andThen(status({ refresh: true })));
+
+  const activeSession = Effect.gen(function* () {
+    const baseUrl = yield* currentBackend;
+    const token = yield* currentToken;
+    if (baseUrl === null || token === null) return null;
+    return { baseUrl, token, client: clientFor(baseUrl, token) } satisfies ActiveSession;
+  });
+
+  yield* Effect.addFinalizer(() => stopAttempt);
+
+  return CodeitorisConnection.of({
+    status,
+    setBackendUrl,
+    startSignIn,
+    cancelSignIn,
+    signOut,
+    activeSession,
+    endSession: Effect.fn("CodeitorisConnection.endSessionLocked")(function* (reason) {
+      yield* lock.withPermits(1)(endSession(reason));
+    }),
+  });
+});
+
+export const layer = (options?: ConnectionOptions) =>
+  Layer.effect(CodeitorisConnection, make(options));

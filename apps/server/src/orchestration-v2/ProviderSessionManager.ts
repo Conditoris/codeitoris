@@ -56,6 +56,7 @@ import {
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { withCodeitorisWorkingDirectory } from "../conditoris/codeitorisMcpServer.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
@@ -504,7 +505,13 @@ export const layerWithOptions = (
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
-      )(function* (threadId: ThreadId, tools: McpProviderSessionTools) {
+      )(function* (threadId: ThreadId, resolved: McpProviderSessionTools) {
+        const tools = yield* withCodeitorisWorkingDirectory(
+          resolved,
+          threadId,
+          projectionStore,
+          projectService,
+        );
         const names = environmentReferenceNames(tools.servers);
         if (names.length === 0) return tools;
         const environment = yield* HostProcess.Environment;
