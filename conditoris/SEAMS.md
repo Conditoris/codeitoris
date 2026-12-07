@@ -114,14 +114,37 @@ starts the server, and the server reads the policy only at startup. Someone who 
 by hand in the distro, or patches the runtime under `~/.t3`, gets around both. That is fine for a
 policy that hides features; it is why administrator policies keep WSL off.
 
-| File                                            | Why                                                                                                                                                               | Patch                                                                                                                                                                                                                       |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/wsl/DesktopWslEnvironment.ts` | Decides whether WSL is offered, and owns both steps that launch a server in WSL.                                                                                  | `makeIsAvailable` maps the policy through `policyAllowsWsl` instead of `found === undefined`. The layer's effect is piped through `withWslPolicy`, which writes the policy before `prepareRuntime` and `ensureNodePty` run. |
-| `packages/shared/package.json`                  | The desktop needs the built-in policy and `isDeployedPolicy`, desktop and server share the WSL session pointer path, and the package only exposes listed modules. | Exports `./conditoris/defaultManagedPolicy` and `./conditoris/wslSession`.                                                                                                                                                  |
+| File                                            | Why                                                                                                                                                                                                                    | Patch                                                                                                                                                                                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/wsl/DesktopWslEnvironment.ts` | Decides whether WSL is offered, and owns both steps that launch a server in WSL.                                                                                                                                       | `makeIsAvailable` maps the policy through `policyAllowsWsl` instead of `found === undefined`. The layer's effect is piped through `withWslPolicy`, which writes the policy before `prepareRuntime` and `ensureNodePty` run. |
+| `packages/shared/package.json`                  | The desktop needs the built-in policy and `isDeployedPolicy`, the GitHub definitions need the GitHub App settings, and desktop and server share the WSL session pointer path. The package only exposes listed modules. | Exports `./conditoris/defaultManagedPolicy`, `./conditoris/githubApp` and `./conditoris/wslSession`.                                                                                                                        |
 
 Release builds and the "Windows package" PR check build the Linux CLI archive in
 `.github/workflows/conditoris-wsl-runtime.yml` and pass it to the Windows build with
 `--wsl-runtime`. The PR check fails if the package lacks it.
+
+## GitHub App
+
+Upstream signs people in to GitHub through T3's app, "T3 Code for GitHub". Codeitoris points the
+same sign-in at its own app. Its name, slug and client ID live in
+`packages/shared/src/conditoris/githubApp.ts`; `conditoris/github-app.md` says how to create the
+app and which value goes where. Until the client ID is filled in, the app sign-in stays off, as
+upstream has it when no client ID is configured.
+
+| File                                                      | Why                                                                  | Patch                                                                                                                                                                                                                                  |
+| --------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/source-control-github/src/shared/definition.ts` | `APP_SIGN_IN` names T3's app and links to its install page.          | `APP_SIGN_IN` goes through `withCodeitorisGitHubApp`, which sets the Codeitoris name and install URL.                                                                                                                                  |
+| `packages/shared/src/FeatureFlags.ts`                     | Upstream reads the app's client ID only from `T3CODE_FEATURE_FLAGS`. | The live layer passes the variable through `withCodeitorisGitHubAppFlag`, which adds the Codeitoris client ID unless the list already names one. `resolve` and `layerTest` are unchanged, so upstream's tests see upstream's defaults. |
+| `apps/web/src/components/T3AppIcon.tsx`                   | The sign-in settings and the repo access notice show T3's app icon.  | The file re-exports `CodeitorisAppIcon` (`apps/web/src/conditoris/CodeitorisAppIcon.tsx`) under the old name.                                                                                                                          |
+
+## Updates
+
+The release notes start with `conditoris/release/install-notes.md`, which walks a new person
+through the one SmartScreen click before they meet it.
+
+| File                                         | Why                                                                                                              | Patch                                                                                                                                                                                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/desktop/src/updates/DesktopUpdates.ts` | A download that fails its hash check showed electron-updater's own text: the error code and two SHA-512 digests. | The download failure message goes through `describeDownloadFailure` (`apps/desktop/src/conditoris/updateMessages.ts`), which says in plain words that the check failed and what to do. Other failures keep upstream's message. |
 
 ## Hooks for later phases
 
