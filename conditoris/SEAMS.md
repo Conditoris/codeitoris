@@ -153,9 +153,10 @@ single list they all read from costs one patched file.
 
 ## Flaky tests
 
-This browser test failed on the fork's GitHub runners and blocked `dev`. It waited for a slow
-step with `vi.waitFor`'s default of one second.
+These browser tests failed on the fork's GitHub runners, which are slower than upstream's. Each
+waited for a slow step with `vi.waitFor`'s default of one second.
 
-| File                                                              | Why                                                                                                            | Patch                                              |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `apps/web/src/components/files/FilePreviewPanel.browser.test.tsx` | The drag tests that cross a window shift wait for Chromium's selection autoscroll, which moves once per frame. | The wait for the shifted window allows 10 seconds. |
+| File                                                              | Why                                                                                                                                                                                                               | Patch                                              |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `apps/web/src/components/files/FilePreviewPanel.browser.test.tsx` | The drag tests that cross a window shift wait for Chromium's selection autoscroll, which moves once per frame.                                                                                                    | The wait for the shifted window allows 10 seconds. |
+| `apps/web/src/components/ChatView.browser.test.tsx`               | "a mounted thread view lets go of the thread structures it has replaced" collects garbage until replaced thread structures are freed. It timed out twice on the sync of upstream `fb6836f7f3` and passes locally. | The garbage collection wait allows 10 seconds.     |

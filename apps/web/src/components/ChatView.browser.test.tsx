@@ -510,7 +510,7 @@ it("a mounted thread view lets go of the thread structures it has replaced", asy
       .slice(0, -2)
       .flatMap((structure, round) => (structure.deref() ? [round] : []));
     expect(kept).toEqual([]);
-  });
+  }, 10_000);
 });
 
 it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
