@@ -1,5 +1,5 @@
-# Proposes upstream's latest main as a pull request into dev. The branch is upstream's tip as is, so the
-# pull request shows the real merge and its conflicts; resolve them on the branch.
+# Proposes upstream's latest main as a pull request into dev. The branch is upstream's tip as is,
+# so the pull request shows the real merge and its conflicts; resolve them on the branch.
 name: Conditoris upstream sync
 
 on:
