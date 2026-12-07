@@ -107,8 +107,8 @@ jobs:
             ls release
             exit 1
           fi
-          prerelease=()
-          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          # A version like 0.0.1-dev.4 is on the updater's stable channel, which reads only the
+          # release GitHub marks latest, so even test builds publish as full releases.
           gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --verify-tag --title "Codeitoris $VERSION" --generate-notes \
-            --notes-file conditoris/release/install-notes.md "${prerelease[@]}"
+            --notes-file conditoris/release/install-notes.md --latest
