@@ -14,8 +14,8 @@ top of upstream's new version.
 Fork-owned code lives in:
 
 - `conditoris/`: brand plugin, placeholder icons, CI checks and this file.
-- `packages/conditoris-client/`: the Conditoris backend client. Phase 0 ships only URL parsing; no
-  app depends on it yet.
+- `packages/conditoris-client/`: the Conditoris backend client: typed calls, problem-response
+  errors, PKCE, and the shapes the server's `/api/conditoris` routes share with the web app.
 - `apps/web/src/conditoris/`, `apps/server/src/conditoris/`, `apps/desktop/src/conditoris/`,
   `packages/shared/src/conditoris/`, `scripts/lib/conditoris/`: the code each patch below calls
   into.
@@ -125,15 +125,33 @@ Release builds and the "Windows package" PR check build the Linux CLI archive in
 
 ## Hooks for later phases
 
-| File                                                 | Why                                                                                                                                                             | Patch                                                                                                                                                |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/Sidebar.tsx`                | Conditoris pages need a place in the sidebar.                                                                                                                   | Renders `<ConditorisNav />` (`apps/web/src/conditoris/ConditorisNav.tsx`) between the sidebar content and its footer. It renders nothing in phase 0. |
-| `apps/web/src/components/settings/settingsSearch.ts` | The scheduled tasks settings page has no use while workflows are off. Settings navigation, settings search and the command palette all read their entries here. | Filters `/settings/scheduled-tasks` out of the navigation groups and search items through `apps/web/src/conditoris/hiddenSettings.ts`.               |
+| File                                                 | Why                                                                                                                                                             | Patch                                                                                                                                                              |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web/src/components/Sidebar.tsx`                | Conditoris pages need a place in the sidebar.                                                                                                                   | Renders `<ConditorisNav />` (`apps/web/src/conditoris/ConditorisNav.tsx`) between the sidebar content and its footer. Phase 1 puts the Codeitoris page link there. |
+| `apps/web/src/components/settings/settingsSearch.ts` | The scheduled tasks settings page has no use while workflows are off. Settings navigation, settings search and the command palette all read their entries here. | Filters `/settings/scheduled-tasks` out of the navigation groups and search items through `apps/web/src/conditoris/hiddenSettings.ts`.                             |
 
 The plan (U23) asked for the scheduled tasks page to be hidden from inside the nav slot, with no
 extra patched file. Hiding it there with CSS would have left the page reachable from settings
 search and the command palette, and keyboard selection could land on a hidden row. Filtering the
 single list they all read from costs one patched file.
+
+## Codeitoris backend
+
+The desktop signs in to a Conditoris backend whose address is a setting with no default. The
+server keeps the address in `codeitoris.json` in its state directory and the session in its
+secret store, serves `/api/conditoris/*` for the web app, and proxies `/api/conditoris/v1/*` to
+the backend with the session attached (`apps/server/src/conditoris/`). Sign-in opens the
+backend's authorize page in the browser with PKCE and takes the code on a loopback listener. On
+connect it writes a `codeitoris` entry to `mcpServers` through the normal settings service, so
+upstream's settings contract is unchanged.
+
+| File                                                         | Why                                                                                                                                                                                                                                                | Patch                                                                                                                                                                                              |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/server.ts`                                  | The server's routes are assembled in one list.                                                                                                                                                                                                     | Imports `./conditoris/layer.ts` and adds `Codeitoris.layer` after `speechStreamRouteLayer`.                                                                                                        |
+| `apps/server/src/orchestration-v2/ProviderSessionManager.ts` | The backend's MCP tools act on the thread's checkout, which they learn from the `Codeitoris-Working-Directory` header. No setting can carry it: environment expansion reads the host's environment, and project overrides don't know the worktree. | `withEnvironmentReferences` passes its resolved tools through `withCodeitorisWorkingDirectory`, which sets the header on the `codeitoris` entry only and returns the tools unchanged on any error. |
+| `apps/server/package.json`                                   | The server uses the backend client.                                                                                                                                                                                                                | Adds `@conditoris/client` to `dependencies`.                                                                                                                                                       |
+| `apps/web/package.json`                                      | The web app shares the client's status shapes.                                                                                                                                                                                                     | Adds `@conditoris/client` to `dependencies`.                                                                                                                                                       |
+| `apps/web/src/routeTree.gen.ts`                              | The Codeitoris page is a route file (`apps/web/src/routes/_chat.codeitoris.tsx`), and TanStack Router generates this list from the route files.                                                                                                    | Generated. On a sync conflict, take upstream's version and let the router plugin regenerate it.                                                                                                    |
 
 ## Workspace
 
