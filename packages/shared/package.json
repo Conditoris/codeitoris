@@ -411,6 +411,10 @@
       "types": "./src/conditoris/defaultManagedPolicy.ts",
       "import": "./src/conditoris/defaultManagedPolicy.ts"
     },
+    "./conditoris/githubApp": {
+      "types": "./src/conditoris/githubApp.ts",
+      "import": "./src/conditoris/githubApp.ts"
+    },
     "./FeatureFlags": {
       "types": "./src/FeatureFlags.ts",
       "import": "./src/FeatureFlags.ts"
