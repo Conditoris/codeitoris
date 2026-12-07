@@ -83,10 +83,13 @@ export const withWslPolicy = Effect.fn("codeitoris.wsl.withPolicy")(function* <E
 > {
   const service = yield* make;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const { stateDir } = yield* DesktopEnvironment.DesktopEnvironment;
+  // Typed as required, but an environment built for a test can leave it out; then nothing is shared.
+  const stateDir: string | undefined = (yield* DesktopEnvironment.DesktopEnvironment).stateDir;
   const write = (distro: string | null) =>
     writeWslPolicy(distro).pipe(
-      Effect.andThen(writeWslSessionPointer(distro, stateDir)),
+      Effect.andThen(
+        stateDir === undefined ? Effect.void : writeWslSessionPointer(distro, stateDir),
+      ),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
   return {
