@@ -1,6 +1,8 @@
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
 
+import { installCodeitorisIpcHandlers } from "../conditoris/signInReturn.ts";
+
 import { receiveProviderAuthCallback, cancelProviderAuthCallback } from "./methods/providerAuth.ts";
 import {
   appleSpeechAvailable,
@@ -195,4 +197,5 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   }
   yield* ipc.handle(PreviewIpc.listBrowserImportSources);
   yield* ipc.handle(PreviewIpc.importBrowserCookies);
+  yield* installCodeitorisIpcHandlers();
 });

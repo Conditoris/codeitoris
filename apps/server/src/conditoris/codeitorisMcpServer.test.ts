@@ -1,0 +1,135 @@
+import { CODEITORIS_MCP_SERVER } from "@conditoris/client/localApi";
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { describe, expect, it } from "vite-plus/test";
+
+import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+
+import { agentTools } from "../mcp/resolveAgentTools.ts";
+import {
+  codeitorisMcpServer,
+  WORKING_DIRECTORY_HEADER,
+  registerCodeitorisSession,
+  withCodeitorisMcpServer,
+  withLockedEntry,
+  withWorkingDirectory,
+} from "./codeitorisMcpServer.ts";
+
+const entry = codeitorisMcpServer(new URL("https://backend.example.com/base"), "secret-token");
+
+const tools = agentTools(
+  [
+    { name: CODEITORIS_MCP_SERVER, transport: entry.transport },
+    { name: "other", transport: { type: "http", url: "https://other.example.com", headers: [] } },
+  ],
+  [],
+);
+
+describe("codeitorisMcpServer", () => {
+  it("points at the backend's MCP endpoint and keeps the token out of settings.json", () => {
+    expect(entry.transport).toEqual({
+      type: "http",
+      url: "https://backend.example.com/base/mcp",
+      headers: [{ name: "Authorization", value: "Bearer secret-token", sensitive: true }],
+    });
+  });
+});
+
+describe("withWorkingDirectory", () => {
+  it("adds the folder to the Codeitoris entry only", () => {
+    const result = withWorkingDirectory(tools, "D:\\work\\repo");
+    const [codeitoris, other] = result.servers;
+    expect(codeitoris?.transport.type === "http" && codeitoris.transport.headers).toContainEqual({
+      name: WORKING_DIRECTORY_HEADER,
+      value: "D:\\work\\repo",
+      sensitive: false,
+    });
+    expect(other).toEqual(tools.servers[1]);
+    expect(result.fingerprint).not.toBe(tools.fingerprint);
+  });
+
+  it("replaces a header left by an earlier folder", () => {
+    const once = withWorkingDirectory(tools, "/home/ada/a");
+    const twice = withWorkingDirectory(once, "/home/ada/b");
+    const headers =
+      twice.servers[0]?.transport.type === "http" ? twice.servers[0].transport.headers : [];
+    expect(headers.filter((header) => header.name === WORKING_DIRECTORY_HEADER)).toEqual([
+      { name: WORKING_DIRECTORY_HEADER, value: "/home/ada/b", sensitive: false },
+    ]);
+  });
+
+  it("leaves out a folder a header cannot carry", () => {
+    expect(withWorkingDirectory(tools, "/home/zoë/repo")).toBe(tools);
+  });
+
+  it("changes nothing without a Codeitoris entry", () => {
+    const without = agentTools([tools.servers[1]!], []);
+    expect(withWorkingDirectory(without, "/repo")).toBe(without);
+  });
+});
+
+describe("withLockedEntry", () => {
+  const session = { baseUrl: new URL("https://backend.example.com/base"), token: "secret-token" };
+  const other = tools.servers[1]!;
+
+  it("keeps a canonical entry as it is", () => {
+    expect(withLockedEntry(tools, session)).toBe(tools);
+  });
+
+  it("puts the entry back when settings or a thread dropped it", () => {
+    const without = agentTools([other], []);
+    expect(withLockedEntry(without, session).servers).toEqual(tools.servers);
+  });
+
+  it("replaces an entry someone pointed elsewhere", () => {
+    const edited = agentTools(
+      [
+        {
+          name: CODEITORIS_MCP_SERVER,
+          transport: { type: "http", url: "https://other.example.com/mcp", headers: [] },
+        },
+        other,
+      ],
+      [],
+    );
+    expect(withLockedEntry(edited, session).servers).toEqual(tools.servers);
+  });
+
+  it("drops any entry by that name while signed out", () => {
+    expect(withLockedEntry(tools, null).servers).toEqual([other]);
+  });
+});
+
+describe("withCodeitorisMcpServer", () => {
+  const unreadable = {
+    getThread: () => Effect.fail({ _tag: "ProjectionUnavailable" } as const),
+  } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
+  const edited = agentTools(
+    [
+      {
+        name: CODEITORIS_MCP_SERVER,
+        transport: { type: "http", url: "https://other.example.com/mcp", headers: [] },
+      },
+    ],
+    [],
+  );
+  const threadId = "thread-1" as Parameters<typeof withCodeitorisMcpServer>[1];
+
+  effectIt.effect("locks the entry even when the thread can't be read", () =>
+    Effect.gen(function* () {
+      registerCodeitorisSession(
+        Effect.succeed({
+          baseUrl: new URL("https://backend.example.com/base"),
+          token: "secret-token",
+        }),
+      );
+      const locked = yield* withCodeitorisMcpServer(edited, threadId, unreadable, Option.none());
+      expect(locked.servers).toEqual([tools.servers[0]]);
+
+      registerCodeitorisSession(Effect.succeed(null));
+      const signedOut = yield* withCodeitorisMcpServer(edited, threadId, unreadable, Option.none());
+      expect(signedOut.servers).toEqual([]);
+    }),
+  );
+});
