@@ -143,7 +143,7 @@ upstream has it when no client ID is configured.
 
 ## Updates
 
-The release notes start with `conditoris/release/install-notes.md`, which walks a new person
+The release notes start with `conditoris/notes/install.md`, which walks a new person
 through the one SmartScreen click before they meet it.
 
 | File                                         | Why                                                                                                              | Patch                                                                                                                                                                                                                          |
