@@ -111,4 +111,4 @@ jobs:
           # release GitHub marks latest, so even test builds publish as full releases.
           gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --verify-tag --title "Codeitoris $VERSION" --generate-notes \
-            --notes-file conditoris/release/install-notes.md --latest
+            --notes-file conditoris/notes/install.md --latest
