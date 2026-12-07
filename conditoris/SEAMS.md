@@ -90,10 +90,12 @@ Codeitoris builds start with a built-in managed policy
 turns upstream workflows off and locks them off, and disables webhook tasks, T3 telemetry and T3 Connect. It hides features without deleting their code, so upstream merges stay clean. A policy an
 administrator deploys replaces it whole.
 
-| File                                            | Why                                                          | Patch                                                                                                                  |
-| ----------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `packages/shared/src/managedPolicyFile.ts`      | Every app reads the policy here, and only from system paths. | The final return goes through `withCodeitorisDefaultPolicy`, which returns the built-in policy when no other is found. |
-| `packages/shared/src/managedPolicyFile.test.ts` | Upstream's tests expect no policy when none is deployed.     | Those cases expect the built-in policy instead.                                                                        |
+| File                                            | Why                                                                                                                                     | Patch                                                                                                                  |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `packages/shared/src/managedPolicyFile.ts`      | Every app reads the policy here, and only from system paths.                                                                            | The final return goes through `withCodeitorisDefaultPolicy`, which returns the built-in policy when no other is found. |
+| `packages/shared/src/managedPolicyFile.test.ts` | Upstream's tests expect no policy when none is deployed.                                                                                | Those cases expect the built-in policy instead.                                                                        |
+| `apps/server/src/cli/connect.test.ts`           | Upstream's tests run the `t3 connect` commands on a machine with no policy, which now gets the built-in policy and its Connect refusal. | Mocks `withCodeitorisDefaultPolicy` to return no policy.                                                               |
+| `apps/server/src/cli/up.connect.test.ts`        | Same reason, for `t3 up --connect`.                                                                                                     | Same mock.                                                                                                             |
 
 ### WSL
 
