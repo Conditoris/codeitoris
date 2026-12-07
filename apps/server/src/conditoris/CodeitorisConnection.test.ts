@@ -19,6 +19,7 @@ interface StubBackend {
   signInRoute?: boolean;
   rejectCode?: boolean;
   revoked?: boolean;
+  redirectUri?: string;
 }
 
 const session = (code: string) => ({
@@ -46,9 +47,11 @@ function stubBackend(stub: StubBackend) {
       if (stub.signInRoute === false)
         return problem(401, "auth.unauthenticated", "Send a session.");
       return Response.json({
-        authorizationEndpoint: "https://platform.example.com/oauth/authorize",
+        authorizeUrl: "https://platform.example.com/oauth/authorize",
+        tokenUrl: "https://platform.example.com/oauth/token",
         clientId: "client-1",
         scopes: ["openid", "links"],
+        redirectUri: stub.redirectUri ?? "http://127.0.0.1/callback",
       });
     }
     if (route === "POST /v1/auth/sessions") {
@@ -288,6 +291,20 @@ describe("CodeitorisConnection", () => {
       assert.strictEqual(
         status.signIn.phase === "failed" && status.signIn.reason,
         "backend-unreachable",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("refuses a return address that is not on this machine", () => {
+    const { layer } = testLayer({ redirectUri: "https://example.com/callback" });
+    return Effect.gen(function* () {
+      const status = yield* (yield* CodeitorisConnection).startSignIn;
+      assert.deepStrictEqual(
+        status.signIn.phase === "failed" && [status.signIn.reason, status.signIn.message],
+        [
+          "backend-error",
+          "The backend's sign-in return address is not on this machine, so Codeitoris will not use it.",
+        ],
       );
     }).pipe(Effect.provide(layer));
   });

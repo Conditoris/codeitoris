@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - The browser's sign-in redirect lands on a Node HTTP listener.
 import * as NodeHttp from "node:http";
 
+import type { LoopbackRedirect } from "@conditoris/client/pkce";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -10,8 +11,6 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-
-const CALLBACK_PATH = "/callback";
 
 /** What the browser brought back: a code, or the platform's reason for not giving one. */
 export type CallbackResult =
@@ -106,7 +105,7 @@ function renderCallbackPage(outcome: CallbackOutcome): string {
  */
 export const openLoopbackListener = Effect.fn("Codeitoris.openLoopbackListener")(function* (
   state: string,
-  port = 0,
+  redirect: LoopbackRedirect,
 ): Effect.fn.Return<LoopbackListener, LoopbackUnavailable, Scope.Scope> {
   const callback = yield* Deferred.make<CallbackResult>();
   const outcome = yield* Deferred.make<CallbackOutcome>();
@@ -114,7 +113,7 @@ export const openLoopbackListener = Effect.fn("Codeitoris.openLoopbackListener")
   const handler = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = new URL(request.originalUrl, "http://127.0.0.1");
-    if (request.method !== "GET" || url.pathname !== CALLBACK_PATH) {
+    if (request.method !== "GET" || url.pathname !== redirect.path) {
       return HttpServerResponse.empty({ status: 404 });
     }
     const params = url.searchParams;
@@ -157,6 +156,7 @@ export const openLoopbackListener = Effect.fn("Codeitoris.openLoopbackListener")
     );
   });
 
+  const port = redirect.port;
   const server = yield* NodeHttpServer.make(() => NodeHttp.createServer(), {
     host: "127.0.0.1",
     port,
@@ -169,7 +169,7 @@ export const openLoopbackListener = Effect.fn("Codeitoris.openLoopbackListener")
   }
 
   return {
-    redirectUri: `http://127.0.0.1:${address.port}${CALLBACK_PATH}`,
+    redirectUri: `http://${redirect.host}:${address.port}${redirect.path}`,
     callback: Deferred.await(callback),
     finish: (shown) => Deferred.succeed(outcome, shown).pipe(Effect.asVoid),
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildAuthorizeUrl, createPkcePair } from "./pkce.ts";
+import { buildAuthorizeUrl, createPkcePair, loopbackRedirect } from "./pkce.ts";
 
 describe("createPkcePair", () => {
   it("makes a 43 character verifier and its S256 challenge", async () => {
@@ -16,13 +16,42 @@ describe("createPkcePair", () => {
   });
 });
 
+describe("loopbackRedirect", () => {
+  it("takes the host, port and path of a loopback http address", () => {
+    expect(loopbackRedirect("http://127.0.0.1/callback")).toEqual({
+      host: "127.0.0.1",
+      port: 0,
+      path: "/callback",
+    });
+    expect(loopbackRedirect("http://localhost:53682/cb")).toEqual({
+      host: "localhost",
+      port: 53682,
+      path: "/cb",
+    });
+  });
+
+  it("refuses an address off this machine or with extra parts", () => {
+    for (const uri of [
+      "https://127.0.0.1/callback",
+      "http://example.com/callback",
+      "http://user@127.0.0.1/callback",
+      "http://127.0.0.1/callback?x=1",
+      "not a url",
+    ]) {
+      expect(loopbackRedirect(uri)).toBeNull();
+    }
+  });
+});
+
 describe("buildAuthorizeUrl", () => {
   it("asks for a code with PKCE and the loopback redirect", () => {
     const url = buildAuthorizeUrl(
       {
-        authorizationEndpoint: "https://platform.example.com/oauth/authorize?prompt=none",
+        authorizeUrl: "https://platform.example.com/oauth/authorize?prompt=none",
+        tokenUrl: "https://platform.example.com/oauth/token",
         clientId: "client-1",
         scopes: ["openid", "links"],
+        redirectUri: "http://127.0.0.1/callback",
       },
       { redirectUri: "http://127.0.0.1:5123/callback", state: "s1", challenge: "c1" },
     );

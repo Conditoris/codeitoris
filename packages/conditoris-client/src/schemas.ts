@@ -40,8 +40,12 @@ export interface SignInRequest {
  * backend it was pointed at.
  */
 export const SignInConfig = Schema.Struct({
-  authorizationEndpoint: Schema.String,
+  authorizeUrl: Schema.String,
+  /** Where the backend redeems the code. The desktop never calls it. */
+  tokenUrl: Schema.String,
   clientId: Schema.String,
   scopes: Schema.Array(Schema.String),
+  /** The loopback address the platform accepts. Without a port, any port is accepted. */
+  redirectUri: Schema.String,
 });
 export type SignInConfig = typeof SignInConfig.Type;

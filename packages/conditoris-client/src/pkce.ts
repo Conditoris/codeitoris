@@ -26,11 +26,31 @@ export async function createPkcePair(): Promise<PkcePair> {
   return { verifier, challenge: base64Url(new Uint8Array(digest)) };
 }
 
+export interface LoopbackRedirect {
+  readonly host: string;
+  /** 0 when the platform accepts any port. */
+  readonly port: number;
+  readonly path: string;
+}
+
+/**
+ * The listener the backend's `redirectUri` asks for, or null when it is not a plain http address
+ * on this machine. A browser that hands the code anywhere else could hand it to another program.
+ */
+export function loopbackRedirect(redirectUri: string): LoopbackRedirect | null {
+  if (!URL.canParse(redirectUri)) return null;
+  const url = new URL(redirectUri);
+  if (url.protocol !== "http:" || url.username !== "" || url.password !== "") return null;
+  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") return null;
+  if (url.search !== "" || url.hash !== "") return null;
+  return { host: url.hostname, port: url.port === "" ? 0 : Number(url.port), path: url.pathname };
+}
+
 export function buildAuthorizeUrl(
   config: SignInConfig,
   input: { readonly redirectUri: string; readonly state: string; readonly challenge: string },
 ): URL {
-  const url = new URL(config.authorizationEndpoint);
+  const url = new URL(config.authorizeUrl);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", config.clientId);
   url.searchParams.set("redirect_uri", input.redirectUri);

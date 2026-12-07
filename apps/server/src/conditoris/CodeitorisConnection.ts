@@ -9,7 +9,13 @@ import type {
   Reachability,
   SignInAttempt,
 } from "@conditoris/client/localApi";
-import { buildAuthorizeUrl, createPkcePair, randomToken } from "@conditoris/client/pkce";
+import {
+  buildAuthorizeUrl,
+  createPkcePair,
+  type LoopbackRedirect,
+  loopbackRedirect,
+  randomToken,
+} from "@conditoris/client/pkce";
 import {
   type BackendError,
   CODE_REJECTED,
@@ -32,7 +38,11 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSettings from "../serverSettings.ts";
-import { CODEITORIS_MCP_SERVER, codeitorisMcpServer } from "./codeitorisMcpServer.ts";
+import {
+  CODEITORIS_MCP_SERVER,
+  codeitorisMcpServer,
+  registerCodeitorisSession,
+} from "./codeitorisMcpServer.ts";
 import { CodeitorisStore } from "./CodeitorisStore.ts";
 import { type LoopbackListener, openLoopbackListener } from "./loopbackCallback.ts";
 
@@ -367,11 +377,15 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
   const beginAttempt = Effect.fn("CodeitorisConnection.beginAttempt")(function* (
     baseUrl: URL,
     config: SignInConfig,
+    redirect: LoopbackRedirect,
   ) {
     const pkce = yield* Effect.promise(createPkcePair);
     const state = randomToken(16);
     const listenerScope = yield* Scope.make("sequential");
-    const listener = yield* openLoopbackListener(state, options.loopbackPort ?? 0).pipe(
+    const listener = yield* openLoopbackListener(state, {
+      ...redirect,
+      port: options.loopbackPort ?? redirect.port,
+    }).pipe(
       Effect.provideService(Scope.Scope, listenerScope),
       Effect.onError(() => Scope.close(listenerScope, Exit.void)),
     );
@@ -426,7 +440,7 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
           );
           return;
         }
-        if (!isUsableAuthorizationEndpoint(config.success.authorizationEndpoint)) {
+        if (!isUsableAuthorizationEndpoint(config.success.authorizeUrl)) {
           yield* Ref.set(
             attempt,
             failedAttempt(
@@ -436,7 +450,18 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
           );
           return;
         }
-        yield* beginAttempt(baseUrl, config.success).pipe(
+        const redirect = loopbackRedirect(config.success.redirectUri);
+        if (redirect === null) {
+          yield* Ref.set(
+            attempt,
+            failedAttempt(
+              "backend-error",
+              "The backend's sign-in return address is not on this machine, so Codeitoris will not use it.",
+            ),
+          );
+          return;
+        }
+        yield* beginAttempt(baseUrl, config.success, redirect).pipe(
           Effect.catchTags({
             LoopbackUnavailable: (error) =>
               Ref.set(attempt, failedAttempt("port-unavailable", `${error.message} Try again.`)),
@@ -489,6 +514,7 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     if (baseUrl === null || token === null) return null;
     return { baseUrl, token, client: clientFor(baseUrl, token) } satisfies ActiveSession;
   });
+  registerCodeitorisSession(activeSession);
 
   yield* Effect.addFinalizer(() => stopAttempt);
 
