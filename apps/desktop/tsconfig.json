@@ -5,5 +5,11 @@
     "types": ["node", "electron"],
     "lib": ["ESNext", "DOM", "esnext.disposable"]
   },
-  "include": ["src", "vite.config.ts", "../../scripts/lib", "../../conditoris/brand/vitePlugin.ts"]
+  "include": [
+    "src",
+    "vite.config.ts",
+    "../../scripts/lib",
+    "../../conditoris/brand/vitePlugin.ts",
+    "../../conditoris/brand/appNamePhrases.ts"
+  ]
 }

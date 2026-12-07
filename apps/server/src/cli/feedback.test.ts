@@ -26,6 +26,12 @@ import {
 } from "../serverRuntimeState.ts";
 import { feedbackCommand } from "./feedback.ts";
 
+// Codeitoris's built-in policy locks agent feedback off; these tests cover a machine with no policy.
+vi.mock("@t3tools/shared/conditoris/defaultManagedPolicy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/conditoris/defaultManagedPolicy")>()),
+  withCodeitorisDefaultPolicy: (found: unknown) => found,
+}));
+
 vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../auth/EnvironmentAuth.ts")>();
   return {
