@@ -1,4 +1,7 @@
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { WSL_SESSION_POINTER_PATH } from "@t3tools/shared/conditoris/wslSession";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -42,20 +45,92 @@ export class CodeitorisStore extends Context.Service<
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-const make = Effect.gen(function* () {
+const isNotFound = (error: {
+  readonly _tag: string;
+  readonly reason?: { readonly _tag: string };
+}) => error._tag === "PlatformError" && error.reason?._tag === "NotFound";
+
+/** The Windows server's state folder when this server runs in WSL and the desktop shared it. */
+const findSharedFolder = Effect.fn("CodeitorisStore.findSharedFolder")(
+  function* (pointerPath: string) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const folder = (yield* fileSystem.readFileString(pointerPath)).trim();
+    if (folder === "" || !(yield* fileSystem.exists(folder))) return null;
+    return folder;
+  },
+  Effect.orElseSucceed(() => null),
+);
+
+const failedTo = (operation: string) => (cause: unknown) =>
+  new CodeitorisStoreError({ operation, cause });
+const readFailed = failedTo("read its backend session");
+const saveFailed = failedTo("save its backend session");
+
+interface TokenFile {
+  readonly get: Effect.Effect<Option.Option<Uint8Array>, CodeitorisStoreError>;
+  readonly set: (value: Uint8Array) => Effect.Effect<void, CodeitorisStoreError>;
+  readonly remove: Effect.Effect<void, CodeitorisStoreError>;
+}
+
+/** A secret kept as the Windows server's secret store keeps it: the raw bytes in `<name>.bin`. */
+const sharedSecret = (
+  fileSystem: FileSystem.FileSystem,
+  path: Path.Path,
+  folder: string,
+): TokenFile => {
+  const secretPath = path.join(folder, "secrets", `${SESSION_TOKEN_SECRET}.bin`);
+  return {
+    get: fileSystem.readFile(secretPath).pipe(
+      Effect.asSome,
+      Effect.catchIf(isNotFound, () => Effect.succeed(Option.none<Uint8Array>())),
+      Effect.mapError(readFailed),
+    ),
+    set: (value: Uint8Array) =>
+      fileSystem.makeDirectory(path.dirname(secretPath), { recursive: true }).pipe(
+        Effect.andThen(
+          writeFileStringAtomically({
+            filePath: secretPath,
+            contents: textDecoder.decode(value),
+          }),
+        ),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError(saveFailed),
+      ),
+    remove: fileSystem.remove(secretPath).pipe(
+      Effect.catchIf(isNotFound, () => Effect.void),
+      Effect.mapError(saveFailed),
+    ),
+  };
+};
+
+const makeWith = Effect.fn("CodeitorisStore.make")(function* (pointerPath: string | null) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
-  const secrets = yield* ServerSecretStore.ServerSecretStore;
-  const settingsPath = path.join(config.stateDir, SETTINGS_FILE);
+  const ownSecrets = yield* ServerSecretStore.ServerSecretStore;
+  const sharedFolder = pointerPath === null ? null : yield* findSharedFolder(pointerPath);
+  const folder = sharedFolder ?? config.stateDir;
+  const settingsPath = path.join(folder, SETTINGS_FILE);
+  const shared = sharedFolder === null ? null : sharedSecret(fileSystem, path, sharedFolder);
+  const secrets: TokenFile = shared ?? {
+    get: ownSecrets.get(SESSION_TOKEN_SECRET).pipe(Effect.mapError(readFailed)),
+    set: (value) =>
+      ownSecrets.set(SESSION_TOKEN_SECRET, value).pipe(Effect.asVoid, Effect.mapError(saveFailed)),
+    remove: ownSecrets
+      .remove(SESSION_TOKEN_SECRET)
+      .pipe(Effect.asVoid, Effect.mapError(saveFailed)),
+  };
+  if (sharedFolder !== null) {
+    yield* Effect.logInfo("Codeitoris shares the Windows app's backend session.", {
+      folder: sharedFolder,
+    });
+  }
 
   const readBackendUrl = fileSystem.readFileString(settingsPath).pipe(
     Effect.flatMap(decodeStoredSettings),
     Effect.map((stored) => stored.backendUrl),
-    Effect.catchIf(
-      (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
-      () => Effect.succeed(null),
-    ),
+    Effect.catchIf(isNotFound, () => Effect.succeed(null)),
     Effect.mapError((cause) => new CodeitorisStoreError({ operation: "read its settings", cause })),
   );
 
@@ -71,27 +146,26 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const readToken = secrets.get(SESSION_TOKEN_SECRET).pipe(
+  const readToken = secrets.get.pipe(
     Effect.map(Option.match({ onNone: () => null, onSome: (bytes) => textDecoder.decode(bytes) })),
-    Effect.mapError(
-      (cause) => new CodeitorisStoreError({ operation: "read its backend session", cause }),
-    ),
   );
 
   const writeToken = (token: string | null) =>
-    (token === null
-      ? secrets.remove(SESSION_TOKEN_SECRET)
-      : secrets.set(SESSION_TOKEN_SECRET, textEncoder.encode(token))
-    ).pipe(
-      Effect.mapError(
-        (cause) => new CodeitorisStoreError({ operation: "save its backend session", cause }),
-      ),
-    );
+    token === null ? secrets.remove : secrets.set(textEncoder.encode(token));
 
   return CodeitorisStore.of({ readBackendUrl, writeBackendUrl, readToken, writeToken });
 });
 
-export const layer = Layer.effect(CodeitorisStore, make);
+export const layer = Layer.effect(
+  CodeitorisStore,
+  Effect.flatMap(HostProcess.Platform, (platform) =>
+    makeWith(platform === "linux" ? WSL_SESSION_POINTER_PATH : null),
+  ),
+);
+
+/** For tests: a store that looks for the shared folder through `pointerPath`. */
+export const layerWithPointer = (pointerPath: string) =>
+  Layer.effect(CodeitorisStore, makeWith(pointerPath));
 
 /** In memory, for tests. */
 export const layerMemory = (initial: { backendUrl?: string | null; token?: string | null } = {}) =>

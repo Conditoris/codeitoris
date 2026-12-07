@@ -4,16 +4,14 @@ import {
   isDeployedPolicy,
 } from "@t3tools/shared/conditoris/defaultManagedPolicy";
 import { managedPolicyPath } from "@t3tools/shared/managedPolicyFile";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import type { DesktopWslEnvironment } from "../wsl/DesktopWslEnvironment.ts";
-
-const WRITE_TIMEOUT = Duration.seconds(15);
+import { runWslCommand } from "./wslCommand.ts";
+import { writeWslSessionPointer } from "./wslSession.ts";
 
 /**
  * A deployed policy keeps WSL off, as upstream does: the user is root in their distro and could
@@ -55,34 +53,6 @@ export const buildWslPolicyWriteArgs = (distro: string | null): ReadonlyArray<st
   WSL_POLICY_PATH,
 ];
 
-const runWrite = (distro: string | null) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const handle = yield* spawner.spawn(
-        ChildProcess.make("wsl.exe", buildWslPolicyWriteArgs(distro), {
-          stdin: Stream.make(new TextEncoder().encode(WSL_POLICY_JSON)),
-          stdout: "ignore",
-          stderr: "pipe",
-          killSignal: "SIGTERM",
-          forceKillAfter: Duration.seconds(1),
-        }),
-      );
-      const [stderr, exitCode] = yield* Effect.all(
-        [Stream.runCollect(handle.stderr), handle.exitCode],
-        { concurrency: "unbounded" },
-      );
-      return {
-        exitCode: Number(exitCode),
-        stderr: Buffer.concat(stderr).toString("utf8").trim().slice(-500),
-      };
-    }),
-  ).pipe(
-    Effect.timeoutOption(WRITE_TIMEOUT),
-    Effect.map(Option.getOrElse(() => ({ exitCode: -1, stderr: "timed out" }))),
-    Effect.catch((error) => Effect.succeed({ exitCode: -1, stderr: error.message })),
-  );
-
 /**
  * Write the built-in policy to the path a Linux server reads, as root, before each WSL launch,
  * so a policy someone edited in the distro is replaced again.
@@ -90,7 +60,7 @@ const runWrite = (distro: string | null) =>
 export const writeWslPolicy = Effect.fn("codeitoris.wsl.writePolicy")(function* (
   distro: string | null,
 ) {
-  const result = yield* runWrite(distro);
+  const result = yield* runWslCommand(buildWslPolicyWriteArgs(distro), WSL_POLICY_JSON);
   if (result.exitCode === 0) return;
   // The server in WSL falls back to its own built-in copy, so a failed write is not fatal.
   yield* Effect.logWarning("Could not write the Codeitoris policy into WSL.", {
@@ -106,11 +76,17 @@ type WslEnvironment = DesktopWslEnvironment["Service"];
 /** Write the policy before each step that launches a server in WSL, from the staged runtime or the mounted tree. */
 export const withWslPolicy = Effect.fn("codeitoris.wsl.withPolicy")(function* <E, R>(
   make: Effect.Effect<WslEnvironment, E, R>,
-): Effect.fn.Return<WslEnvironment, E, R | ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<
+  WslEnvironment,
+  E,
+  R | ChildProcessSpawner.ChildProcessSpawner | DesktopEnvironment.DesktopEnvironment
+> {
   const service = yield* make;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const { stateDir } = yield* DesktopEnvironment.DesktopEnvironment;
   const write = (distro: string | null) =>
     writeWslPolicy(distro).pipe(
+      Effect.andThen(writeWslSessionPointer(distro, stateDir)),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
   return {

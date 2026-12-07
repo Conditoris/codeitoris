@@ -5,6 +5,7 @@ import {
   CODEITORIS_MCP_SERVER,
   codeitorisMcpServer,
   WORKING_DIRECTORY_HEADER,
+  withLockedEntry,
   withWorkingDirectory,
 } from "./codeitorisMcpServer.ts";
 
@@ -58,5 +59,37 @@ describe("withWorkingDirectory", () => {
   it("changes nothing without a Codeitoris entry", () => {
     const without = agentTools([tools.servers[1]!], []);
     expect(withWorkingDirectory(without, "/repo")).toBe(without);
+  });
+});
+
+describe("withLockedEntry", () => {
+  const session = { baseUrl: new URL("https://backend.example.com/base"), token: "secret-token" };
+  const other = tools.servers[1]!;
+
+  it("keeps a canonical entry as it is", () => {
+    expect(withLockedEntry(tools, session)).toBe(tools);
+  });
+
+  it("puts the entry back when settings or a thread dropped it", () => {
+    const without = agentTools([other], []);
+    expect(withLockedEntry(without, session).servers).toEqual(tools.servers);
+  });
+
+  it("replaces an entry someone pointed elsewhere", () => {
+    const edited = agentTools(
+      [
+        {
+          name: CODEITORIS_MCP_SERVER,
+          transport: { type: "http", url: "https://other.example.com/mcp", headers: [] },
+        },
+        other,
+      ],
+      [],
+    );
+    expect(withLockedEntry(edited, session).servers).toEqual(tools.servers);
+  });
+
+  it("drops any entry by that name while signed out", () => {
+    expect(withLockedEntry(tools, null).servers).toEqual([other]);
   });
 });

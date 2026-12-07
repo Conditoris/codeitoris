@@ -53,21 +53,57 @@ export function withWorkingDirectory(
   return changed ? agentTools(servers, tools.disabledSkills) : tools;
 }
 
+export interface CodeitorisSession {
+  readonly baseUrl: URL;
+  readonly token: string;
+}
+
+// ProviderSessionManager is upstream and its layer takes no fork services, so the connection
+// hands over a reader here when the server starts.
+let readSession: Effect.Effect<CodeitorisSession | null> = Effect.succeed(null);
+
+export function registerCodeitorisSession(reader: Effect.Effect<CodeitorisSession | null>): void {
+  readSession = reader;
+}
+
+/**
+ * The `codeitoris` name belongs to the sign-in. Whatever settings, a project or a thread did to
+ * that entry, a signed-in machine gets the canonical one and a signed-out machine gets none.
+ */
+export function withLockedEntry(
+  tools: McpProviderSessionTools,
+  session: CodeitorisSession | null,
+): McpProviderSessionTools {
+  const others = tools.servers.filter((server) => server.name !== CODEITORIS_MCP_SERVER);
+  const servers =
+    session === null
+      ? others
+      : [
+          ...others,
+          {
+            name: CODEITORIS_MCP_SERVER,
+            transport: codeitorisMcpServer(session.baseUrl, session.token).transport,
+          },
+        ].toSorted((left, right) => left.name.localeCompare(right.name));
+  const locked = agentTools(servers, tools.disabledSkills);
+  return locked.fingerprint === tools.fingerprint ? tools : locked;
+}
+
 /**
  * Called where upstream resolves a thread's MCP servers. The thread's worktree, or else its
  * project's folder, is where its agent runs. A thread that can't be read keeps the entry without
  * the header, and the agent names its folder in `session_open` instead.
  */
-export const withCodeitorisWorkingDirectory = (
-  tools: McpProviderSessionTools,
-  threadId: ThreadId,
-  projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
-  projectService: Option.Option<ProjectService.ProjectService["Service"]>,
-): Effect.Effect<McpProviderSessionTools> => {
-  if (!tools.servers.some((server) => server.name === CODEITORIS_MCP_SERVER)) {
-    return Effect.succeed(tools);
-  }
-  return Effect.gen(function* () {
+export const withCodeitorisMcpServer = Effect.fn("Codeitoris.withMcpServer")(
+  function* (
+    resolved: McpProviderSessionTools,
+    threadId: ThreadId,
+    projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
+    projectService: Option.Option<ProjectService.ProjectService["Service"]>,
+  ) {
+    const session = yield* readSession;
+    const tools = withLockedEntry(resolved, session);
+    if (session === null) return tools;
     const thread = yield* projectionStore.getThread(threadId);
     if (thread.worktreePath !== null) return withWorkingDirectory(tools, thread.worktreePath);
     if (Option.isNone(projectService)) return tools;
@@ -75,5 +111,6 @@ export const withCodeitorisWorkingDirectory = (
     return Option.isSome(project)
       ? withWorkingDirectory(tools, project.value.workspaceRoot)
       : tools;
-  }).pipe(Effect.orElseSucceed(() => tools));
-};
+  },
+  (effect, resolved) => Effect.orElseSucceed(effect, () => resolved),
+);

@@ -411,6 +411,10 @@
       "types": "./src/conditoris/defaultManagedPolicy.ts",
       "import": "./src/conditoris/defaultManagedPolicy.ts"
     },
+    "./conditoris/wslSession": {
+      "types": "./src/conditoris/wslSession.ts",
+      "import": "./src/conditoris/wslSession.ts"
+    },
     "./FeatureFlags": {
       "types": "./src/FeatureFlags.ts",
       "import": "./src/FeatureFlags.ts"
