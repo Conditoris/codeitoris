@@ -1,4 +1,4 @@
-# Proposes upstream's latest main as a pull request. The branch is upstream's tip as is, so the
+# Proposes upstream's latest main as a pull request into dev. The branch is upstream's tip as is, so the
 # pull request shows the real merge and its conflicts; resolve them on the branch.
 name: Conditoris upstream sync
 
@@ -17,6 +17,8 @@ concurrency:
 env:
   UPSTREAM_URL: https://github.com/pingdotgg/t3code.git
   SYNC_BRANCH: upstream-sync
+  # Upstream lands on dev first and reaches main only after it is tested there.
+  BASE_BRANCH: dev
 
 jobs:
   sync:
@@ -33,7 +35,7 @@ jobs:
             !/.repos/
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
           sparse-checkout-cone-mode: false
-          ref: main
+          ref: ${{ env.BASE_BRANCH }}
           fetch-depth: 0
           filter: blob:none
           token: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
@@ -46,7 +48,7 @@ jobs:
         id: branch
         run: |
           if git merge-base --is-ancestor upstream/main HEAD; then
-            echo "main already contains upstream/main."
+            echo "$BASE_BRANCH already contains upstream/main."
             echo "needed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -85,14 +87,14 @@ jobs:
           set -euo pipefail
           upstream_sha="$(git rev-parse --short upstream/main)"
           {
-            echo "Merges upstream main ($upstream_sha) into main."
+            echo "Merges upstream main ($upstream_sha) into $BASE_BRANCH."
             echo
             if [[ -n "$CONFLICTS" ]]; then
               echo "The merge conflicts in these files:"
               echo
               while IFS= read -r file; do echo "- \`$file\`"; done <<< "$CONFLICTS"
               echo
-              echo "Resolve them on \`$SYNC_BRANCH\` by merging main into it. For a file listed in"
+              echo "Resolve them on \`$SYNC_BRANCH\` by merging $BASE_BRANCH into it. For a file listed in"
               echo "\`conditoris/SEAMS.md\`, take upstream's version and re-apply the patch described there."
             else
               echo "The merge is clean. Merge with a merge commit, not a squash, so upstream's history stays."
@@ -113,11 +115,11 @@ jobs:
             echo "::error::Could not $1 the sync pull request in $GH_REPO. If the message above says \"Resource not accessible by personal access token\", check that UPSTREAM_SYNC_TOKEN can reach $GH_REPO and has Pull requests: Read and write on it."
             exit 1
           }
-          number="$(gh pr list --head "$SYNC_BRANCH" --base main --state open --json number --jq '.[0].number')" || pr_failed find
+          number="$(gh pr list --head "$SYNC_BRANCH" --base "$BASE_BRANCH" --state open --json number --jq '.[0].number')" || pr_failed find
           if [[ -n "$number" ]]; then
             gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md" || pr_failed update
           else
-            gh pr create --head "$SYNC_BRANCH" --base main \
+            gh pr create --head "$SYNC_BRANCH" --base "$BASE_BRANCH" \
               --title "chore: sync upstream main" --body-file "$RUNNER_TEMP/body.md" || pr_failed open
           fi
           if [[ -n "$CONFLICTS" ]]; then exit 1; fi
