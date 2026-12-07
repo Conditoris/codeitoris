@@ -187,7 +187,7 @@ server (`packages/conditoris-client/src/loopbackCallback.ts`).
 A sign-out the backend did not hear is retried. When the backend is unreachable, the server keeps
 the session token in its secret store under `codeitoris-pending-revokes` and tries again on
 start and whenever the backend answers a status check, until the backend confirms or says the
-session is already gone.
+session is already gone. It gives up after 50 tries or 30 days.
 
 A server in WSL shares the Windows server's session. Before each WSL launch the desktop writes
 `/etc/t3code/codeitoris-session` as root, next to the policy, holding the Linux path of the Windows
