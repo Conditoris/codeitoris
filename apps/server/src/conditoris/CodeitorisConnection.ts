@@ -165,6 +165,13 @@ const deniedMessage = (error: string, description: string | null) =>
     ? "Sign-in was declined in the browser. Sign in again to approve it."
     : `The platform refused the sign-in (${error})${description ? `: ${description}` : "."} Sign in again.`;
 
+interface RunningAttempt {
+  readonly id: number;
+  readonly fiber: Fiber.Fiber<void>;
+  /** Closed here too: a fiber interrupted before it starts never runs its own cleanup. */
+  readonly listenerScope: Scope.Closeable;
+}
+
 interface RelayedAttempt {
   readonly state: string;
   readonly callback: Deferred.Deferred<CallbackResult>;
@@ -187,7 +194,9 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
   const lock = yield* Semaphore.make(1);
 
   const attempt = yield* Ref.make<SignInAttempt>(IDLE);
-  const attemptFiber = yield* Ref.make<Fiber.Fiber<void> | null>(null);
+  // Tagged with the attempt, so an attempt that ends late never clears a newer one.
+  const attemptFiber = yield* Ref.make<RunningAttempt | null>(null);
+  const attemptIds = yield* Ref.make(0);
   const relayed = yield* Ref.make<RelayedAttempt | null>(null);
   const endedReason = yield* Ref.make<string | null>(null);
   const lastSession = yield* Ref.make<SessionView | null>(null);
@@ -437,8 +446,10 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
   });
 
   const stopAttempt = Effect.gen(function* () {
-    const fiber = yield* Ref.getAndSet(attemptFiber, null);
-    if (fiber !== null) yield* Fiber.interrupt(fiber);
+    const running = yield* Ref.getAndSet(attemptFiber, null);
+    if (running === null) return;
+    yield* Fiber.interrupt(running.fiber);
+    yield* Scope.close(running.listenerScope, Exit.void);
   });
 
   const signOutLocked = Effect.gen(function* () {
@@ -541,7 +552,9 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
       outcome: yield* Deferred.make<CallbackOutcome>(),
     };
     yield* Ref.set(relayed, waiting);
-    yield* Effect.addFinalizer(() => Ref.set(relayed, null));
+    yield* Effect.addFinalizer(() =>
+      Ref.update(relayed, (open) => (open === waiting ? null : open)),
+    );
     return {
       redirectUri: returnTo.redirectUri,
       callback: Deferred.await(waiting.callback),
@@ -573,12 +586,13 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
       ),
     );
     yield* Ref.set(attempt, { phase: "waiting", authorizeUrl, expiresAt });
+    const id = yield* Ref.updateAndGet(attemptIds, (last) => last + 1);
     const fiber = yield* exchange(baseUrl, listener, pkce.verifier).pipe(
       Effect.ensuring(Scope.close(listenerScope, Exit.void)),
-      Effect.ensuring(Ref.set(attemptFiber, null)),
+      Effect.ensuring(Ref.update(attemptFiber, (running) => (running?.id === id ? null : running))),
       Effect.forkIn(serviceScope),
     );
-    yield* Ref.set(attemptFiber, fiber);
+    yield* Ref.set(attemptFiber, { id, fiber, listenerScope });
   });
 
   /** The backend's sign-in settings, or the failed attempt that says why they are unusable. */

@@ -686,6 +686,22 @@ describe("CodeitorisConnection", () => {
       }).pipe(Effect.provide(layer));
     });
 
+    it.effect("can still cancel an attempt started after one timed out", () => {
+      const { layer } = testLayer({}, undefined, { callbackTimeout: 300_000 });
+      return Effect.gen(function* () {
+        const connection = yield* CodeitorisConnection;
+        yield* connection.startSignIn(returnTo());
+        yield* TestClock.adjust("5 minutes");
+        const later = returnTo();
+        assert.strictEqual((yield* connection.startSignIn(later)).signIn.phase, "waiting");
+        yield* connection.cancelSignIn;
+        const refused = yield* Effect.flip(
+          connection.returnSignIn({ state: later.state, result: { _tag: "Code", code: "ada" } }),
+        );
+        assert.strictEqual(refused.code, "codeitoris.sign-in-not-waiting");
+      }).pipe(Effect.provide(layer));
+    });
+
     it.live("says the sign-in was declined", () => {
       const { layer } = testLayer({});
       return Effect.gen(function* () {
