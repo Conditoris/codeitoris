@@ -95,6 +95,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          # In a fork, gh defaults to the parent repository, pingdotgg/t3code.
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
@@ -108,4 +110,5 @@ jobs:
           prerelease=()
           if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" "${files[@]}" \
-            --verify-tag --title "Codeitoris $VERSION" --generate-notes "${prerelease[@]}"
+            --verify-tag --title "Codeitoris $VERSION" --generate-notes \
+            --notes-file conditoris/release/install-notes.md "${prerelease[@]}"
