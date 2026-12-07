@@ -1,10 +1,17 @@
 import { CODEITORIS_MCP_SERVER } from "@conditoris/client/localApi";
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
+
+import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
 import { agentTools } from "../mcp/resolveAgentTools.ts";
 import {
   codeitorisMcpServer,
   WORKING_DIRECTORY_HEADER,
+  registerCodeitorisSession,
+  withCodeitorisMcpServer,
   withLockedEntry,
   withWorkingDirectory,
 } from "./codeitorisMcpServer.ts";
@@ -92,4 +99,37 @@ describe("withLockedEntry", () => {
   it("drops any entry by that name while signed out", () => {
     expect(withLockedEntry(tools, null).servers).toEqual([other]);
   });
+});
+
+describe("withCodeitorisMcpServer", () => {
+  const unreadable = {
+    getThread: () => Effect.fail({ _tag: "ProjectionUnavailable" } as const),
+  } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
+  const edited = agentTools(
+    [
+      {
+        name: CODEITORIS_MCP_SERVER,
+        transport: { type: "http", url: "https://other.example.com/mcp", headers: [] },
+      },
+    ],
+    [],
+  );
+  const threadId = "thread-1" as Parameters<typeof withCodeitorisMcpServer>[1];
+
+  effectIt.effect("locks the entry even when the thread can't be read", () =>
+    Effect.gen(function* () {
+      registerCodeitorisSession(
+        Effect.succeed({
+          baseUrl: new URL("https://backend.example.com/base"),
+          token: "secret-token",
+        }),
+      );
+      const locked = yield* withCodeitorisMcpServer(edited, threadId, unreadable, Option.none());
+      expect(locked.servers).toEqual([tools.servers[0]]);
+
+      registerCodeitorisSession(Effect.succeed(null));
+      const signedOut = yield* withCodeitorisMcpServer(edited, threadId, unreadable, Option.none());
+      expect(signedOut.servers).toEqual([]);
+    }),
+  );
 });

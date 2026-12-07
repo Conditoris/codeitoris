@@ -93,23 +93,29 @@ export function withLockedEntry(
  * project's folder, is where its agent runs. A thread that can't be read keeps the entry without
  * the header, and the agent names its folder in `session_open` instead.
  */
-export const withCodeitorisMcpServer = Effect.fn("Codeitoris.withMcpServer")(
-  function* (
-    resolved: McpProviderSessionTools,
-    threadId: ThreadId,
-    projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
-    projectService: Option.Option<ProjectService.ProjectService["Service"]>,
-  ) {
-    const session = yield* readSession;
-    const tools = withLockedEntry(resolved, session);
-    if (session === null) return tools;
-    const thread = yield* projectionStore.getThread(threadId);
-    if (thread.worktreePath !== null) return withWorkingDirectory(tools, thread.worktreePath);
-    if (Option.isNone(projectService)) return tools;
-    const project = yield* projectService.value.getById(thread.projectId);
-    return Option.isSome(project)
-      ? withWorkingDirectory(tools, project.value.workspaceRoot)
-      : tools;
-  },
-  (effect, resolved) => Effect.orElseSucceed(effect, () => resolved),
-);
+export const withCodeitorisMcpServer = Effect.fn("Codeitoris.withMcpServer")(function* (
+  resolved: McpProviderSessionTools,
+  threadId: ThreadId,
+  projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
+  projectService: Option.Option<ProjectService.ProjectService["Service"]>,
+) {
+  const session = yield* readSession;
+  const tools = withLockedEntry(resolved, session);
+  if (session === null) return tools;
+  const folder = yield* workingDirectoryOf(threadId, projectionStore, projectService).pipe(
+    Effect.orElseSucceed(() => null),
+  );
+  return folder === null ? tools : withWorkingDirectory(tools, folder);
+});
+
+const workingDirectoryOf = Effect.fn("Codeitoris.workingDirectoryOf")(function* (
+  threadId: ThreadId,
+  projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
+  projectService: Option.Option<ProjectService.ProjectService["Service"]>,
+) {
+  const thread = yield* projectionStore.getThread(threadId);
+  if (thread.worktreePath !== null) return thread.worktreePath;
+  if (Option.isNone(projectService)) return null;
+  const project = yield* projectService.value.getById(thread.projectId);
+  return Option.isSome(project) ? project.value.workspaceRoot : null;
+});
