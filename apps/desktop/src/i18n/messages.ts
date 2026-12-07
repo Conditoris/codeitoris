@@ -2,6 +2,7 @@ import { resolveLocale } from "@t3tools/client-runtime/locales";
 import * as Effect from "effect/Effect";
 import { initializeGT, setLocale } from "gt-i18n";
 
+import { withRenamedSourceKeys } from "../conditoris/brandedCatalog.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 
 /**
@@ -33,7 +34,11 @@ const SUPPORTED_LOCALES = [DEFAULT_LOCALE, ...Object.keys(CATALOGS)];
 void initializeGT({
   defaultLocale: DEFAULT_LOCALE,
   locales: SUPPORTED_LOCALES,
-  loadTranslations: async (locale) => (await CATALOGS[locale]!()).default,
+  loadTranslations: async (locale) =>
+    withRenamedSourceKeys(
+      (await CATALOGS[locale]!()).default as Record<string, unknown>,
+      (await import("./translations/en.json", { with: { type: "json" } })).default,
+    ),
 });
 
 /** Activates the saved `language` client setting; "system" follows the OS language order. */
