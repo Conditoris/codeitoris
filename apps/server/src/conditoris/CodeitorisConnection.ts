@@ -43,7 +43,7 @@ import {
   codeitorisMcpServer,
   registerCodeitorisSession,
 } from "./codeitorisMcpServer.ts";
-import { CodeitorisStore } from "./CodeitorisStore.ts";
+import { CodeitorisStore, type PendingRevoke } from "./CodeitorisStore.ts";
 import { type LoopbackListener, openLoopbackListener } from "./loopbackCallback.ts";
 
 /** A local route was asked for something it can't do. Becomes a problem response. */
@@ -188,6 +188,62 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     yield* Ref.set(probe, null);
   });
 
+  // Appends and retries share one lock so a retry never writes back over a new sign-out.
+  const revokeLock = yield* Semaphore.make(1);
+  const readPendingRevokes = store.readPendingRevokes.pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("Codeitoris could not read the sign-outs it owes the backend.", {
+        cause,
+      }).pipe(Effect.as([] as ReadonlyArray<PendingRevoke>)),
+    ),
+  );
+  const savePendingRevokes = (pending: ReadonlyArray<PendingRevoke>) =>
+    store.writePendingRevokes(pending).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Codeitoris could not save the sign-outs it owes the backend.", {
+          cause,
+        }),
+      ),
+    );
+  const hasPendingRevokes = yield* Ref.make(true);
+
+  /** True once the backend no longer holds the session: it confirmed, or it was already gone. */
+  const revoke = Effect.fn("CodeitorisConnection.revoke")(function* (revocation: PendingRevoke) {
+    const baseUrl = parseBackendUrl(revocation.backendUrl);
+    if (isBackendUrlError(baseUrl)) return true;
+    const result = yield* Effect.result(clientFor(baseUrl, revocation.token).signOut());
+    if (result._tag === "Success" || isSessionEnded(result.failure)) return true;
+    yield* Effect.logWarning("The Codeitoris backend has not confirmed a sign-out yet.", {
+      cause: result.failure.message,
+    });
+    return false;
+  });
+
+  const queueRevoke = (revocation: PendingRevoke) =>
+    revokeLock.withPermits(1)(
+      Effect.gen(function* () {
+        yield* savePendingRevokes([...(yield* readPendingRevokes), revocation]);
+        yield* Ref.set(hasPendingRevokes, true);
+      }),
+    );
+
+  const retryPendingRevokes = revokeLock.withPermits(1)(
+    Effect.gen(function* () {
+      if (!(yield* Ref.get(hasPendingRevokes))) return;
+      const pending = yield* readPendingRevokes;
+      const remaining: Array<PendingRevoke> = [];
+      for (const revocation of pending) {
+        if (!(yield* revoke(revocation))) remaining.push(revocation);
+      }
+      if (remaining.length !== pending.length) yield* savePendingRevokes(remaining);
+      yield* Ref.set(hasPendingRevokes, remaining.length > 0);
+    }),
+  );
+  const retryPendingRevokesInBackground = retryPendingRevokes.pipe(
+    Effect.forkIn(serviceScope),
+    Effect.asVoid,
+  );
+
   const endSession = Effect.fn("CodeitorisConnection.endSession")(function* (reason: string) {
     if ((yield* currentToken) === null) return;
     yield* Effect.logInfo("The Codeitoris backend ended this machine's session.", { reason });
@@ -196,7 +252,10 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
   });
 
   const reachable = (at: string): Effect.Effect<Reachability> =>
-    Ref.set(lastReachableAt, at).pipe(Effect.as({ reachable: true as const, checkedAt: at }));
+    Ref.set(lastReachableAt, at).pipe(
+      Effect.andThen(retryPendingRevokesInBackground),
+      Effect.as({ reachable: true as const, checkedAt: at }),
+    );
   const unreachable = (message: string, at: string): Effect.Effect<Reachability> =>
     Effect.map(Ref.get(lastReachableAt), (last) => ({
       reachable: false as const,
@@ -298,17 +357,9 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     const baseUrl = yield* currentBackend;
     const token = yield* currentToken;
     if (baseUrl !== null && token !== null) {
-      // Best effort: a backend that is down keeps the session until it expires or is revoked
-      // from another machine, but this machine forgets it either way.
-      yield* clientFor(baseUrl, token)
-        .signOut()
-        .pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Codeitoris signed out locally; the backend did not confirm.", {
-              cause: cause.message,
-            }),
-          ),
-        );
+      const revocation = { backendUrl: baseUrl.href, token };
+      // This machine forgets the session either way; the backend hears about it when it answers.
+      if (!(yield* revoke(revocation))) yield* queueRevoke(revocation);
     }
     yield* clearSession;
     yield* Ref.set(endedReason, null);
@@ -517,6 +568,7 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
   registerCodeitorisSession(activeSession);
 
   yield* Effect.addFinalizer(() => stopAttempt);
+  yield* retryPendingRevokesInBackground;
 
   return CodeitorisConnection.of({
     status,

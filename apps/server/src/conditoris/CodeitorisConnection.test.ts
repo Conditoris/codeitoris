@@ -10,7 +10,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSettings from "../serverSettings.ts";
 import { CodeitorisConnection, layer as connectionLayer } from "./CodeitorisConnection.ts";
 import { CODEITORIS_MCP_SERVER } from "./codeitorisMcpServer.ts";
-import { CodeitorisStore, layerMemory } from "./CodeitorisStore.ts";
+import { CodeitorisStore, layerMemory, type PendingRevoke } from "./CodeitorisStore.ts";
 
 const BACKEND = "https://backend.example.com";
 
@@ -19,6 +19,8 @@ interface StubBackend {
   signInRoute?: boolean;
   rejectCode?: boolean;
   revoked?: boolean;
+  /** Answers a sign-out as if the session were already gone. */
+  forgotSession?: boolean;
   redirectUri?: string;
 }
 
@@ -74,7 +76,10 @@ function stubBackend(stub: StubBackend) {
       }
       return Response.json({ ...session("ada"), current: true });
     }
-    if (route === "DELETE /v1/auth/sessions/current") return new Response(null, { status: 204 });
+    if (route === "DELETE /v1/auth/sessions/current") {
+      if (stub.forgotSession) return problem(401, "auth.token-unknown", "Unknown session.");
+      return new Response(null, { status: 204 });
+    }
     return problem(401, "auth.unauthenticated", "Unknown path.");
   };
   return { fetch: fetch as typeof globalThis.fetch, calls, exchangedRedirects };
@@ -82,12 +87,38 @@ function stubBackend(stub: StubBackend) {
 
 const testLayer = (
   stub: StubBackend,
-  store: { backendUrl?: string | null; token?: string | null } = { backendUrl: BACKEND },
+  store: Parameters<typeof layerMemory>[0] = { backendUrl: BACKEND },
   options: { callbackTimeout?: number; loopbackPort?: number } = {},
 ) => {
   const backend = stubBackend(stub);
+  // The connection retries sign-outs in the background; tests wait on what it saves.
+  const saved: Array<ReadonlyArray<PendingRevoke>> = [];
+  const waiters: Array<() => void> = [];
+  const watchedStore = Layer.effect(
+    CodeitorisStore,
+    Effect.gen(function* () {
+      const inner = yield* CodeitorisStore;
+      return CodeitorisStore.of({
+        ...inner,
+        writePendingRevokes: (pending) =>
+          inner.writePendingRevokes(pending).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                saved.push(pending);
+                for (const wake of waiters.splice(0)) wake();
+              }),
+            ),
+          ),
+      });
+    }),
+  ).pipe(Layer.provide(layerMemory(store)));
+  const savedRevokes = (until: (pending: ReadonlyArray<PendingRevoke>) => boolean) =>
+    Effect.promise(async () => {
+      while (!saved.some(until)) await new Promise<void>((wake) => waiters.push(wake));
+    });
   return {
     backend,
+    savedRevokes,
     layer: connectionLayer({
       fetch: backend.fetch,
       deviceLabel: "test machine",
@@ -97,7 +128,7 @@ const testLayer = (
       ...(options.loopbackPort === undefined ? {} : { loopbackPort: options.loopbackPort }),
     }).pipe(
       Layer.provideMerge(
-        Layer.mergeAll(layerMemory(store), ServerSettings.ServerSettingsService.layerTest()),
+        Layer.mergeAll(watchedStore, ServerSettings.ServerSettingsService.layerTest()),
       ),
     ),
   };
@@ -363,6 +394,75 @@ describe("CodeitorisConnection", () => {
       assert.strictEqual(status.account.state, "signed-in");
       assert.strictEqual(status.reachability?.reachable, false);
       assert.strictEqual(yield* (yield* CodeitorisStore).readToken, "token-ada");
+    }).pipe(Effect.provide(layer));
+  });
+
+  const pendingRevokes = Effect.gen(function* () {
+    return yield* (yield* CodeitorisStore).readPendingRevokes;
+  });
+  const QUEUED = { backendUrl: `${BACKEND}/`, token: "token-old" };
+
+  it.live("owes the backend the sign-out while it is down and sends it once it answers", () => {
+    const stub: StubBackend = { down: true };
+    const { layer, backend, savedRevokes } = testLayer(stub, {
+      backendUrl: BACKEND,
+      token: "token-ada",
+    });
+    return Effect.gen(function* () {
+      const connection = yield* CodeitorisConnection;
+      const status = yield* connection.signOut;
+      assert.strictEqual(status.account.state, "signed-out");
+      assert.isNull(yield* (yield* CodeitorisStore).readToken);
+      assert.deepStrictEqual(yield* pendingRevokes, [
+        { backendUrl: `${BACKEND}/`, token: "token-ada" },
+      ]);
+
+      stub.down = false;
+      yield* connection.status({ refresh: true });
+      yield* savedRevokes((pending) => pending.length === 0);
+      assert.deepStrictEqual(yield* pendingRevokes, []);
+      assert.include(backend.calls, "DELETE /v1/auth/sessions/current");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("sends the sign-outs it still owes when it starts", () => {
+    const { layer, backend, savedRevokes } = testLayer(
+      {},
+      { backendUrl: BACKEND, pendingRevokes: [QUEUED] },
+    );
+    return Effect.gen(function* () {
+      yield* CodeitorisConnection;
+      yield* savedRevokes((pending) => pending.length === 0);
+      assert.deepStrictEqual(yield* pendingRevokes, []);
+      assert.include(backend.calls, "DELETE /v1/auth/sessions/current");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("stops owing a sign-out when the backend has already forgotten the session", () => {
+    const { layer, savedRevokes } = testLayer(
+      { forgotSession: true },
+      { backendUrl: BACKEND, pendingRevokes: [QUEUED] },
+    );
+    return Effect.gen(function* () {
+      yield* CodeitorisConnection;
+      yield* savedRevokes((pending) => pending.length === 0);
+      assert.deepStrictEqual(yield* pendingRevokes, []);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("keeps owing a sign-out while the backend stays down", () => {
+    const { layer, backend } = testLayer(
+      { down: true },
+      { backendUrl: BACKEND, token: "token-ada", pendingRevokes: [QUEUED] },
+    );
+    return Effect.gen(function* () {
+      // Queuing this sign-out waits for the start-up retry, so both have run when it returns.
+      yield* (yield* CodeitorisConnection).signOut;
+      assert.include(backend.calls, "DELETE /v1/auth/sessions/current");
+      assert.deepStrictEqual(yield* pendingRevokes, [
+        QUEUED,
+        { backendUrl: `${BACKEND}/`, token: "token-ada" },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

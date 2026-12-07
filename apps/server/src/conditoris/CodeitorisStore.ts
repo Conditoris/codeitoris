@@ -15,6 +15,14 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 
 const SESSION_TOKEN_SECRET = "codeitoris-backend-session";
+// Sessions signed out here while the backend was down. They hold tokens, so they live with them.
+const PENDING_REVOKES_SECRET = "codeitoris-pending-revokes";
+
+export const PendingRevoke = Schema.Struct({ backendUrl: Schema.String, token: Schema.String });
+export type PendingRevoke = typeof PendingRevoke.Type;
+const PendingRevokes = Schema.fromJsonString(Schema.Array(PendingRevoke));
+const decodePendingRevokes = Schema.decodeUnknownEffect(PendingRevokes);
+const encodePendingRevokes = Schema.encodeEffect(PendingRevokes);
 const SETTINGS_FILE = "codeitoris.json";
 
 // Kept out of settings.json: its schema is upstream's contract, which the fork does not patch.
@@ -39,6 +47,11 @@ export class CodeitorisStore extends Context.Service<
     readonly writeBackendUrl: (url: string | null) => Effect.Effect<void, CodeitorisStoreError>;
     readonly readToken: Effect.Effect<string | null, CodeitorisStoreError>;
     readonly writeToken: (token: string | null) => Effect.Effect<void, CodeitorisStoreError>;
+    /** Sessions to revoke on the backend once it answers again. */
+    readonly readPendingRevokes: Effect.Effect<ReadonlyArray<PendingRevoke>, CodeitorisStoreError>;
+    readonly writePendingRevokes: (
+      pending: ReadonlyArray<PendingRevoke>,
+    ) => Effect.Effect<void, CodeitorisStoreError>;
   }
 >()("t3/conditoris/CodeitorisStore") {}
 
@@ -153,7 +166,35 @@ const makeWith = Effect.fn("CodeitorisStore.make")(function* (pointerPath: strin
   const writeToken = (token: string | null) =>
     token === null ? secrets.remove : secrets.set(textEncoder.encode(token));
 
-  return CodeitorisStore.of({ readBackendUrl, writeBackendUrl, readToken, writeToken });
+  const readPendingRevokes = ownSecrets.get(PENDING_REVOKES_SECRET).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed([] as ReadonlyArray<PendingRevoke>),
+        onSome: (bytes) => decodePendingRevokes(textDecoder.decode(bytes)),
+      }),
+    ),
+    Effect.mapError(failedTo("read the sign-outs it still owes the backend")),
+  );
+
+  const writePendingRevokes = (pending: ReadonlyArray<PendingRevoke>) =>
+    (pending.length === 0
+      ? ownSecrets.remove(PENDING_REVOKES_SECRET).pipe(Effect.asVoid)
+      : encodePendingRevokes(pending).pipe(
+          Effect.flatMap((json) =>
+            ownSecrets.set(PENDING_REVOKES_SECRET, textEncoder.encode(json)),
+          ),
+          Effect.asVoid,
+        )
+    ).pipe(Effect.mapError(failedTo("save the sign-outs it still owes the backend")));
+
+  return CodeitorisStore.of({
+    readBackendUrl,
+    writeBackendUrl,
+    readToken,
+    writeToken,
+    readPendingRevokes,
+    writePendingRevokes,
+  });
 });
 
 export const layer = Layer.effect(
@@ -168,12 +209,19 @@ export const layerWithPointer = (pointerPath: string) =>
   Layer.effect(CodeitorisStore, makeWith(pointerPath));
 
 /** In memory, for tests. */
-export const layerMemory = (initial: { backendUrl?: string | null; token?: string | null } = {}) =>
+export const layerMemory = (
+  initial: {
+    backendUrl?: string | null;
+    token?: string | null;
+    pendingRevokes?: ReadonlyArray<PendingRevoke>;
+  } = {},
+) =>
   Layer.effect(
     CodeitorisStore,
     Effect.gen(function* () {
       const backendUrl = yield* Ref.make(initial.backendUrl ?? null);
       const token = yield* Ref.make(initial.token ?? null);
+      const pending = yield* Ref.make(initial.pendingRevokes ?? []);
       return CodeitorisStore.of({
         readBackendUrl: Ref.get(backendUrl),
         writeBackendUrl: Effect.fn("CodeitorisStore.writeBackendUrl")((url) =>
@@ -181,6 +229,10 @@ export const layerMemory = (initial: { backendUrl?: string | null; token?: strin
         ),
         readToken: Ref.get(token),
         writeToken: Effect.fn("CodeitorisStore.writeToken")((next) => Ref.set(token, next)),
+        readPendingRevokes: Ref.get(pending),
+        writePendingRevokes: Effect.fn("CodeitorisStore.writePendingRevokes")((next) =>
+          Ref.set(pending, next),
+        ),
       });
     }),
   );

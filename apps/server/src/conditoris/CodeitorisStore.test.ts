@@ -59,4 +59,22 @@ describe("CodeitorisStore in WSL", () => {
       assert.isNull(yield* store.readToken);
     }).pipe(Effect.provide(storeWith("/nonexistent/codeitoris-session"))),
   );
+
+  it.effect("keeps owed sign-outs with the secrets, not in its settings file", () =>
+    Effect.gen(function* () {
+      const store = yield* CodeitorisStore;
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const owed = [{ backendUrl: "https://backend.example.com/", token: "owed-token" }];
+      yield* store.writeBackendUrl("https://backend.example.com");
+      yield* store.writePendingRevokes(owed);
+      assert.deepStrictEqual(yield* store.readPendingRevokes, owed);
+      assert.notInclude(
+        yield* fileSystem.readFileString(`${config.stateDir}/codeitoris.json`),
+        "owed-token",
+      );
+      yield* store.writePendingRevokes([]);
+      assert.deepStrictEqual(yield* store.readPendingRevokes, []);
+    }).pipe(Effect.provide(storeWith("/nonexistent/codeitoris-session"))),
+  );
 });
