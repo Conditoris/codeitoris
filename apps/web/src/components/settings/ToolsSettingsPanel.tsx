@@ -57,6 +57,7 @@ import {
   type McpServerNote,
   type McpServerNoteTone,
 } from "./toolsSettings.logic";
+import { codeitorisLockedReason } from "../../conditoris/managedMcpServer";
 
 const TOOLS_GRID_ACTIONS =
   "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_max-content_max-content]";
@@ -122,7 +123,8 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   // A locked server keeps its sign-in too: removing it would sign out, then fail to save.
   const managed = policy && gt`Managed by ${{ organization: policy.organization }}.`;
   const lockedReason = (name: string) =>
-    isManagedSettingPath(policy, `mcpServers.${name}`) ? managed : undefined;
+    codeitorisLockedReason(name) ??
+    (isManagedSettingPath(policy, `mcpServers.${name}`) ? managed : undefined);
   const addLockedReason = policy?.lockedSettings.includes("mcpServers") ? managed : undefined;
 
   return (

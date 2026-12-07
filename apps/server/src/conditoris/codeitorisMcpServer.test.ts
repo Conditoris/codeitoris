@@ -1,8 +1,8 @@
+import { CODEITORIS_MCP_SERVER } from "@conditoris/client/localApi";
 import { describe, expect, it } from "vite-plus/test";
 
 import { agentTools } from "../mcp/resolveAgentTools.ts";
 import {
-  CODEITORIS_MCP_SERVER,
   codeitorisMcpServer,
   WORKING_DIRECTORY_HEADER,
   withLockedEntry,

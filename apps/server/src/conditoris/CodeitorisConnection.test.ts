@@ -7,11 +7,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
+import { CODEITORIS_MCP_SERVER } from "@conditoris/client/localApi";
 import { randomToken } from "@conditoris/client/pkce";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { CodeitorisConnection, layer as connectionLayer } from "./CodeitorisConnection.ts";
-import { CODEITORIS_MCP_SERVER } from "./codeitorisMcpServer.ts";
 import { CodeitorisStore, layerMemory, type PendingRevoke } from "./CodeitorisStore.ts";
 
 const BACKEND = "https://backend.example.com";

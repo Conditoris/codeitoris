@@ -9,6 +9,8 @@ import { SessionView } from "./schemas.ts";
 export const LOCAL_API_PREFIX = "/api/conditoris";
 /** Requests under this prefix go to the backend's `/v1`, with this machine's session attached. */
 export const LOCAL_PROXY_PREFIX = `${LOCAL_API_PREFIX}/v1`;
+/** The `mcpServers` key the server writes on sign-in and removes on sign-out. */
+export const CODEITORIS_MCP_SERVER = "codeitoris";
 
 export const SignInFailureReason = Schema.Literals([
   "backend-unreachable",

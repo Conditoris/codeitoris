@@ -1,5 +1,6 @@
 import type { McpServerConfig, ResolvedMcpServer, ThreadId } from "@t3tools/contracts";
 import { backendEndpoint } from "@conditoris/client/client";
+import { CODEITORIS_MCP_SERVER } from "@conditoris/client/localApi";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -8,8 +9,6 @@ import { agentTools } from "../mcp/resolveAgentTools.ts";
 import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 
-/** The `mcpServers` key Codeitoris writes on sign-in and removes on sign-out. */
-export const CODEITORIS_MCP_SERVER = "codeitoris";
 export const WORKING_DIRECTORY_HEADER = "Codeitoris-Working-Directory";
 
 /** The entry that gives every Claude session the backend's tools, as this machine's session. */

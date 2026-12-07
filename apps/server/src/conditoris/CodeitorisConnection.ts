@@ -3,15 +3,16 @@ import * as NodeOS from "node:os";
 
 import { BackendUrlError, parseBackendUrl } from "@conditoris/client/backendUrl";
 import { type BackendClient, makeBackendClient } from "@conditoris/client/client";
-import type {
-  AccountState,
-  CallbackOutcome,
-  CallbackResult,
-  CodeitorisStatus,
-  Reachability,
-  SignInAttempt,
-  SignInReturn,
-  SignInReturnTo,
+import {
+  type AccountState,
+  type CallbackOutcome,
+  type CallbackResult,
+  type CodeitorisStatus,
+  type Reachability,
+  type SignInAttempt,
+  type SignInReturn,
+  type SignInReturnTo,
+  CODEITORIS_MCP_SERVER,
 } from "@conditoris/client/localApi";
 import {
   buildAuthorizeUrl,
@@ -52,11 +53,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSettings from "../serverSettings.ts";
-import {
-  CODEITORIS_MCP_SERVER,
-  codeitorisMcpServer,
-  registerCodeitorisSession,
-} from "./codeitorisMcpServer.ts";
+import { codeitorisMcpServer, registerCodeitorisSession } from "./codeitorisMcpServer.ts";
 import { CodeitorisStore, type PendingRevoke } from "./CodeitorisStore.ts";
 
 /** A local route was asked for something it can't do. Becomes a problem response. */
