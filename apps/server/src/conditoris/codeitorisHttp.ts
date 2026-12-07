@@ -1,9 +1,13 @@
 import { backendEndpoint, failureOf, proxiedBackendPath } from "@conditoris/client/client";
 import {
+  CallbackOutcome,
   CodeitorisStatus,
   LOCAL_API_PREFIX,
   LOCAL_PROXY_PREFIX,
   SetBackendRequest,
+  SignInReturn,
+  SignInReturnAddress,
+  StartSignInRequest,
 } from "@conditoris/client/localApi";
 import { isSessionEnded } from "@conditoris/client/problem";
 import {
@@ -15,6 +19,7 @@ import {
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -30,7 +35,6 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const PROXIED_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
 const encodeStatus = Schema.encodeEffect(CodeitorisStatus);
-const decodeSetBackend = Schema.decodeUnknownEffect(SetBackendRequest);
 
 const problem = (status: number, code: string, detail: string, title = "Codeitoris") =>
   HttpServerResponse.jsonUnsafe(
@@ -92,17 +96,33 @@ const statusRoute = route(
   }),
 );
 
+/** The request's JSON body decoded with `schema`, or None when it is missing or does not match. */
+const jsonBody = Effect.fn("Codeitoris.jsonBody")(function* <A, I>(
+  schema: Schema.Codec<A, I>,
+  whenEmpty?: A,
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const text = yield* request.text.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kibibytes(16)),
+    Effect.option,
+  );
+  if (Option.isNone(text)) return Option.none<A>();
+  if (text.value.trim() === "" && whenEmpty !== undefined) return Option.some(whenEmpty);
+  return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(text.value).pipe(Effect.option);
+});
+
+const json = <A, I>(schema: Schema.Codec<A, I>, value: A) =>
+  Schema.encodeEffect(schema)(value).pipe(
+    Effect.map((body) => HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE })),
+    Effect.orDie,
+  );
+
 const setBackendRoute = route(
   "POST",
   "/backend",
   AuthSettingsWriteScope,
   Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const body = yield* request.json.pipe(
-      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kibibytes(16)),
-      Effect.flatMap(decodeSetBackend),
-      Effect.option,
-    );
+    const body = yield* jsonBody(SetBackendRequest);
     if (body._tag === "None") {
       return problem(
         400,
@@ -130,7 +150,49 @@ const action = (
     ),
   );
 
-const signInRoute = action("/sign-in", (connection) => connection.startSignIn);
+const signInRoute = route(
+  "POST",
+  "/sign-in",
+  AuthSettingsWriteScope,
+  Effect.gen(function* () {
+    const body = yield* jsonBody(StartSignInRequest, {});
+    if (body._tag === "None") {
+      return problem(
+        400,
+        "codeitoris.bad-request",
+        'Send no body, or {"returnTo": {"redirectUri": "...", "state": "..."}}.',
+      );
+    }
+    const connection = yield* CodeitorisConnection;
+    return yield* statusResponse(yield* connection.startSignIn(body.value.returnTo));
+  }),
+);
+
+const signInReturnAddressRoute = route(
+  "GET",
+  "/sign-in/return-address",
+  AuthSettingsWriteScope,
+  Effect.gen(function* () {
+    const connection = yield* CodeitorisConnection;
+    return yield* json(SignInReturnAddress, {
+      redirectUri: yield* connection.signInReturnAddress,
+    });
+  }),
+);
+
+const signInReturnRoute = route(
+  "POST",
+  "/sign-in/return",
+  AuthSettingsWriteScope,
+  Effect.gen(function* () {
+    const body = yield* jsonBody(SignInReturn);
+    if (body._tag === "None") {
+      return problem(400, "codeitoris.bad-request", 'Send {"state": "...", "result": {...}}.');
+    }
+    const connection = yield* CodeitorisConnection;
+    return yield* json(CallbackOutcome, yield* connection.returnSignIn(body.value));
+  }),
+);
 const cancelSignInRoute = action("/sign-in/cancel", (connection) => connection.cancelSignIn);
 const signOutRoute = action("/sign-out", (connection) => connection.signOut);
 
@@ -240,6 +302,8 @@ export const routes = Layer.unwrap(
       statusRoute,
       setBackendRoute,
       signInRoute,
+      signInReturnAddressRoute,
+      signInReturnRoute,
       cancelSignInRoute,
       signOutRoute,
       proxyRoute,

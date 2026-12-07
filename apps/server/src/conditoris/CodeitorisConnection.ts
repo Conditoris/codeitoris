@@ -5,13 +5,19 @@ import { BackendUrlError, parseBackendUrl } from "@conditoris/client/backendUrl"
 import { type BackendClient, makeBackendClient } from "@conditoris/client/client";
 import type {
   AccountState,
+  CallbackOutcome,
+  CallbackResult,
   CodeitorisStatus,
   Reachability,
   SignInAttempt,
+  SignInReturn,
+  SignInReturnTo,
 } from "@conditoris/client/localApi";
 import {
   buildAuthorizeUrl,
   createPkcePair,
+  isReturnAddressFor,
+  isSignInState,
   type LoopbackRedirect,
   loopbackRedirect,
   randomToken,
@@ -23,15 +29,23 @@ import {
   isBackendUnreachable,
   isSessionEnded,
 } from "@conditoris/client/problem";
+import {
+  type LoopbackListener,
+  OUTCOME_WAIT,
+  openLoopbackListener,
+  STILL_FINISHING,
+} from "@conditoris/client/loopbackCallback";
 import type { SessionView, SignInConfig } from "@conditoris/client/schemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -44,7 +58,6 @@ import {
   registerCodeitorisSession,
 } from "./codeitorisMcpServer.ts";
 import { CodeitorisStore, type PendingRevoke } from "./CodeitorisStore.ts";
-import { type LoopbackListener, openLoopbackListener } from "./loopbackCallback.ts";
 
 /** A local route was asked for something it can't do. Becomes a problem response. */
 export class CodeitorisRequestError extends Schema.TaggedError<CodeitorisRequestError>()(
@@ -70,7 +83,19 @@ export class CodeitorisConnection extends Context.Service<
     readonly setBackendUrl: (
       raw: string | null,
     ) => Effect.Effect<CodeitorisStatus, CodeitorisRequestError>;
-    readonly startSignIn: Effect.Effect<CodeitorisStatus, CodeitorisRequestError>;
+    /** Where the browser must return, for the desktop app to listen there itself. */
+    readonly signInReturnAddress: Effect.Effect<string, CodeitorisRequestError>;
+    /**
+     * Without `returnTo` this server listens for the browser. With it, the desktop app on the
+     * person's machine listens and hands the result over through `returnSignIn`.
+     */
+    readonly startSignIn: (
+      returnTo?: SignInReturnTo,
+    ) => Effect.Effect<CodeitorisStatus, CodeitorisRequestError>;
+    /** The desktop app's handoff for the attempt with this state. Answers what the tab shows. */
+    readonly returnSignIn: (
+      handoff: SignInReturn,
+    ) => Effect.Effect<CallbackOutcome, CodeitorisRequestError>;
     readonly cancelSignIn: Effect.Effect<CodeitorisStatus>;
     readonly signOut: Effect.Effect<CodeitorisStatus>;
     /** The signed-in backend, for the proxy. */
@@ -135,6 +160,21 @@ const deniedMessage = (error: string, description: string | null) =>
     ? "Sign-in was declined in the browser. Sign in again to approve it."
     : `The platform refused the sign-in (${error})${description ? `: ${description}` : "."} Sign in again.`;
 
+interface RelayedAttempt {
+  readonly state: string;
+  readonly callback: Deferred.Deferred<CallbackResult>;
+  readonly outcome: Deferred.Deferred<CallbackOutcome>;
+}
+
+type PreparedSignIn =
+  | {
+      readonly _tag: "Ready";
+      readonly baseUrl: URL;
+      readonly config: SignInConfig;
+      readonly redirect: LoopbackRedirect;
+    }
+  | { readonly _tag: "Failed"; readonly attempt: SignInAttempt };
+
 const make = Effect.fn("CodeitorisConnection.make")(function* (options: ConnectionOptions = {}) {
   const store = yield* CodeitorisStore;
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -143,6 +183,7 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
 
   const attempt = yield* Ref.make<SignInAttempt>(IDLE);
   const attemptFiber = yield* Ref.make<Fiber.Fiber<void> | null>(null);
+  const relayed = yield* Ref.make<RelayedAttempt | null>(null);
   const endedReason = yield* Ref.make<string | null>(null);
   const lastSession = yield* Ref.make<SessionView | null>(null);
   const lastReachableAt = yield* Ref.make<string | null>(null);
@@ -425,18 +466,33 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     });
   });
 
-  const beginAttempt = Effect.fn("CodeitorisConnection.beginAttempt")(function* (
+  /** Stands in for the loopback listener while the desktop app listens on the person's machine. */
+  const relayedListener = Effect.fn("CodeitorisConnection.relayedListener")(function* (
+    returnTo: SignInReturnTo,
+  ): Effect.fn.Return<LoopbackListener, never, Scope.Scope> {
+    const waiting: RelayedAttempt = {
+      state: returnTo.state,
+      callback: yield* Deferred.make<CallbackResult>(),
+      outcome: yield* Deferred.make<CallbackOutcome>(),
+    };
+    yield* Ref.set(relayed, waiting);
+    yield* Effect.addFinalizer(() => Ref.set(relayed, null));
+    return {
+      redirectUri: returnTo.redirectUri,
+      callback: Deferred.await(waiting.callback),
+      finish: (shown) => Deferred.succeed(waiting.outcome, shown).pipe(Effect.asVoid),
+    };
+  });
+
+  const beginAttempt = Effect.fn("CodeitorisConnection.beginAttempt")(function* <E>(
     baseUrl: URL,
     config: SignInConfig,
-    redirect: LoopbackRedirect,
+    state: string,
+    openListener: Effect.Effect<LoopbackListener, E, Scope.Scope>,
   ) {
     const pkce = yield* Effect.promise(createPkcePair);
-    const state = randomToken(16);
     const listenerScope = yield* Scope.make("sequential");
-    const listener = yield* openLoopbackListener(state, {
-      ...redirect,
-      port: options.loopbackPort ?? redirect.port,
-    }).pipe(
+    const listener = yield* openListener.pipe(
       Effect.provideService(Scope.Scope, listenerScope),
       Effect.onError(() => Scope.close(listenerScope, Exit.void)),
     );
@@ -460,67 +516,135 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     yield* Ref.set(attemptFiber, fiber);
   });
 
-  const startSignIn = lock
-    .withPermits(1)(
-      Effect.gen(function* () {
-        const current = yield* Ref.get(attempt);
-        // A second click while the browser is open keeps the first attempt.
-        if (current.phase === "waiting" || current.phase === "exchanging") return;
-        const baseUrl = yield* currentBackend;
-        if (baseUrl === null) {
-          return yield* new CodeitorisRequestError({
-            status: 409,
-            code: "codeitoris.no-backend",
-            detail: "Set the Conditoris backend address before signing in.",
-          });
-        }
-        const config = yield* Effect.result(clientFor(baseUrl).signInConfig());
-        if (config._tag === "Failure") {
-          const error = config.failure;
-          // The backend answers 401 for any path it does not know, so an older one looks like this.
-          const unsupported =
-            isBackendProblem(error) && (error.status === 401 || error.status === 404);
-          yield* Ref.set(
-            attempt,
-            unsupported
-              ? failedAttempt(
-                  "sign-in-unsupported",
-                  `The backend at ${baseUrl.href.replace(/\/+$/, "")} does not offer browser sign-in (GET /v1/auth/sign-in). Check the address, or update the backend.`,
-                )
-              : signInFailure(error),
+  /** The backend's sign-in settings, or the failed attempt that says why they are unusable. */
+  const prepareSignIn = Effect.gen(function* () {
+    const baseUrl = yield* currentBackend;
+    if (baseUrl === null) {
+      return yield* new CodeitorisRequestError({
+        status: 409,
+        code: "codeitoris.no-backend",
+        detail: "Set the Conditoris backend address before signing in.",
+      });
+    }
+    const failed = (attempt: SignInAttempt): PreparedSignIn => ({ _tag: "Failed", attempt });
+    const config = yield* Effect.result(clientFor(baseUrl).signInConfig());
+    if (config._tag === "Failure") {
+      const error = config.failure;
+      // The backend answers 401 for any path it does not know, so an older one looks like this.
+      const unsupported = isBackendProblem(error) && (error.status === 401 || error.status === 404);
+      return failed(
+        unsupported
+          ? failedAttempt(
+              "sign-in-unsupported",
+              `The backend at ${baseUrl.href.replace(/\/+$/, "")} does not offer browser sign-in (GET /v1/auth/sign-in). Check the address, or update the backend.`,
+            )
+          : signInFailure(error),
+      );
+    }
+    if (!isUsableAuthorizationEndpoint(config.success.authorizeUrl)) {
+      return failed(
+        failedAttempt(
+          "backend-error",
+          "The backend's sign-in address is not https, so Codeitoris will not open it.",
+        ),
+      );
+    }
+    const redirect = loopbackRedirect(config.success.redirectUri);
+    if (redirect === null) {
+      return failed(
+        failedAttempt(
+          "backend-error",
+          "The backend's sign-in return address is not on this machine, so Codeitoris will not use it.",
+        ),
+      );
+    }
+    return { _tag: "Ready", baseUrl, config: config.success, redirect } satisfies PreparedSignIn;
+  });
+
+  const signInReturnAddress = lock.withPermits(1)(
+    Effect.gen(function* () {
+      const prepared = yield* prepareSignIn;
+      if (prepared._tag === "Ready") return prepared.config.redirectUri;
+      yield* Ref.set(attempt, prepared.attempt);
+      return yield* new CodeitorisRequestError({
+        status: 409,
+        code: "codeitoris.sign-in-failed",
+        detail: prepared.attempt.phase === "failed" ? prepared.attempt.message : "Sign in again.",
+      });
+    }),
+  );
+
+  const startSignIn = (returnTo?: SignInReturnTo) =>
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* Ref.get(attempt);
+          // A second click while the browser is open keeps the first attempt. The desktop app
+          // opens a new listener for each click, so its attempt replaces the open one.
+          if (current.phase === "waiting" || current.phase === "exchanging") {
+            if (returnTo === undefined) return;
+            yield* stopAttempt;
+          }
+          const prepared = yield* prepareSignIn;
+          if (prepared._tag === "Failed") {
+            yield* Ref.set(attempt, prepared.attempt);
+            return;
+          }
+          const { baseUrl, config, redirect } = prepared;
+          if (returnTo !== undefined) {
+            if (
+              !isReturnAddressFor(redirect, returnTo.redirectUri) ||
+              !isSignInState(returnTo.state)
+            ) {
+              yield* Ref.set(attempt, IDLE);
+              return yield* new CodeitorisRequestError({
+                status: 422,
+                code: "codeitoris.bad-return-address",
+                detail:
+                  "The desktop app is not listening where the backend's sign-in returns. Sign in again.",
+              });
+            }
+            yield* beginAttempt(baseUrl, config, returnTo.state, relayedListener(returnTo));
+            return;
+          }
+          const state = randomToken(16);
+          yield* beginAttempt(
+            baseUrl,
+            config,
+            state,
+            openLoopbackListener(state, {
+              ...redirect,
+              port: options.loopbackPort ?? redirect.port,
+            }),
+          ).pipe(
+            Effect.catchTags({
+              LoopbackUnavailable: (error) =>
+                Ref.set(attempt, failedAttempt("port-unavailable", `${error.message} Try again.`)),
+            }),
           );
-          return;
-        }
-        if (!isUsableAuthorizationEndpoint(config.success.authorizeUrl)) {
-          yield* Ref.set(
-            attempt,
-            failedAttempt(
-              "backend-error",
-              "The backend's sign-in address is not https, so Codeitoris will not open it.",
-            ),
-          );
-          return;
-        }
-        const redirect = loopbackRedirect(config.success.redirectUri);
-        if (redirect === null) {
-          yield* Ref.set(
-            attempt,
-            failedAttempt(
-              "backend-error",
-              "The backend's sign-in return address is not on this machine, so Codeitoris will not use it.",
-            ),
-          );
-          return;
-        }
-        yield* beginAttempt(baseUrl, config.success, redirect).pipe(
-          Effect.catchTags({
-            LoopbackUnavailable: (error) =>
-              Ref.set(attempt, failedAttempt("port-unavailable", `${error.message} Try again.`)),
-          }),
-        );
-      }),
-    )
-    .pipe(Effect.andThen(status()));
+        }),
+      )
+      .pipe(Effect.andThen(status()));
+
+  const returnSignIn = Effect.fn("CodeitorisConnection.returnSignIn")(function* (
+    handoff: SignInReturn,
+  ) {
+    const waiting = yield* Ref.get(relayed);
+    // Only the first handoff for the open attempt counts; anything else is stale or not ours.
+    if (
+      waiting === null ||
+      waiting.state !== handoff.state ||
+      !(yield* Deferred.succeed(waiting.callback, handoff.result))
+    ) {
+      return yield* new CodeitorisRequestError({
+        status: 409,
+        code: "codeitoris.sign-in-not-waiting",
+        detail: "Codeitoris is not waiting for this sign-in any more. Sign in again.",
+      });
+    }
+    const shown = yield* Deferred.await(waiting.outcome).pipe(Effect.timeoutOption(OUTCOME_WAIT));
+    return Option.getOrElse(shown, () => STILL_FINISHING);
+  });
 
   const cancelSignIn = lock
     .withPermits(1)(Effect.andThen(stopAttempt, Ref.set(attempt, IDLE)))
@@ -573,7 +697,9 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
   return CodeitorisConnection.of({
     status,
     setBackendUrl,
+    signInReturnAddress,
     startSignIn,
+    returnSignIn,
     cancelSignIn,
     signOut,
     activeSession,

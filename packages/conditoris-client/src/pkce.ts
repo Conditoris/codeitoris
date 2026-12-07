@@ -55,6 +55,24 @@ export function loopbackRedirect(redirectUri: string): LoopbackRedirect | null {
   };
 }
 
+/**
+ * Whether `redirectUri` is a listener for the address the backend named: the same host and path,
+ * and its port, or any port when the backend left it open.
+ */
+export function isReturnAddressFor(named: LoopbackRedirect, redirectUri: string): boolean {
+  const actual = loopbackRedirect(redirectUri);
+  return (
+    actual !== null &&
+    actual.host === named.host &&
+    actual.path === named.path &&
+    actual.port !== 0 &&
+    (named.port === 0 || actual.port === named.port)
+  );
+}
+
+/** An attempt's `state` as `randomToken` makes it: at least 16 random bytes in base64url. */
+export const isSignInState = (state: string): boolean => /^[A-Za-z0-9_-]{22,256}$/.test(state);
+
 export function buildAuthorizeUrl(
   config: SignInConfig,
   input: { readonly redirectUri: string; readonly state: string; readonly challenge: string },

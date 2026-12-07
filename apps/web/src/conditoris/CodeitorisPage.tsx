@@ -20,6 +20,7 @@ import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { codeitorisApi } from "./codeitorisApi";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { connectionPresentation, describeAge } from "./connectionPresentation";
+import { cancelCodeitorisSignIn, startCodeitorisSignIn } from "./desktopSignIn";
 import { StatusPill } from "./StatusPill";
 
 function openInBrowser(url: string) {
@@ -125,10 +126,15 @@ function AccountSection({ status }: { readonly status: CodeitorisStatus }) {
   const run = useCodeitorisStatusStore((state) => state.run);
   const { account, signIn } = status;
 
-  const startSignIn = async () => {
-    const next = await run("sign-in", codeitorisApi.startSignIn);
-    if (next?.signIn.phase === "waiting") openInBrowser(next.signIn.authorizeUrl);
-  };
+  const refresh = useCodeitorisStatusStore((state) => state.refresh);
+  const startSignIn = () =>
+    run("sign-in", () =>
+      startCodeitorisSignIn({
+        api: codeitorisApi,
+        openInBrowser,
+        onHandedOver: () => void refresh({ force: true }),
+      }),
+    );
   const actionMessage =
     errorFor(actionError, "sign-in") ??
     errorFor(actionError, "cancel") ??
@@ -149,7 +155,7 @@ function AccountSection({ status }: { readonly status: CodeitorisStatus }) {
             <Button
               variant="ghost"
               disabled={pending !== null}
-              onClick={() => void run("cancel", codeitorisApi.cancelSignIn)}
+              onClick={() => void run("cancel", () => cancelCodeitorisSignIn())}
             >
               Cancel
             </Button>

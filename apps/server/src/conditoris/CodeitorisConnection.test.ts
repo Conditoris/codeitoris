@@ -7,6 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
+import { randomToken } from "@conditoris/client/pkce";
+
 import * as ServerSettings from "../serverSettings.ts";
 import { CodeitorisConnection, layer as connectionLayer } from "./CodeitorisConnection.ts";
 import { CODEITORIS_MCP_SERVER } from "./codeitorisMcpServer.ts";
@@ -147,7 +149,7 @@ const returnFromBrowser = (authorizeUrl: string, params: Record<string, string>)
 
 const startAndWait = Effect.gen(function* () {
   const connection = yield* CodeitorisConnection;
-  const started = yield* connection.startSignIn;
+  const started = yield* connection.startSignIn();
   assert.strictEqual(started.signIn.phase, "waiting");
   return started.signIn.phase === "waiting" ? started.signIn.authorizeUrl : "";
 });
@@ -210,7 +212,7 @@ describe("CodeitorisConnection", () => {
       assert.strictEqual(authorize.searchParams.get("code_challenge_method"), "S256");
 
       // A second click while the browser is open keeps the same attempt.
-      const again = yield* connection.startSignIn;
+      const again = yield* connection.startSignIn();
       assert.strictEqual(
         again.signIn.phase === "waiting" && again.signIn.authorizeUrl,
         authorizeUrl,
@@ -302,7 +304,7 @@ describe("CodeitorisConnection", () => {
         const port = (busy.address() as NodeNet.AddressInfo).port;
         const { layer } = testLayer({}, undefined, { loopbackPort: port });
         return Effect.gen(function* () {
-          const status = yield* (yield* CodeitorisConnection).startSignIn;
+          const status = yield* (yield* CodeitorisConnection).startSignIn();
           assert.strictEqual(
             status.signIn.phase === "failed" && status.signIn.reason,
             "port-unavailable",
@@ -320,7 +322,7 @@ describe("CodeitorisConnection", () => {
   it.live("says when the backend is down at sign-in", () => {
     const { layer } = testLayer({ down: true });
     return Effect.gen(function* () {
-      const status = yield* (yield* CodeitorisConnection).startSignIn;
+      const status = yield* (yield* CodeitorisConnection).startSignIn();
       assert.strictEqual(
         status.signIn.phase === "failed" && status.signIn.reason,
         "backend-unreachable",
@@ -352,7 +354,7 @@ describe("CodeitorisConnection", () => {
   it.live("refuses a return address that is not on this machine", () => {
     const { layer } = testLayer({ redirectUri: "https://example.com/callback" });
     return Effect.gen(function* () {
-      const status = yield* (yield* CodeitorisConnection).startSignIn;
+      const status = yield* (yield* CodeitorisConnection).startSignIn();
       assert.deepStrictEqual(
         status.signIn.phase === "failed" && [status.signIn.reason, status.signIn.message],
         [
@@ -366,7 +368,7 @@ describe("CodeitorisConnection", () => {
   it.live("says when the backend has no browser sign-in route", () => {
     const { layer } = testLayer({ signInRoute: false });
     return Effect.gen(function* () {
-      const status = yield* (yield* CodeitorisConnection).startSignIn;
+      const status = yield* (yield* CodeitorisConnection).startSignIn();
       assert.strictEqual(
         status.signIn.phase === "failed" && status.signIn.reason,
         "sign-in-unsupported",
@@ -476,5 +478,119 @@ describe("CodeitorisConnection", () => {
       assert.deepStrictEqual(status.account, { state: "signed-out", endedReason: null });
       assert.include(backend.calls, "DELETE /v1/auth/sessions/current");
     }).pipe(Effect.provide(layer));
+  });
+
+  describe("when the desktop app listens for the browser", () => {
+    const returnTo = (redirectUri = "http://127.0.0.1:53682/callback") => ({
+      redirectUri,
+      state: randomToken(16),
+    });
+
+    it.live("hands the code to the backend with the desktop's address and state", () => {
+      const { layer, backend } = testLayer({});
+      return Effect.gen(function* () {
+        const connection = yield* CodeitorisConnection;
+        const desktop = returnTo();
+        const started = yield* connection.startSignIn(desktop);
+        assert.strictEqual(started.signIn.phase, "waiting");
+        const authorize = new URL(
+          started.signIn.phase === "waiting" ? started.signIn.authorizeUrl : "",
+        );
+        assert.strictEqual(authorize.searchParams.get("redirect_uri"), desktop.redirectUri);
+        assert.strictEqual(authorize.searchParams.get("state"), desktop.state);
+
+        const outcome = yield* connection.returnSignIn({
+          state: desktop.state,
+          result: { _tag: "Code", code: "ada" },
+        });
+        assert.isTrue(outcome.signedIn);
+        assert.deepStrictEqual(backend.exchangedRedirects, [desktop.redirectUri]);
+        assert.strictEqual(yield* (yield* CodeitorisStore).readToken, "token-ada");
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.live("refuses an address other than the one the backend named", () => {
+      const { layer } = testLayer({ redirectUri: "http://127.0.0.1:53682/callback" });
+      return Effect.gen(function* () {
+        const connection = yield* CodeitorisConnection;
+        for (const redirectUri of [
+          "http://[::1]:53682/callback",
+          "http://127.0.0.1:53683/callback",
+          "http://127.0.0.1:53682/other",
+          "http://127.0.0.1/callback",
+          "https://attacker.example.com:53682/callback",
+        ]) {
+          const error = yield* Effect.flip(connection.startSignIn(returnTo(redirectUri)));
+          assert.strictEqual(error.code, "codeitoris.bad-return-address", redirectUri);
+        }
+        const status = yield* connection.status();
+        assert.strictEqual(status.signIn.phase, "idle");
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.live("refuses a state too short to be unguessable", () => {
+      const { layer } = testLayer({});
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(
+          (yield* CodeitorisConnection).startSignIn({
+            redirectUri: "http://127.0.0.1:53682/callback",
+            state: "abc",
+          }),
+        );
+        assert.strictEqual(error.code, "codeitoris.bad-return-address");
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.live("takes one handoff, and only for the open attempt", () => {
+      const { layer, backend } = testLayer({});
+      return Effect.gen(function* () {
+        const connection = yield* CodeitorisConnection;
+        const desktop = returnTo();
+        yield* connection.startSignIn(desktop);
+        const stranger = yield* Effect.flip(
+          connection.returnSignIn({
+            state: randomToken(16),
+            result: { _tag: "Code", code: "mallory" },
+          }),
+        );
+        assert.strictEqual(stranger.code, "codeitoris.sign-in-not-waiting");
+
+        yield* connection.returnSignIn({
+          state: desktop.state,
+          result: { _tag: "Code", code: "ada" },
+        });
+        const replay = yield* Effect.flip(
+          connection.returnSignIn({ state: desktop.state, result: { _tag: "Code", code: "ada" } }),
+        );
+        assert.strictEqual(replay.code, "codeitoris.sign-in-not-waiting");
+        assert.deepStrictEqual(backend.exchangedRedirects, [desktop.redirectUri]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.live("says the sign-in was declined", () => {
+      const { layer } = testLayer({});
+      return Effect.gen(function* () {
+        const connection = yield* CodeitorisConnection;
+        const desktop = returnTo();
+        yield* connection.startSignIn(desktop);
+        const outcome = yield* connection.returnSignIn({
+          state: desktop.state,
+          result: { _tag: "Refused", error: "access_denied", description: null },
+        });
+        assert.isFalse(outcome.signedIn);
+        const status = yield* connection.status();
+        assert.strictEqual(status.signIn.phase === "failed" && status.signIn.reason, "denied");
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.live("names the backend's return address for the desktop to listen on", () => {
+      const { layer } = testLayer({ redirectUri: "http://[::1]/oauth/done" });
+      return Effect.gen(function* () {
+        assert.strictEqual(
+          yield* (yield* CodeitorisConnection).signInReturnAddress,
+          "http://[::1]/oauth/done",
+        );
+      }).pipe(Effect.provide(layer));
+    });
   });
 });

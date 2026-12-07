@@ -1,7 +1,11 @@
 import {
+  CallbackOutcome,
   CodeitorisStatus,
   LOCAL_API_PREFIX,
   LOCAL_PROXY_PREFIX,
+  type SignInReturn,
+  SignInReturnAddress,
+  type SignInReturnTo,
 } from "@conditoris/client/localApi";
 import { SessionView } from "@conditoris/client/schemas";
 import * as Effect from "effect/Effect";
@@ -75,6 +79,8 @@ function decodeWith<A>(decode: (input: unknown) => A) {
 
 const decodeStatus = decodeWith(Schema.decodeUnknownSync(CodeitorisStatus));
 const decodeSessions = decodeWith(Schema.decodeUnknownSync(Schema.Array(SessionView)));
+const decodeReturnAddress = decodeWith(Schema.decodeUnknownSync(SignInReturnAddress));
+const decodeOutcome = decodeWith(Schema.decodeUnknownSync(CallbackOutcome));
 
 const local = (path: string) => `${LOCAL_API_PREFIX}${path}`;
 const proxied = (path: string) => `${LOCAL_PROXY_PREFIX}${path}`;
@@ -84,7 +90,14 @@ export const codeitorisApi = {
     send("GET", local(refresh ? "/status?refresh=1" : "/status")).then(decodeStatus),
   setBackendUrl: (url: string | null) =>
     send("POST", local("/backend"), { url }).then(decodeStatus),
-  startSignIn: () => send("POST", local("/sign-in")).then(decodeStatus),
+  startSignIn: (returnTo?: SignInReturnTo) =>
+    send("POST", local("/sign-in"), returnTo === undefined ? undefined : { returnTo }).then(
+      decodeStatus,
+    ),
+  signInReturnAddress: () =>
+    send("GET", local("/sign-in/return-address")).then(decodeReturnAddress),
+  returnSignIn: (handoff: SignInReturn) =>
+    send("POST", local("/sign-in/return"), handoff).then(decodeOutcome),
   cancelSignIn: () => send("POST", local("/sign-in/cancel")).then(decodeStatus),
   signOut: () => send("POST", local("/sign-out")).then(decodeStatus),
   sessions: () => send("GET", proxied("/auth/sessions")).then(decodeSessions),

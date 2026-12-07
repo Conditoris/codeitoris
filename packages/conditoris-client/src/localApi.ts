@@ -75,6 +75,38 @@ export const CodeitorisStatus = Schema.Struct({
 });
 export type CodeitorisStatus = typeof CodeitorisStatus.Type;
 
+/**
+ * The desktop app's sign-in handoff, for an environment server on another machine. The desktop
+ * listens for the browser on the person's machine and passes the server only what the exchange
+ * needs: the address the browser returned to, the attempt's state and the code. The PKCE verifier
+ * never leaves the server.
+ */
+export const SignInReturnAddress = Schema.Struct({ redirectUri: Schema.String });
+export type SignInReturnAddress = typeof SignInReturnAddress.Type;
+
+export const SignInReturnTo = Schema.Struct({ redirectUri: Schema.String, state: Schema.String });
+export type SignInReturnTo = typeof SignInReturnTo.Type;
+
+export const StartSignInRequest = Schema.Struct({ returnTo: Schema.optionalKey(SignInReturnTo) });
+export type StartSignInRequest = typeof StartSignInRequest.Type;
+
+/** What the browser brought back: a code, or the platform's reason for not giving one. */
+export const CallbackResult = Schema.Union([
+  Schema.TaggedStruct("Code", { code: Schema.String }),
+  Schema.TaggedStruct("Refused", {
+    error: Schema.String,
+    description: Schema.NullOr(Schema.String),
+  }),
+]);
+export type CallbackResult = typeof CallbackResult.Type;
+
+export const SignInReturn = Schema.Struct({ state: Schema.String, result: CallbackResult });
+export type SignInReturn = typeof SignInReturn.Type;
+
+/** How the sign-in ended, shown on the page the browser lands on. */
+export const CallbackOutcome = Schema.Struct({ signedIn: Schema.Boolean, message: Schema.String });
+export type CallbackOutcome = typeof CallbackOutcome.Type;
+
 export const SetBackendRequest = Schema.Struct({ url: Schema.NullOr(Schema.String) });
 export type SetBackendRequest = typeof SetBackendRequest.Type;
 

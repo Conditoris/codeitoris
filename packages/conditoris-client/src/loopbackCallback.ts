@@ -1,7 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - The browser's sign-in redirect lands on a Node HTTP listener.
 import * as NodeHttp from "node:http";
 
-import type { LoopbackRedirect } from "@conditoris/client/pkce";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -12,16 +11,8 @@ import type * as Scope from "effect/Scope";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
-/** What the browser brought back: a code, or the platform's reason for not giving one. */
-export type CallbackResult =
-  | { readonly _tag: "Code"; readonly code: string }
-  | { readonly _tag: "Refused"; readonly error: string; readonly description: string | null };
-
-/** How the sign-in ended, shown on the page the browser lands on. */
-export interface CallbackOutcome {
-  readonly signedIn: boolean;
-  readonly message: string;
-}
+import type { CallbackOutcome, CallbackResult } from "./localApi.ts";
+import type { LoopbackRedirect } from "./pkce.ts";
 
 /** Node's error code may sit a few causes down, under the server's own error. */
 function errorCodes(error: unknown): ReadonlyArray<string> {
@@ -55,7 +46,11 @@ export interface LoopbackListener {
 }
 
 // The tab shows a result only if the exchange answers within this time; the app shows it regardless.
-const OUTCOME_WAIT = Duration.seconds(20);
+export const OUTCOME_WAIT = Duration.seconds(20);
+export const STILL_FINISHING: CallbackOutcome = {
+  signedIn: false,
+  message: "Codeitoris is still finishing sign-in. You can close this tab.",
+};
 
 const PAGE_HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
 
@@ -148,12 +143,7 @@ export const openLoopbackListener = Effect.fn("Codeitoris.openLoopbackListener")
     }
     yield* Deferred.succeed(callback, result);
     const shown = yield* Deferred.await(outcome).pipe(Effect.timeoutOption(OUTCOME_WAIT));
-    return page(
-      Option.getOrElse(shown, () => ({
-        signedIn: false,
-        message: "Codeitoris is still finishing sign-in. You can close this tab.",
-      })),
-    );
+    return page(Option.getOrElse(shown, () => STILL_FINISHING));
   });
 
   const port = redirect.port;

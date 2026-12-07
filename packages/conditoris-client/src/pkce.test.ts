@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildAuthorizeUrl, createPkcePair, loopbackRedirect } from "./pkce.ts";
+import {
+  buildAuthorizeUrl,
+  createPkcePair,
+  isReturnAddressFor,
+  isSignInState,
+  loopbackRedirect,
+  randomToken,
+} from "./pkce.ts";
 
 describe("createPkcePair", () => {
   it("makes a 43 character verifier and its S256 challenge", async () => {
@@ -68,5 +75,29 @@ describe("buildAuthorizeUrl", () => {
       code_challenge: "c1",
       code_challenge_method: "S256",
     });
+  });
+});
+
+describe("isReturnAddressFor", () => {
+  const open = loopbackRedirect("http://127.0.0.1/callback")!;
+  const pinned = loopbackRedirect("http://[::1]:53682/cb")!;
+
+  it.each([
+    [open, "http://127.0.0.1:5123/callback", true],
+    [open, "http://127.0.0.1/callback", false],
+    [open, "http://[::1]:5123/callback", false],
+    [open, "http://127.0.0.1:5123/other", false],
+    [pinned, "http://[::1]:53682/cb", true],
+    [pinned, "http://[::1]:53683/cb", false],
+  ])("%o accepts %s: %s", (named, redirectUri, expected) => {
+    expect(isReturnAddressFor(named, redirectUri)).toBe(expected);
+  });
+});
+
+describe("isSignInState", () => {
+  it("accepts a fresh state and refuses short or odd ones", () => {
+    expect(isSignInState(randomToken(16))).toBe(true);
+    expect(isSignInState("abc")).toBe(false);
+    expect(isSignInState("a".repeat(30) + "&x=1")).toBe(false);
   });
 });
