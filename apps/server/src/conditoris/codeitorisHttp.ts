@@ -268,7 +268,7 @@ const proxyRoute = HttpRouter.add(
     if (response.status === 401) {
       const json: unknown = yield* Effect.promise(() => response.json().catch(() => undefined));
       const failure = failureOf({ baseUrl: active.baseUrl }, response, json);
-      if (isSessionEnded(failure)) yield* connection.endSession(failure.message);
+      if (isSessionEnded(failure)) yield* connection.endSession(failure.message, active.token);
       return HttpServerResponse.jsonUnsafe(json ?? { title: "Unauthorized", status: 401 }, {
         status: 401,
         contentType: PROBLEM_JSON,

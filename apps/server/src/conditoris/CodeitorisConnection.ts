@@ -97,8 +97,11 @@ export class CodeitorisConnection extends Context.Service<
     readonly signOut: Effect.Effect<CodeitorisStatus>;
     /** The signed-in backend, for the proxy. */
     readonly activeSession: Effect.Effect<ActiveSession | null>;
-    /** The backend said this machine's session is over. Open work is untouched. */
-    readonly endSession: (reason: string) => Effect.Effect<void>;
+    /**
+     * The backend refused `token` as ended. Forgets the session only if it still uses that
+     * token, since a request sent before a new sign-in can come back after it.
+     */
+    readonly endSession: (reason: string, token: string) => Effect.Effect<void>;
   }
 >()("t3/conditoris/CodeitorisConnection") {}
 
@@ -282,12 +285,15 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     Effect.asVoid,
   );
 
-  const endSession = Effect.fn("CodeitorisConnection.endSession")(function* (reason: string) {
-    if ((yield* currentToken) === null) return;
-    yield* Effect.logInfo("The Codeitoris backend ended this machine's session.", { reason });
-    yield* clearSession;
-    yield* Ref.set(endedReason, reason);
-  });
+  const endSession = (reason: string, rejected: string) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        if ((yield* currentToken) !== rejected) return;
+        yield* Effect.logInfo("The Codeitoris backend ended this machine's session.", { reason });
+        yield* clearSession;
+        yield* Ref.set(endedReason, reason);
+      }),
+    );
 
   const reachable = (at: string): Effect.Effect<Reachability> =>
     Ref.set(lastReachableAt, at).pipe(
@@ -319,7 +325,7 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
       return yield* reachable(at);
     }
     if (isSessionEnded(current.failure)) {
-      yield* endSession(current.failure.message);
+      yield* endSession(current.failure.message, token);
       return yield* reachable(at);
     }
     return yield* unreachable(current.failure.message, at);
@@ -700,9 +706,7 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     cancelSignIn,
     signOut,
     activeSession,
-    endSession: Effect.fn("CodeitorisConnection.endSessionLocked")(function* (reason) {
-      yield* lock.withPermits(1)(endSession(reason));
-    }),
+    endSession,
   });
 });
 

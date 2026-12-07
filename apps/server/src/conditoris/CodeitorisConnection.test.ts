@@ -4,6 +4,7 @@ import * as NodeNet from "node:net";
 
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -23,6 +24,8 @@ interface StubBackend {
   revoked?: boolean;
   /** Answers a sign-out as if the session were already gone. */
   forgotSession?: boolean;
+  /** Holds the answer to a session check until the test lets it go. */
+  holdSessionCheck?: { readonly reached: () => void; readonly release: Promise<void> };
   redirectUri?: string;
 }
 
@@ -69,6 +72,10 @@ function stubBackend(stub: StubBackend) {
       );
     }
     if (route === "GET /v1/auth/sessions/current") {
+      if (stub.holdSessionCheck) {
+        stub.holdSessionCheck.reached();
+        await stub.holdSessionCheck.release;
+      }
       if (stub.revoked) {
         return problem(
           401,
@@ -386,6 +393,31 @@ describe("CodeitorisConnection", () => {
       });
       assert.isNull(yield* (yield* CodeitorisStore).readToken);
       assert.isUndefined(yield* mcpEntry);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.live("keeps a newer session when the backend ends an older one", () => {
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { layer } = testLayer(
+      { revoked: true, holdSessionCheck: { reached: reached.resolve, release: release.promise } },
+      { backendUrl: BACKEND, token: "token-old" },
+    );
+    return Effect.gen(function* () {
+      const connection = yield* CodeitorisConnection;
+      const store = yield* CodeitorisStore;
+      const probe = yield* Effect.forkChild(connection.status({ refresh: true }));
+      yield* Effect.promise(() => reached.promise);
+      // The person signed in again while the old token's check was on its way back.
+      yield* store.writeToken("token-new");
+      release.resolve();
+      yield* Fiber.join(probe);
+      assert.strictEqual(yield* store.readToken, "token-new");
+
+      yield* connection.endSession("Signed out elsewhere.", "token-old");
+      assert.strictEqual(yield* store.readToken, "token-new");
+      yield* connection.endSession("Signed out elsewhere.", "token-new");
+      assert.isNull(yield* store.readToken);
     }).pipe(Effect.provide(layer));
   });
 
