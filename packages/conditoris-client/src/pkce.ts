@@ -27,23 +27,32 @@ export async function createPkcePair(): Promise<PkcePair> {
 }
 
 export interface LoopbackRedirect {
+  /** As the address writes it: `127.0.0.1` or `[::1]`. */
   readonly host: string;
+  /** What the listener binds: `127.0.0.1` or `::1`. */
+  readonly bindAddress: string;
   /** 0 when the platform accepts any port. */
   readonly port: number;
   readonly path: string;
 }
 
 /**
- * The listener the backend's `redirectUri` asks for, or null when it is not a plain http address
- * on this machine. A browser that hands the code anywhere else could hand it to another program.
+ * The listener the backend's `redirectUri` asks for, or null when it is not plain http on
+ * 127.0.0.1 or [::1]. A browser that hands the code anywhere else could hand it to another program,
+ * and the platform refuses `localhost`, whose address depends on the machine's resolver.
  */
 export function loopbackRedirect(redirectUri: string): LoopbackRedirect | null {
   if (!URL.canParse(redirectUri)) return null;
   const url = new URL(redirectUri);
   if (url.protocol !== "http:" || url.username !== "" || url.password !== "") return null;
-  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") return null;
+  if (url.hostname !== "127.0.0.1" && url.hostname !== "[::1]") return null;
   if (url.search !== "" || url.hash !== "") return null;
-  return { host: url.hostname, port: url.port === "" ? 0 : Number(url.port), path: url.pathname };
+  return {
+    host: url.hostname,
+    bindAddress: url.hostname === "[::1]" ? "::1" : url.hostname,
+    port: url.port === "" ? 0 : Number(url.port),
+    path: url.pathname,
+  };
 }
 
 export function buildAuthorizeUrl(

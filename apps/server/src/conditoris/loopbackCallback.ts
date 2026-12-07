@@ -158,7 +158,7 @@ export const openLoopbackListener = Effect.fn("Codeitoris.openLoopbackListener")
 
   const port = redirect.port;
   const server = yield* NodeHttpServer.make(() => NodeHttp.createServer(), {
-    host: "127.0.0.1",
+    host: redirect.bindAddress,
     port,
     disablePreemptiveShutdown: true,
   }).pipe(Effect.mapError((cause) => new LoopbackUnavailable({ port, cause })));

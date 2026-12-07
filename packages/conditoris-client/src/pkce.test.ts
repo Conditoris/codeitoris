@@ -20,11 +20,13 @@ describe("loopbackRedirect", () => {
   it("takes the host, port and path of a loopback http address", () => {
     expect(loopbackRedirect("http://127.0.0.1/callback")).toEqual({
       host: "127.0.0.1",
+      bindAddress: "127.0.0.1",
       port: 0,
       path: "/callback",
     });
-    expect(loopbackRedirect("http://localhost:53682/cb")).toEqual({
-      host: "localhost",
+    expect(loopbackRedirect("http://[::1]:53682/cb")).toEqual({
+      host: "[::1]",
+      bindAddress: "::1",
       port: 53682,
       path: "/cb",
     });
@@ -34,6 +36,7 @@ describe("loopbackRedirect", () => {
     for (const uri of [
       "https://127.0.0.1/callback",
       "http://example.com/callback",
+      "http://localhost/callback",
       "http://user@127.0.0.1/callback",
       "http://127.0.0.1/callback?x=1",
       "not a url",

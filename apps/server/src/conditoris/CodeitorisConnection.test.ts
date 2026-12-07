@@ -108,8 +108,6 @@ const returnFromBrowser = (authorizeUrl: string, params: Record<string, string>)
   Effect.promise(async () => {
     const authorize = new URL(authorizeUrl);
     const redirect = new URL(authorize.searchParams.get("redirect_uri")!);
-    // A browser tries 127.0.0.1 for localhost when ::1 refuses; Node's fetch may not.
-    if (redirect.hostname === "localhost") redirect.hostname = "127.0.0.1";
     redirect.searchParams.set("state", authorize.searchParams.get("state")!);
     for (const [key, value] of Object.entries(params)) redirect.searchParams.set(key, value);
     const response = await fetch(redirect);
@@ -300,11 +298,11 @@ describe("CodeitorisConnection", () => {
   });
 
   it.live("sends back exactly the host and path the backend named, with its own port", () => {
-    const { layer, backend } = testLayer({ redirectUri: "http://localhost/oauth/done" });
+    const { layer, backend } = testLayer({ redirectUri: "http://[::1]/oauth/done" });
     return Effect.gen(function* () {
       const authorizeUrl = yield* startAndWait;
       const redirectUri = new URL(authorizeUrl).searchParams.get("redirect_uri")!;
-      assert.match(redirectUri, /^http:\/\/localhost:[1-9]\d*\/oauth\/done$/);
+      assert.match(redirectUri, /^http:\/\/\[::1\]:[1-9]\d*\/oauth\/done$/);
       const page = yield* returnFromBrowser(authorizeUrl, { code: "ada" });
       assert.strictEqual(page.status, 200);
       assert.deepStrictEqual(backend.exchangedRedirects, [redirectUri]);
