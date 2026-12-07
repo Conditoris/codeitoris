@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { withCodeitorisGitHubAppFlag } from "./conditoris/githubApp.ts";
 import * as HostProcess from "./HostProcess.ts";
 
 /**
@@ -51,7 +52,9 @@ export const resolve = Effect.fn("FeatureFlags.resolve")(function* (list: string
 
 export const layer = Layer.effect(
   FeatureFlags,
-  Effect.flatMap(HostProcess.Environment, (env) => resolve(env[VARIABLE])),
+  Effect.flatMap(HostProcess.Environment, (env) =>
+    resolve(withCodeitorisGitHubAppFlag(env[VARIABLE])),
+  ),
 );
 
 export const layerTest = (values: Partial<FeatureFlagValues> = {}) =>

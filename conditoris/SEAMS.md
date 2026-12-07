@@ -14,8 +14,8 @@ top of upstream's new version.
 Fork-owned code lives in:
 
 - `conditoris/`: brand plugin, placeholder icons, CI checks and this file.
-- `packages/conditoris-client/`: the Conditoris backend client. Phase 0 ships only URL parsing; no
-  app depends on it yet.
+- `packages/conditoris-client/`: the Conditoris backend client: typed calls, problem-response
+  errors, PKCE, and the shapes the server's `/api/conditoris` routes share with the web app.
 - `apps/web/src/conditoris/`, `apps/server/src/conditoris/`, `apps/desktop/src/conditoris/`,
   `packages/shared/src/conditoris/`, `scripts/lib/conditoris/`: the code each patch below calls
   into.
@@ -40,9 +40,10 @@ file and fails on a "T3" that no phrase covers, so a new upstream string has to 
 Two limits follow:
 
 - The web build hashes translation keys from the original English before the plugin runs, so
-  translations keep working there. The desktop main process hashes at run time, so its strings
-  that contain the name fall back to English in other languages. The same happens in web dev
-  mode.
+  translations keep working there. The desktop main process hashes at run time, after the
+  rename, so its loader also files each translation under the key of its renamed English source
+  (`apps/desktop/src/conditoris/brandedCatalog.ts`). Web dev mode has no such step, so renamed
+  strings fall back to English there.
 - Tests run without the plugin and still see "T3 Code".
 
 | File                                                        | Why                                                                                                                                                                                                          | Patch                                                                                                                                                                                            |
@@ -64,6 +65,7 @@ Two limits follow:
 | `apps/web/tsconfig.json`                                    | The web project typechecks its Vite config, which now imports the brand plugin.                                                                                                                              | Adds `../../conditoris/brand/vitePlugin.ts` and `appNamePhrases.ts` to `include`.                                                                                                                |
 | `apps/desktop/vite.config.ts`                               | Adds the brand plugin to the desktop main process build.                                                                                                                                                     | Imports `codeitorisBrand` and adds it to the `src/main.ts` and worker entries.                                                                                                                   |
 | `apps/desktop/tsconfig.json`                                | Same reason as the web tsconfig.                                                                                                                                                                             | Adds `../../conditoris/brand/vitePlugin.ts` and `appNamePhrases.ts` to `include`.                                                                                                                |
+| `apps/desktop/src/i18n/messages.ts`                         | The main process looks translations up by a hash of the renamed source, which no catalogue key matches.                                                                                                      | `loadTranslations` passes each catalogue and `en.json` through `withRenamedSourceKeys`.                                                                                                          |
 | `apps/server/vite.config.ts`                                | Adds the brand plugin to the server build.                                                                                                                                                                   | Imports `codeitorisBrand` and adds it first in `pack.plugins`.                                                                                                                                   |
 | `scripts/lib/brand-assets.ts`                               | Points the desktop and web icons at the placeholder set.                                                                                                                                                     | Wraps `BRAND_ASSET_PATHS` in `withCodeitorisBrandAssets`. Drops `as const`, since the wrapper fixes the type.                                                                                    |
 | `scripts/build-desktop-artifact.ts`                         | The staged `package.json` names the install folder, updater cache and publisher, and carries the electron-builder config with the app id, artifact names and schemes.                                        | Wraps the staged `package.json` in `withCodeitorisPackage` (`scripts/lib/conditoris/desktopIdentity.ts`). `createBuildConfig` itself is unchanged, so upstream's tests of it still pass.         |
@@ -84,7 +86,7 @@ keeps upstream's scheme, because the built-in policy turns Codex off.
 | `packages/shared/src/promptLinks.test.ts`              | Upstream's test expects a `t3code` link.                                 | Expects a `codeitoris` link.                                                       |
 | `packages/shared/src/remote.ts`                        | Pairing links open in the desktop app by scheme.                         | Reads links with `APP_LINK_PROTOCOL` and builds `codeitoris://pair` links.         |
 | `packages/shared/src/remote.test.ts`                   | Upstream's test expects a `t3code://pair` link.                          | Expects a `codeitoris://pair` link.                                                |
-| `apps/desktop/src/app/DesktopAppIdentity.test.ts`      | Upstream's tests expect T3 Code's user data folders.                     | Expect `codeitoris` and `codeitoris-dev`.                                          |
+| `apps/desktop/src/app/DesktopAppIdentity.test.ts`      | Upstream's test expects T3 Code's user data folder.                      | Expects `codeitoris`.                                                              |
 | `apps/desktop/src/app/DesktopClerk.test.ts`            | Upstream's tests expect T3 Code's user data folder and `t3code` links.   | Expect the Codeitoris folder and schemes.                                          |
 | `apps/desktop/src/app/DesktopLifecycle.test.ts`        | Upstream's test relaunches from a `t3code` link.                         | Uses a `codeitoris` link.                                                          |
 | `apps/desktop/src/app/DesktopLinuxUrlHandler.test.ts`  | Upstream's tests expect the Linux handler to claim `t3code`.             | Expect `codeitoris` where the test compares with what the app registers.           |
@@ -105,7 +107,6 @@ administrator deploys replaces it whole.
 | `packages/shared/src/managedPolicyFile.test.ts` | Upstream's tests expect no policy when none is deployed.                                                                                | Those cases expect the built-in policy instead.                                                                        |
 | `apps/server/src/cli/connect.test.ts`           | Upstream's tests run the `t3 connect` commands on a machine with no policy, which now gets the built-in policy and its Connect refusal. | Mocks `withCodeitorisDefaultPolicy` to return no policy.                                                               |
 | `apps/server/src/cli/up.connect.test.ts`        | Same reason, for `t3 up --connect`.                                                                                                     | Same mock.                                                                                                             |
-| `apps/server/src/cli/feedback.test.ts`          | The built-in policy locks agent feedback off, and upstream's tests turn it on in the settings file.                                     | Same mock.                                                                                                             |
 
 ### WSL
 
@@ -126,26 +127,104 @@ starts the server, and the server reads the policy only at startup. Someone who 
 by hand in the distro, or patches the runtime under `~/.t3`, gets around both. That is fine for a
 policy that hides features; it is why administrator policies keep WSL off.
 
-| File                                            | Why                                                                                                        | Patch                                                                                                                                                                                                                       |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/wsl/DesktopWslEnvironment.ts` | Decides whether WSL is offered, and owns both steps that launch a server in WSL.                           | `makeIsAvailable` maps the policy through `policyAllowsWsl` instead of `found === undefined`. The layer's effect is piped through `withWslPolicy`, which writes the policy before `prepareRuntime` and `ensureNodePty` run. |
-| `packages/shared/package.json`                  | The desktop needs the built-in policy and `isDeployedPolicy`, and the package only exposes listed modules. | Exports `./conditoris/defaultManagedPolicy`.                                                                                                                                                                                |
+| File                                            | Why                                                                                                                                                                                                                    | Patch                                                                                                                                                                                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/wsl/DesktopWslEnvironment.ts` | Decides whether WSL is offered, and owns both steps that launch a server in WSL.                                                                                                                                       | `makeIsAvailable` maps the policy through `policyAllowsWsl` instead of `found === undefined`. The layer's effect is piped through `withWslPolicy`, which writes the policy before `prepareRuntime` and `ensureNodePty` run. |
+| `packages/shared/package.json`                  | The desktop needs the built-in policy and `isDeployedPolicy`, the GitHub definitions need the GitHub App settings, and desktop and server share the WSL session pointer path. The package only exposes listed modules. | Exports `./conditoris/defaultManagedPolicy`, `./conditoris/githubApp` and `./conditoris/wslSession`.                                                                                                                        |
 
 Release builds and the "Windows package" PR check build the Linux CLI archive in
 `.github/workflows/conditoris-wsl-runtime.yml` and pass it to the Windows build with
 `--wsl-runtime`. The PR check fails if the package lacks it.
 
+## GitHub App
+
+Upstream signs people in to GitHub through T3's app, "T3 Code for GitHub". Codeitoris points the
+same sign-in at its own app. Its name, slug and client ID live in
+`packages/shared/src/conditoris/githubApp.ts`; `conditoris/github-app.md` says how to create the
+app and which value goes where. Until the client ID is filled in, the app sign-in stays off, as
+upstream has it when no client ID is configured.
+
+| File                                                      | Why                                                                  | Patch                                                                                                                                                                                                                                  |
+| --------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/source-control-github/src/shared/definition.ts` | `APP_SIGN_IN` names T3's app and links to its install page.          | `APP_SIGN_IN` goes through `withCodeitorisGitHubApp`, which sets the Codeitoris name and install URL.                                                                                                                                  |
+| `packages/shared/src/FeatureFlags.ts`                     | Upstream reads the app's client ID only from `T3CODE_FEATURE_FLAGS`. | The live layer passes the variable through `withCodeitorisGitHubAppFlag`, which adds the Codeitoris client ID unless the list already names one. `resolve` and `layerTest` are unchanged, so upstream's tests see upstream's defaults. |
+| `apps/web/src/components/T3AppIcon.tsx`                   | The sign-in settings and the repo access notice show T3's app icon.  | The file re-exports `CodeitorisAppIcon` (`apps/web/src/conditoris/CodeitorisAppIcon.tsx`) under the old name.                                                                                                                          |
+
+## Updates
+
+The release notes start with `conditoris/release/install-notes.md`, which walks a new person
+through the one SmartScreen click before they meet it.
+
+| File                                         | Why                                                                                                              | Patch                                                                                                                                                                                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/desktop/src/updates/DesktopUpdates.ts` | A download that fails its hash check showed electron-updater's own text: the error code and two SHA-512 digests. | The download failure message goes through `describeDownloadFailure` (`apps/desktop/src/conditoris/updateMessages.ts`), which says in plain words that the check failed and what to do. Other failures keep upstream's message. |
+
 ## Hooks for later phases
 
-| File                                                 | Why                                                                                                                                                             | Patch                                                                                                                                                |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/Sidebar.tsx`                | Conditoris pages need a place in the sidebar.                                                                                                                   | Renders `<ConditorisNav />` (`apps/web/src/conditoris/ConditorisNav.tsx`) between the sidebar content and its footer. It renders nothing in phase 0. |
-| `apps/web/src/components/settings/settingsSearch.ts` | The scheduled tasks settings page has no use while workflows are off. Settings navigation, settings search and the command palette all read their entries here. | Filters `/settings/scheduled-tasks` out of the navigation groups and search items through `apps/web/src/conditoris/hiddenSettings.ts`.               |
+| File                                                 | Why                                                                                                                                                             | Patch                                                                                                                                                              |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web/src/components/Sidebar.tsx`                | Conditoris pages need a place in the sidebar.                                                                                                                   | Renders `<ConditorisNav />` (`apps/web/src/conditoris/ConditorisNav.tsx`) between the sidebar content and its footer. Phase 1 puts the Codeitoris page link there. |
+| `apps/web/src/components/settings/settingsSearch.ts` | The scheduled tasks settings page has no use while workflows are off. Settings navigation, settings search and the command palette all read their entries here. | Filters `/settings/scheduled-tasks` out of the navigation groups and search items through `apps/web/src/conditoris/hiddenSettings.ts`.                             |
 
 The plan (U23) asked for the scheduled tasks page to be hidden from inside the nav slot, with no
 extra patched file. Hiding it there with CSS would have left the page reachable from settings
 search and the command palette, and keyboard selection could land on a hidden row. Filtering the
 single list they all read from costs one patched file.
+
+## Codeitoris backend
+
+The desktop signs in to a Conditoris backend whose address is a setting with no default. The
+server keeps the address in `codeitoris.json` in its state directory and the session in its
+secret store, serves `/api/conditoris/*` for the web app, and proxies `/api/conditoris/v1/*` to
+the backend with the session attached (`apps/server/src/conditoris/`). Sign-in asks the backend
+for its authorize page (`GET /v1/auth/sign-in`), opens it in the browser with PKCE, and takes the
+code on a loopback listener. On connect it writes a `codeitoris` entry to `mcpServers` through
+the normal settings service, so upstream's settings contract is unchanged.
+
+The `codeitoris` entry is locked in code, not by policy. A policy lock is a fixed value, and this
+entry carries each person's own session. So the hook in `ProviderSessionManager.ts` gives every
+session the canonical entry while signed in, whatever settings, a project or a thread changed,
+and drops any entry by that name while signed out. The Settings MCP list shows the entry locked,
+with a note pointing at the Codeitoris page.
+
+In the desktop app the browser returns to the desktop, not to the environment server, so sign-in
+works when that server runs in WSL, over SSH or on another machine. The desktop asks the server
+for the backend's return address, listens there on the person's machine
+(`apps/desktop/src/conditoris/signInReturn.ts`), and starts the sign-in with the listener's
+address and a state it generated. The server builds the authorize page with them and keeps the
+PKCE verifier. When the browser returns, the desktop passes the server the state and the code;
+the server takes only the first handoff for the open attempt, and only with its state. A plain
+browser with no desktop app still has the server listen itself. The listener is shared with the
+server (`packages/conditoris-client/src/loopbackCallback.ts`).
+
+A sign-out the backend did not hear is retried. When the backend is unreachable, the server keeps
+the session token in its secret store under `codeitoris-pending-revokes` and tries again on
+start and whenever the backend answers a status check, until the backend confirms or says the
+session is already gone. It gives up after 50 tries or 30 days.
+
+A server in WSL shares the Windows server's session. Before each WSL launch the desktop writes
+`/etc/t3code/codeitoris-session` as root, next to the policy, holding the Linux path of the Windows
+state folder (`apps/desktop/src/conditoris/wslSession.ts`). The WSL server then reads and writes
+`codeitoris.json` and the session secret there, so a sign-in or sign-out on either side applies
+to both. A distro without Windows drive mounts gets no pointer and keeps a session of its own.
+
+Fork UI copy is English and its files turn off `t3code/no-untranslated-copy`. `gt generate`
+writes every wrapped string in `apps/web/src` into upstream's catalogs, and the web app loads only
+those, so a fork-owned catalog would need two more upstream files patched and a merge conflict in
+eleven catalogs on every sync.
+
+| File                                                         | Why                                                                                                                                                                                                                                                                                                                                            | Patch                                                                                                                                                                                              |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/server.ts`                                  | The server's routes are assembled in one list.                                                                                                                                                                                                                                                                                                 | Imports `./conditoris/layer.ts` and adds `Codeitoris.layer` after `speechStreamRouteLayer`.                                                                                                        |
+| `apps/server/src/orchestration-v2/ProviderSessionManager.ts` | Each thread's MCP servers are resolved here. The backend's tools act on the thread's checkout, which they learn from the `Codeitoris-Working-Directory` header, and no setting can carry it: environment expansion reads the host's environment, and project overrides don't know the worktree. The locked entry is applied at the same point. | `withEnvironmentReferences` passes its resolved tools through `withCodeitorisMcpServer`, which applies the locked `codeitoris` entry and its header, and returns the tools unchanged on any error. |
+| `apps/server/package.json`                                   | The server uses the backend client.                                                                                                                                                                                                                                                                                                            | Adds `@conditoris/client` to `dependencies`.                                                                                                                                                       |
+| `apps/web/package.json`                                      | The web app shares the client's status shapes.                                                                                                                                                                                                                                                                                                 | Adds `@conditoris/client` to `dependencies`.                                                                                                                                                       |
+| `apps/web/src/components/settings/ToolsSettingsPanel.tsx`    | The Settings MCP list decides which servers are locked.                                                                                                                                                                                                                                                                                        | `lockedReason` asks `codeitorisLockedReason` (`apps/web/src/conditoris/managedMcpServer.ts`) first, which locks the `codeitoris` entry with its own note.                                          |
+| `apps/desktop/src/ipc/DesktopIpcHandlers.ts`                 | The desktop main process registers every renderer IPC method here.                                                                                                                                                                                                                                                                             | Imports `installCodeitorisIpcHandlers` (`apps/desktop/src/conditoris/signInReturn.ts`) and calls it after the other handlers.                                                                      |
+| `apps/desktop/src/preload.ts`                                | The preload decides what the renderer can call. Upstream's `desktopBridge` type lives in `@t3tools/contracts`, so the fork exposes a bridge of its own instead of patching it.                                                                                                                                                                 | Imports `exposeCodeitorisDesktopBridge` (`apps/desktop/src/conditoris/preload.ts`) and calls it last, which exposes `window.codeitorisDesktop`.                                                    |
+| `apps/desktop/package.json`                                  | The desktop listens for the browser with the client's loopback listener.                                                                                                                                                                                                                                                                       | Adds `@conditoris/client` to `dependencies`.                                                                                                                                                       |
+| `apps/web/src/routeTree.gen.ts`                              | The Codeitoris page is a route file (`apps/web/src/routes/_chat.codeitoris.tsx`), and TanStack Router generates this list from the route files.                                                                                                                                                                                                | Generated. On a sync conflict, take upstream's version and let the router plugin regenerate it.                                                                                                    |
+| `scripts/lib/third-party-licenses.ts`                        | The web build lists every bundled package's license and fails on one without a license. `@conditoris/client` is built from this repository, like the `@t3tools/` packages it already skips.                                                                                                                                                    | The first-party prefix check also accepts `@conditoris/`. Inline, because `apps/web/tsconfig.json` lists this file by name and a new import would patch it too.                                    |
 
 ## Workspace
 
@@ -156,15 +235,10 @@ single list they all read from costs one patched file.
 
 ## Flaky tests
 
-These browser tests failed on the fork's GitHub runners and blocked `dev`. Three of them waited
-for a slow step with `vi.waitFor`'s default of one second.
+These browser tests failed on the fork's GitHub runners, which are slower than upstream's. Each
+waited for a slow step with `vi.waitFor`'s default of one second.
 
-Upstream deleted two of them in `c4c0b716c2` ("delete 21k low-value tests"), which the fork has
-not merged yet. On the sync that brings it in, take upstream's version of
-`AttachmentFilePreview.browser.test.tsx` and drop both of those rows.
-
-| File                                                                    | Why                                                                                                                                 | Patch                                                                                                  |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `apps/web/src/components/files/FilePreviewPanel.browser.test.tsx`       | The drag tests that cross a window shift wait for Chromium's selection autoscroll, which moves once per frame.                      | The wait for the shifted window allows 10 seconds.                                                     |
-| `apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx`  | "indexes the file when its first-screen response body stalls" waits for a worker to index a 1.1 MB file.                            | The final wait allows 10 seconds, like the other worker tests in the file. Upstream deleted this test. |
-| `apps/web/src/components/settings/SidebarRowLayoutRow.browser.test.tsx` | The dialog drag test fails when the release lands before the last move renders. That is a real bug, fixed upstream in `61524cc81b`. | Deleted, as upstream deleted it. The fix arrives with the sync.                                        |
+| File                                                              | Why                                                                                                                                                                                                               | Patch                                              |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `apps/web/src/components/files/FilePreviewPanel.browser.test.tsx` | The drag tests that cross a window shift wait for Chromium's selection autoscroll, which moves once per frame.                                                                                                    | The wait for the shifted window allows 10 seconds. |
+| `apps/web/src/components/ChatView.browser.test.tsx`               | "a mounted thread view lets go of the thread structures it has replaced" collects garbage until replaced thread structures are freed. It timed out twice on the sync of upstream `fb6836f7f3` and passes locally. | The garbage collection wait allows 10 seconds.     |
