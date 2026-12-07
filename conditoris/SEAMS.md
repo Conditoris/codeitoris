@@ -137,6 +137,15 @@ upstream has it when no client ID is configured.
 | `packages/shared/src/FeatureFlags.ts`                     | Upstream reads the app's client ID only from `T3CODE_FEATURE_FLAGS`. | The live layer passes the variable through `withCodeitorisGitHubAppFlag`, which adds the Codeitoris client ID unless the list already names one. `resolve` and `layerTest` are unchanged, so upstream's tests see upstream's defaults. |
 | `apps/web/src/components/T3AppIcon.tsx`                   | The sign-in settings and the repo access notice show T3's app icon.  | The file re-exports `CodeitorisAppIcon` (`apps/web/src/conditoris/CodeitorisAppIcon.tsx`) under the old name.                                                                                                                          |
 
+## Updates
+
+The release notes start with `conditoris/release/install-notes.md`, which walks a new person
+through the one SmartScreen click before they meet it.
+
+| File                                         | Why                                                                                                              | Patch                                                                                                                                                                                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/desktop/src/updates/DesktopUpdates.ts` | A download that fails its hash check showed electron-updater's own text: the error code and two SHA-512 digests. | The download failure message goes through `describeDownloadFailure` (`apps/desktop/src/conditoris/updateMessages.ts`), which says in plain words that the check failed and what to do. Other failures keep upstream's message. |
+
 ## Hooks for later phases
 
 | File                                                 | Why                                                                                                                                                             | Patch                                                                                                                                                |
