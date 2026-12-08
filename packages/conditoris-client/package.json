@@ -46,6 +46,10 @@
     "./serverSentEvents": {
       "types": "./src/serverSentEvents.ts",
       "import": "./src/serverSentEvents.ts"
+    },
+    "./state": {
+      "types": "./src/state.ts",
+      "import": "./src/state.ts"
     }
   },
   "scripts": {
