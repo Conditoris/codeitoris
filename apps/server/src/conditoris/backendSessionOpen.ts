@@ -118,10 +118,8 @@ const describeRepo = Effect.fn("Codeitoris.describeRepo")(function* (root: strin
 const childRepoRoots = Effect.fn("Codeitoris.childRepoRoots")(function* (folder: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const entries = yield* fileSystem.readDirectory(folder).pipe(
-    Effect.orElseSucceed((): ReadonlyArray<string> => []),
-  );
-  const roots = entries.toSorted().map((entry) => path.join(folder, entry));
+  const names = yield* fileSystem.readDirectory(folder).pipe(Effect.orElseSucceed(() => []));
+  const roots = names.map((name) => path.join(folder, name)).toSorted();
   return yield* Effect.filter(roots, (child) =>
     fileSystem.exists(path.join(child, ".git")).pipe(Effect.orElseSucceed(() => false)),
   );
