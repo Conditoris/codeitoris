@@ -11,11 +11,8 @@ import {
   gitHubRepositoryName,
   openBackendSession,
   sessionOpenFailure,
-  sessionOpenRequest,
 } from "./backendSessionOpen.ts";
 import { WORKING_DIRECTORY_HEADER } from "./codeitorisMcpServer.ts";
-
-const session = { baseUrl: new URL("https://backend.example.com/base"), token: "secret-token" };
 
 describe("gitHubRepositoryName", () => {
   it("reads owner/name from GitHub remotes in every form git accepts", () => {
@@ -37,27 +34,6 @@ describe("gitHubRepositoryName", () => {
     expect(gitHubRepositoryName("https://gitlab.com/conditoris/codeitoris.git")).toBeNull();
     expect(gitHubRepositoryName("https://github.com/conditoris/codeitoris/tree/dev")).toBeNull();
     expect(gitHubRepositoryName("D:/mirrors/codeitoris.git")).toBeNull();
-  });
-});
-
-describe("sessionOpenRequest", () => {
-  it("calls session_open on the backend's MCP endpoint as the agent would", () => {
-    const repos = [{ name: "conditoris/codeitoris", branch: "dev", path: "D:/work/codeitoris" }];
-    const request = sessionOpenRequest(session, "D:\\work", repos);
-    expect(request.url).toBe("https://backend.example.com/base/mcp");
-    expect(request.init.method).toBe("POST");
-    expect(request.init.headers).toEqual({
-      authorization: "Bearer secret-token",
-      accept: "application/json, text/event-stream",
-      "content-type": "application/json",
-      [WORKING_DIRECTORY_HEADER]: "D:\\work",
-    });
-    expect(JSON.parse(String(request.init.body))).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "session_open", arguments: { repos } },
-    });
   });
 });
 
@@ -109,26 +85,54 @@ describe("openBackendSession", () => {
         return Effect.succeed(output(answers[command.join(" ")] ?? null));
       },
     });
-
-  const recordFetch = () => {
-    const bodies: Array<unknown> = [];
-    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
-      bodies.push(JSON.parse(String(init?.body)));
+  /** The backend as seen by the requests it gets: `session_open` succeeds every time. */
+  const recordBackend = () => {
+    const requests: Array<{ url: string; headers: Headers; body: unknown }> = [];
+    const fetchStub = (async (url: string | URL | Request, init?: RequestInit) => {
+      requests.push({
+        url: String(url),
+        headers: new Headers(init?.headers),
+        body: JSON.parse(String(init?.body)),
+      });
       return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [] } });
     }) as typeof globalThis.fetch;
-    return { bodies, fetchImpl };
+    const backend = {
+      baseUrl: new URL("https://backend.example.com/base"),
+      token: "secret",
+      fetch: fetchStub,
+    };
+    return { requests, backend };
   };
 
-  const repoArguments = (body: unknown) =>
-    (body as { params: { arguments: { repos: unknown } } }).params.arguments.repos;
+  const sentRepos = (requests: ReadonlyArray<{ body: unknown }>) =>
+    requests.map(
+      ({ body }) => (body as { params: { arguments: { repos: unknown } } }).params.arguments.repos,
+    );
 
-  effectIt.effect("sends the folder's GitHub repository with its branch", () => {
-    const sent = recordFetch();
-    return openBackendSession(sent.fetchImpl, session, "/work/codeitoris").pipe(
+  effectIt.effect("calls session_open as the agent would, with the folder's repository", () => {
+    const { requests, backend } = recordBackend();
+    return openBackendSession(backend, "/work/codeitoris").pipe(
       Effect.andThen(() => {
-        expect(sent.bodies.map(repoArguments)).toEqual([
-          [{ name: "conditoris/codeitoris", branch: "dev", path: "/work/codeitoris" }],
-        ]);
+        const [request] = requests;
+        expect(request?.url).toBe("https://backend.example.com/base/mcp");
+        expect(Object.fromEntries(request?.headers ?? [])).toEqual({
+          authorization: "Bearer secret",
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+          [WORKING_DIRECTORY_HEADER.toLowerCase()]: "/work/codeitoris",
+        });
+        expect(request?.body).toEqual({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "session_open",
+            arguments: {
+              repos: [{ name: "conditoris/codeitoris", branch: "dev", path: "/work/codeitoris" }],
+            },
+          },
+        });
+        expect(requests).toHaveLength(1);
       }),
       Effect.provideService(
         ProcessRunner.ProcessRunner,
@@ -152,8 +156,8 @@ describe("openBackendSession", () => {
       }
       yield* fileSystem.makeDirectory(path.join(folder, "notes"));
 
-      const sent = recordFetch();
-      yield* openBackendSession(sent.fetchImpl, session, folder).pipe(
+      const { requests, backend } = recordBackend();
+      yield* openBackendSession(backend, folder).pipe(
         Effect.provideService(
           ProcessRunner.ProcessRunner,
           stubGit({
@@ -162,7 +166,7 @@ describe("openBackendSession", () => {
           }),
         ),
       );
-      expect(sent.bodies.map(repoArguments)).toEqual([[{ name: "conditoris/app", path: app }]]);
+      expect(sentRepos(requests)).toEqual([[{ name: "conditoris/app", path: app }]]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -170,14 +174,14 @@ describe("openBackendSession", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const empty = yield* fileSystem.makeTempDirectoryScoped({ prefix: "codeitoris-session-" });
-      const sent = recordFetch();
+      const { requests, backend } = recordBackend();
       const repos = { "/work/mirror": { origin: "https://gitlab.com/conditoris/mirror" } };
       for (const folder of [empty, "/work/mirror"]) {
-        yield* openBackendSession(sent.fetchImpl, session, folder).pipe(
+        yield* openBackendSession(backend, folder).pipe(
           Effect.provideService(ProcessRunner.ProcessRunner, stubGit(repos)),
         );
       }
-      expect(sent.bodies).toEqual([]);
+      expect(requests).toEqual([]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

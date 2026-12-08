@@ -1,4 +1,4 @@
-import { backendEndpoint } from "@conditoris/client/client";
+import { type BackendClientOptions, sendToBackend } from "@conditoris/client/client";
 import { parseGitRemoteRepository } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Duration from "effect/Duration";
@@ -9,7 +9,7 @@ import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
-import { type CodeitorisSession, WORKING_DIRECTORY_HEADER } from "./codeitorisMcpServer.ts";
+import { WORKING_DIRECTORY_HEADER } from "./codeitorisMcpServer.ts";
 
 export interface SessionRepo {
   readonly name: string;
@@ -25,7 +25,6 @@ const GITHUB_HOSTS: ReadonlySet<string> = new Set([
 // The backend takes at most this many repositories in one session_open.
 const MAX_REPOS = 20;
 const GIT_TIMEOUT = Duration.seconds(5);
-const REQUEST_TIMEOUT_MS = 10_000;
 
 /** `owner/name` of a GitHub remote, or null for a remote on any other host. */
 export function gitHubRepositoryName(remoteUrl: string): string | null {
@@ -34,29 +33,24 @@ export function gitHubRepositoryName(remoteUrl: string): string | null {
   return parsed.path.split("/").length === 2 ? parsed.path : null;
 }
 
-/** The `tools/call` an agent would send for `session_open` from `workingDirectory`. */
-export function sessionOpenRequest(
-  session: CodeitorisSession,
+/** The `tools/call` an agent would send to `/mcp` for `session_open` from `workingDirectory`. */
+function sessionOpenRequest(
   workingDirectory: string,
   repos: ReadonlyArray<SessionRepo>,
-): { readonly url: string; readonly init: RequestInit } {
+): RequestInit {
   return {
-    url: backendEndpoint(session.baseUrl, "/mcp").href,
-    init: {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${session.token}`,
-        accept: "application/json, text/event-stream",
-        "content-type": "application/json",
-        [WORKING_DIRECTORY_HEADER]: workingDirectory,
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "session_open", arguments: { repos } },
-      }),
+    method: "POST",
+    headers: {
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+      [WORKING_DIRECTORY_HEADER]: workingDirectory,
     },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "session_open", arguments: { repos } },
+    }),
   };
 }
 
@@ -149,23 +143,20 @@ const gitHubReposIn = Effect.fn("Codeitoris.gitHubReposIn")(function* (folder: s
  * itself.
  */
 export const openBackendSession = Effect.fn("Codeitoris.openBackendSession")(function* (
-  fetchImpl: typeof globalThis.fetch,
-  session: CodeitorisSession,
+  backend: BackendClientOptions,
   workingDirectory: string,
 ) {
   const repos = yield* gitHubReposIn(workingDirectory);
   if (repos.length === 0) return;
-  const request = sessionOpenRequest(session, workingDirectory, repos);
-  const failure = yield* Effect.tryPromise({
-    try: async (signal) => {
-      const response = await fetchImpl(request.url, {
-        ...request.init,
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
-      });
-      return sessionOpenFailure(response.status, await response.text());
-    },
-    catch: () => "Can't reach the backend.",
-  }).pipe(Effect.catch((reason) => Effect.succeed(reason)));
+  const request = sessionOpenRequest(workingDirectory, repos);
+  const failure = yield* sendToBackend(backend, "/mcp", request).pipe(
+    Effect.flatMap((response) =>
+      Effect.promise(() => response.text().catch(() => "")).pipe(
+        Effect.map((body) => sessionOpenFailure(response.status, body)),
+      ),
+    ),
+    Effect.orElseSucceed(() => "Can't reach the backend."),
+  );
   if (failure !== null) {
     yield* Effect.logWarning("Could not register the thread's session with Codeitoris.", {
       workingDirectory,

@@ -42,7 +42,7 @@ const displayUrl = (baseUrl: URL) => baseUrl.href.replace(/\/+$/, "");
 const isTimeout = (cause: unknown) =>
   cause instanceof DOMException && (cause.name === "TimeoutError" || cause.name === "AbortError");
 
-/** One request to the backend, failing only when nothing answered. */
+/** One request to the backend, failing only when nothing answered. Keeps a caller's `accept`. */
 export function sendToBackend(
   options: BackendClientOptions,
   path: string,
@@ -51,7 +51,7 @@ export function sendToBackend(
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const url = backendEndpoint(options.baseUrl, path);
   const headers = new Headers(init.headers);
-  headers.set("accept", "application/json, application/problem+json");
+  if (!headers.has("accept")) headers.set("accept", "application/json, application/problem+json");
   if (options.token !== undefined) headers.set("authorization", `Bearer ${options.token}`);
   return Effect.tryPromise({
     try: (signal) =>
