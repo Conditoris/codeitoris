@@ -1,12 +1,12 @@
 /**
- * The Codeitoris GitHub App, which replaces upstream's "T3 Code for GitHub". Fill these in from
- * the app's settings page after creating it; `conditoris/github-app.md` says where each comes
- * from. An empty client ID keeps the app sign-in off.
+ * The Codeitoris GitHub App, which replaces upstream's "T3 Code for GitHub". Values from
+ * the app's settings page; `conditoris/github-app.md` says where each comes
+ * from. An empty client ID turns the app sign-in off.
  */
 export const CODEITORIS_GITHUB_APP = {
   name: "Codeitoris",
   slug: "codeitoris",
-  clientId: "",
+  clientId: "Iv23liIr3AOCzIet84ji",
 } as const;
 
 const CLIENT_ID_FLAG = "github_app_client_id";
