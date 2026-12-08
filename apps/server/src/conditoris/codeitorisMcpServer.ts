@@ -100,11 +100,10 @@ export function withLockedEntry(
 }
 
 /**
- * Called where upstream resolves a thread's MCP servers, once each time a thread's provider
- * session starts. The thread's worktree, or else its project's folder, is where its agent runs,
- * and this server calls the backend's `session_open` for it in the background, since agents
- * rarely call it themselves. A thread that can't be read keeps the entry without the header, and
- * the agent names its folder in `session_open` instead.
+ * Called where upstream resolves a thread's MCP servers, once per provider session start. The
+ * thread's worktree, or else its project's folder, gets a backend session opened in the
+ * background, since agents rarely call `session_open`. A thread that can't be read keeps the
+ * entry without the header, and the agent names its folder in `session_open` instead.
  */
 export const withCodeitorisMcpServer = Effect.fn("Codeitoris.withMcpServer")(function* (
   resolved: McpProviderSessionTools,
