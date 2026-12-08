@@ -6,6 +6,8 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import type { Dispatch, SetStateAction } from "react";
+
+import { ThreadTaskBanner } from "../../conditoris/board/ThreadTaskBanner";
 import {
   dismissProviderStatusBannerForSession,
   ProviderStatusBanner,
@@ -59,6 +61,7 @@ export function ChatBannerLane(props: {
           setThreadErrorBannerDismissTick((tick) => tick + 1);
         }}
       />
+      <ThreadTaskBanner key={threadId} environmentId={props.environmentId} threadId={threadId} />
     </div>
   );
 }

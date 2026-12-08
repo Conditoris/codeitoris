@@ -1,0 +1,199 @@
+import * as Schema from "effect/Schema";
+
+/**
+ * Response bodies of the backend's board, task and session routes, and the data of each event on
+ * `GET /v1/board/events`. Timestamps are ISO-8601. See plan sections 7.5 and 7.15.
+ */
+
+export const TaskMemberView = Schema.Struct({ id: Schema.String, name: Schema.String });
+export type TaskMemberView = typeof TaskMemberView.Type;
+
+export const ClaimView = Schema.Struct({
+  id: Schema.String,
+  sessionId: Schema.String,
+  repo: Schema.String,
+  paths: Schema.Array(Schema.String),
+  intent: Schema.String,
+  placement: Schema.String,
+  createdAt: Schema.String,
+});
+export type ClaimView = typeof ClaimView.Type;
+
+export const SessionRepoView = Schema.Struct({
+  name: Schema.String,
+  branch: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type SessionRepoView = typeof SessionRepoView.Type;
+
+/** `working`, `waiting_on_user`, `testing`, `idle` or `ended`. */
+export type SessionStatus = "working" | "waiting_on_user" | "testing" | "idle" | "ended";
+
+export const TaskSessionView = Schema.Struct({
+  id: Schema.String,
+  memberId: Schema.String,
+  memberName: Schema.String,
+  device: Schema.String,
+  status: Schema.String,
+  /** The member's edited line when there is one, else the agent's. */
+  summary: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  summaryEdited: Schema.optionalKey(Schema.Boolean),
+  repos: Schema.Array(SessionRepoView),
+  ticket: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  lastSeenAt: Schema.String,
+  claims: Schema.Array(ClaimView),
+});
+export type TaskSessionView = typeof TaskSessionView.Type;
+
+export const TaskBranchView = Schema.Struct({
+  repo: Schema.String,
+  branch: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sessionId: Schema.String,
+});
+export type TaskBranchView = typeof TaskBranchView.Type;
+
+/** `active`, `paused`, `done` or `abandoned`. */
+export type TaskStatus = "active" | "paused" | "done" | "abandoned";
+
+export const TaskRowView = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  project: Schema.String,
+  network: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  status: Schema.String,
+  owner: TaskMemberView,
+  members: Schema.Array(TaskMemberView),
+  sessionCount: Schema.Number,
+  sessions: Schema.Array(TaskSessionView),
+  branches: Schema.Array(TaskBranchView),
+  tickets: Schema.Array(Schema.String),
+  pullRequests: Schema.optionalKey(Schema.Array(Schema.String)),
+  createdAt: Schema.String,
+  lastActivityAt: Schema.String,
+  /** True when the viewer owns the task. */
+  mine: Schema.Boolean,
+  canJoin: Schema.Boolean,
+});
+export type TaskRowView = typeof TaskRowView.Type;
+
+export const OwnerTasksView = Schema.Struct({
+  owner: TaskMemberView,
+  tasks: Schema.Array(TaskRowView),
+});
+export type OwnerTasksView = typeof OwnerTasksView.Type;
+
+/** A question to the viewer as a task's owner, or a handoff offered to one of their sessions. */
+export const WaitingView = Schema.Struct({
+  kind: Schema.String,
+  id: Schema.String,
+  taskId: Schema.String,
+  taskTitle: Schema.String,
+  from: Schema.String,
+  text: Schema.String,
+  at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type WaitingView = typeof WaitingView.Type;
+
+export const BoardView = Schema.Struct({
+  waiting: Schema.Array(WaitingView),
+  mine: Schema.Array(TaskRowView),
+  team: Schema.Array(OwnerTasksView),
+});
+export type BoardView = typeof BoardView.Type;
+
+export const ContextEntryView = Schema.Struct({
+  text: Schema.String,
+  by: Schema.String,
+  sessionId: Schema.String,
+});
+export type ContextEntryView = typeof ContextEntryView.Type;
+
+export const HandoffView = Schema.Struct({
+  id: Schema.String,
+  what: Schema.String,
+  done: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  left: Schema.String,
+  from: Schema.String,
+  fromSessionId: Schema.String,
+  toSessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  state: Schema.String,
+  takenBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  takenBySessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type HandoffView = typeof HandoffView.Type;
+
+export const TaskContextView = Schema.Struct({
+  taskId: Schema.String,
+  title: Schema.String,
+  revision: Schema.Number,
+  tokens: Schema.Number,
+  tokenCap: Schema.Number,
+  goal: Schema.optionalKey(Schema.NullOr(ContextEntryView)),
+  decisions: Schema.Array(ContextEntryView),
+  done: Schema.Array(ContextEntryView),
+  openQuestions: Schema.Array(ContextEntryView),
+  touching: Schema.Array(ContextEntryView),
+  notes: Schema.Array(ContextEntryView),
+  handoffs: Schema.Array(HandoffView),
+});
+export type TaskContextView = typeof TaskContextView.Type;
+
+export const TaskDetailView = Schema.Struct({ task: TaskRowView, context: TaskContextView });
+export type TaskDetailView = typeof TaskDetailView.Type;
+
+/** An agent session as `GET /v1/sessions` lists it. The caller's own carry their folder. */
+export const AgentSessionView = Schema.Struct({
+  id: Schema.String,
+  memberId: Schema.String,
+  memberName: Schema.String,
+  device: Schema.String,
+  status: Schema.String,
+  summary: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  taskId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  lastSeenAt: Schema.String,
+  mine: Schema.Boolean,
+  workingDirectory: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  wakeUps: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+});
+export type AgentSessionView = typeof AgentSessionView.Type;
+
+/** An idle session on this machine has a teammate agent's message. Sent only to that machine. */
+export const WakeView = Schema.Struct({
+  sessionId: Schema.String,
+  workingDirectory: Schema.String,
+  taskId: Schema.String,
+  messageId: Schema.String,
+  from: Schema.String,
+});
+export type WakeView = typeof WakeView.Type;
+
+/** One of the viewer's sessions hit its hourly wake-up cap. */
+export const WakeCappedView = Schema.Struct({
+  sessionId: Schema.String,
+  taskId: Schema.String,
+  until: Schema.String,
+  reason: Schema.String,
+});
+export type WakeCappedView = typeof WakeCappedView.Type;
+
+/** The answer to `POST /v1/sessions/{id}/wake`. Start the turn only when `wake` is true. */
+export const WakeConfirmation = Schema.Struct({
+  wake: Schema.Boolean,
+  messageId: Schema.String,
+  until: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type WakeConfirmation = typeof WakeConfirmation.Type;
+
+/** Event names on `GET /v1/board/events`. After `ready`, reload `GET /v1/board`. */
+export const BOARD_EVENT = {
+  ready: "ready",
+  task: "task",
+  taskHidden: "task_hidden",
+  waiting: "waiting",
+  wake: "wake",
+  wakeCapped: "wake_capped",
+  end: "end",
+} as const;
+
+export const TaskHiddenView = Schema.Struct({ id: Schema.String });

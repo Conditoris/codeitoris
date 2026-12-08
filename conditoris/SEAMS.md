@@ -226,6 +226,19 @@ eleven catalogs on every sync.
 | `apps/web/src/routeTree.gen.ts`                              | The Codeitoris page is a route file (`apps/web/src/routes/_chat.codeitoris.tsx`), and TanStack Router generates this list from the route files.                                                                                                                                                                                                | Generated. On a sync conflict, take upstream's version and let the router plugin regenerate it.                                                                                                    |
 | `scripts/lib/third-party-licenses.ts`                        | The web build lists every bundled package's license and fails on one without a license. `@conditoris/client` is built from this repository, like the `@t3tools/` packages it already skips.                                                                                                                                                    | The first-party prefix check also accepts `@conditoris/`. Inline, because `apps/web/tsconfig.json` lists this file by name and a new import would patch it too.                                    |
 
+## Board and wake-ups
+
+The Board page (`apps/web/src/conditoris/board/`, route `apps/web/src/routes/_chat.board.tsx`)
+shows `GET /v1/board` and follows `/v1/board/events` through the proxy. `routeTree.gen.ts` lists
+the route because the router generates it from the route files. The server follows the same
+stream as the machine (`apps/server/src/conditoris/taskWakes.ts`): a `wake` event starts a turn
+in the thread working in that folder once `POST /v1/sessions/{id}/wake` confirms it, and the
+session is marked idle when a turn ends.
+
+| File                                              | Why                                                                                          | Patch                                                                                                                |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/chat/ChatBannerLane.tsx` | A chat shows the task it belongs to, and the banners above a chat are rendered in one place. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) after the thread error banner. |
+
 ## Workspace
 
 | File                  | Why                                                                                        | Patch                                                                                             |

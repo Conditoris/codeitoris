@@ -1,0 +1,161 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
+import type { TaskRowView } from "@conditoris/client/board";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { CircleCheckIcon, XIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
+import { Button } from "~/components/ui/button";
+import { useProject, useThreadShell } from "~/state/entities";
+
+import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+import { boardApi } from "./boardApi";
+import { findTask, taskIdForFolder, whereLine } from "./boardModel";
+import { useBoardStore } from "./boardStore";
+import { InlineEdit } from "./InlineEdit";
+
+// The first prompt opens the session in the background, so the task shows a few seconds later.
+const LOOKUP_RETRY_MS = 10_000;
+const MAX_TITLE = 120;
+
+// Hidden for the rest of this run of the app, per thread.
+const hiddenThreads = new Set<string>();
+
+function useThreadFolder(environmentId: EnvironmentId, threadId: ThreadId): string | null {
+  const shell = useThreadShell(scopeThreadRef(environmentId, threadId));
+  const project = useProject(
+    shell === null ? null : scopeProjectRef(environmentId, shell.projectId),
+  );
+  return shell?.worktreePath ?? project?.workspaceRoot ?? null;
+}
+
+function useThreadTask(folder: string | null, signedIn: boolean): TaskRowView | null {
+  // Keyed by folder, so a thread that moves to another worktree never shows the old task.
+  const [found, setFound] = useState<{ readonly folder: string; readonly taskId: string } | null>(
+    null,
+  );
+  const [fetched, setFetched] = useState<TaskRowView | null>(null);
+  const taskId = signedIn && found !== null && found.folder === folder ? found.taskId : null;
+  const fromBoard = useBoardStore((state) =>
+    taskId === null ? null : findTask(state.board, taskId),
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the backend which task this thread's session belongs to, retrying until the session is open.
+  useEffect(() => {
+    if (folder === null || !signedIn) return;
+    let active = true;
+    let timer: number | undefined;
+    const look = () => {
+      boardApi.sessions().then(
+        (sessions) => {
+          if (!active) return;
+          const id = taskIdForFolder(sessions, folder);
+          if (id === null) {
+            timer = window.setTimeout(look, LOOKUP_RETRY_MS);
+            return;
+          }
+          setFound({ folder, taskId: id });
+          if (findTask(useBoardStore.getState().board, id) === null) {
+            void boardApi.task(id).then(
+              (detail) => active && setFetched(detail.task),
+              () => undefined,
+            );
+          }
+        },
+        () => {
+          if (active) timer = window.setTimeout(look, LOOKUP_RETRY_MS);
+        },
+      );
+    };
+    look();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [folder, signedIn]);
+
+  return fromBoard ?? (fetched?.id === taskId ? fetched : null);
+}
+
+/**
+ * Above a chat: the task its first prompt became, as the team sees it on the Board, with rename
+ * for the owner and a link to the task on the Board. Every task is on the Board; there is no
+ * private chat.
+ */
+export function ThreadTaskBanner({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  const navigate = useNavigate();
+  const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
+  const viewerId = useCodeitorisStatusStore((state) =>
+    state.status?.account.state === "signed-in"
+      ? (state.status.account.session?.member.id ?? null)
+      : null,
+  );
+  const folder = useThreadFolder(environmentId, threadId);
+  const task = useThreadTask(folder, signedIn);
+  const [renaming, setRenaming] = useState(false);
+  const [hidden, setHidden] = useState(() => hiddenThreads.has(threadId));
+
+  if (task === null || hidden) return null;
+  const owner = task.owner.id === viewerId;
+
+  return (
+    <div className="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3">
+      <Alert surface="glass" size="compact" controlAlignment="first-line" role="status">
+        <CircleCheckIcon className="text-primary!" />
+        <AlertDescription>
+          {renaming ? (
+            <InlineEdit
+              label="Task title"
+              initial={task.title}
+              maxLength={MAX_TITLE}
+              save={(title) => boardApi.renameTask(task.id, title).then(() => undefined)}
+              onDone={() => setRenaming(false)}
+            />
+          ) : (
+            <div className="flex flex-col">
+              <span className="text-sm text-foreground">
+                This chat is a task: <strong className="font-semibold">{task.title}</strong>
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {whereLine(task)} · your team sees it on the Board
+              </span>
+            </div>
+          )}
+        </AlertDescription>
+        <AlertAction>
+          {owner && !renaming ? (
+            <Button size="xs" variant="link" onClick={() => setRenaming(true)}>
+              Rename
+            </Button>
+          ) : null}
+          <Button
+            size="xs"
+            variant="link"
+            onClick={() => void navigate({ to: "/board", search: { task: task.id } })}
+          >
+            Open on the Board
+          </Button>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label="Hide the task line"
+            onClick={() => {
+              hiddenThreads.add(threadId);
+              setHidden(true);
+            }}
+          >
+            <XIcon />
+          </Button>
+        </AlertAction>
+      </Alert>
+    </div>
+  );
+}

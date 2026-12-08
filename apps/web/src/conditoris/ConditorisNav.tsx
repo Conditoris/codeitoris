@@ -11,6 +11,8 @@ import {
 } from "~/components/ui/sidebar";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 
+import { useBoardFeed } from "./board/boardFeed";
+import { BoardNavItem } from "./board/BoardNavItem";
 import { codeitorisApi } from "./codeitorisApi";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { CodeitorisMark } from "./CodeitorisMark";
@@ -111,6 +113,7 @@ export function ConditorisNav() {
 
   useStatusPolling();
   useSignInNotices(status?.account.state === "signed-in", openPage);
+  useBoardFeed(status?.account.state === "signed-in");
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows an imperative toast when the backend ends this machine's session.
   useEffect(() => {
@@ -131,6 +134,7 @@ export function ConditorisNav() {
   return (
     <SidebarGroup>
       <SidebarMenu>
+        {status?.account.state === "signed-in" ? <BoardNavItem /> : null}
         <SidebarMenuItem>
           <SidebarMenuButton isActive={onPage} onClick={openPage}>
             <CodeitorisMark aria-hidden="true" />

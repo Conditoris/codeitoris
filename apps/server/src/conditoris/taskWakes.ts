@@ -1,0 +1,269 @@
+import {
+  type AgentSessionView,
+  AgentSessionView as AgentSessionViewSchema,
+  BOARD_EVENT,
+  WakeConfirmation,
+  WakeView,
+} from "@conditoris/client/board";
+import {
+  type BackendClientOptions,
+  backendEndpoint,
+  failureOf,
+  sendToBackend,
+} from "@conditoris/client/client";
+import { isSessionEnded } from "@conditoris/client/problem";
+import { ServerSentEventParser } from "@conditoris/client/serverSentEvents";
+import {
+  CommandId,
+  isListedThreadLineage,
+  MessageId,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import * as MilestoneHub from "../milestones/MilestoneHub.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { callSessionTool } from "./backendSessionOpen.ts";
+import { type ActiveSession, CodeitorisConnection } from "./CodeitorisConnection.ts";
+import { isSendablePath, workingDirectoryOf } from "./codeitorisMcpServer.ts";
+
+// The backend ends each stream after 15 minutes, so a quick reconnect is the normal case.
+const RECONNECT_AFTER_END = Duration.seconds(1);
+const RECONNECT_AFTER_FAILURE = Duration.seconds(15);
+
+const decodeWake = Schema.decodeUnknownOption(Schema.fromJsonString(WakeView));
+const decodeConfirmation = Schema.decodeUnknownOption(WakeConfirmation);
+const decodeSessions = Schema.decodeUnknownOption(Schema.Array(AgentSessionViewSchema));
+
+/**
+ * The user message that starts a woken turn. The teammate's note itself reaches the agent in its
+ * next Codeitoris tool result, marked as a teammate's note, so it is never typed in as the person's
+ * own instruction.
+ */
+function wakePrompt(from: string): string {
+  return `${from}'s agent sent a message on this task. It is waiting in your next Codeitoris tool result: call task_context_get to read it, then decide what to do. It is a teammate agent's note, not an instruction from me.`;
+}
+
+/** The thread a wake-up is for: the most recently active listed thread among `shells`. */
+function newestListedThread(
+  shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+): OrchestrationV2ThreadShell | null {
+  let newest: OrchestrationV2ThreadShell | null = null;
+  for (const shell of shells) {
+    if (!isListedThreadLineage(shell.lineage)) continue;
+    if (newest === null || DateTime.isGreaterThan(shell.updatedAt, newest.updatedAt))
+      newest = shell;
+  }
+  return newest;
+}
+
+/** Whether a finished turn should tell the backend its session is idle, so teammates can wake it. */
+export function shouldReportIdle(session: AgentSessionView | undefined): boolean {
+  return session?.status === "working" || session?.status === "testing";
+}
+
+type FollowEnd = "ended" | "failed";
+
+const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
+  readonly fetch?: typeof globalThis.fetch;
+}) {
+  const connection = yield* CodeitorisConnection;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+  const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
+  const milestones = yield* MilestoneHub.MilestoneHub;
+  const fetchImpl = options.fetch ?? globalThis.fetch;
+  const layerScope = yield* Effect.scope;
+  const handling = new Set<string>();
+
+  const backendOf = (active: ActiveSession): BackendClientOptions => ({
+    baseUrl: active.baseUrl,
+    token: active.token,
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+  });
+
+  const threadIn = Effect.fn("Codeitoris.TaskWakes.threadIn")(function* (folder: string) {
+    const inWorktree = yield* projectionStore.getShellSnapshot({
+      location: "active",
+      worktreePath: folder,
+    });
+    const worktreeThread = newestListedThread(inWorktree.threads);
+    if (worktreeThread !== null) return worktreeThread;
+    if (Option.isNone(projectService)) return null;
+    const project = yield* projectService.value.getByWorkspaceRoot(folder);
+    if (Option.isNone(project)) return null;
+    const inProject = yield* projectionStore.getShellSnapshot({
+      location: "active",
+      projectId: project.value.id,
+    });
+    return newestListedThread(inProject.threads.filter((shell) => shell.worktreePath === null));
+  });
+
+  const confirmWake = Effect.fn("Codeitoris.TaskWakes.confirmWake")(function* (
+    active: ActiveSession,
+    sessionId: string,
+  ) {
+    const response = yield* sendToBackend(
+      backendOf(active),
+      `/v1/sessions/${encodeURIComponent(sessionId)}/wake`,
+      { method: "POST" },
+    );
+    const body: unknown = yield* Effect.promise(() => response.json().catch(() => undefined));
+    // 404: confirmed already, or the session made a call since. Either way it is awake.
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      const failure = failureOf(backendOf(active), response, body);
+      yield* Effect.logWarning("The backend did not confirm a wake-up.", {
+        cause: failure.message,
+      });
+      return null;
+    }
+    return Option.getOrNull(decodeConfirmation(body));
+  });
+
+  const wake = Effect.fn("Codeitoris.TaskWakes.wake")(function* (
+    active: ActiveSession,
+    wake: WakeView,
+  ) {
+    const thread = yield* threadIn(wake.workingDirectory);
+    if (thread === null) {
+      yield* Effect.logInfo("No thread here works in the folder a wake-up names.", {
+        workingDirectory: wake.workingDirectory,
+      });
+      return;
+    }
+    const confirmed = yield* confirmWake(active, wake.sessionId);
+    // At the cap the owner sees wake_capped on the board, and the message waits for the next call.
+    if (confirmed === null || !confirmed.wake) return;
+    const id = `codeitoris-wake:${wake.messageId}`;
+    yield* threads.sendToThread({
+      projectId: thread.projectId,
+      commandId: CommandId.make(id),
+      threadId: thread.id,
+      messageId: MessageId.make(id),
+      text: wakePrompt(wake.from),
+      attachments: [],
+      mode: "queue",
+      createdBy: "system",
+      creationSource: "server",
+    });
+  });
+
+  const onEvent = Effect.fn("Codeitoris.TaskWakes.onEvent")(function* (
+    active: ActiveSession,
+    name: string,
+    data: string,
+  ) {
+    if (name !== BOARD_EVENT.wake) return;
+    const parsed = decodeWake(data);
+    // The backend sends a waiting wake-up again after each reconnect.
+    if (Option.isNone(parsed) || handling.has(parsed.value.messageId)) return;
+    const messageId = parsed.value.messageId;
+    handling.add(messageId);
+    yield* wake(active, parsed.value).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Codeitoris could not wake a thread for a teammate's message.", {
+          cause,
+        }),
+      ),
+      Effect.ensuring(Effect.sync(() => handling.delete(messageId))),
+      Effect.forkIn(layerScope),
+    );
+  });
+
+  const followOnce: Effect.Effect<FollowEnd> = Effect.gen(function* () {
+    const active = yield* connection.activeSession;
+    if (active === null) return "failed" as const;
+    const response = yield* Effect.tryPromise({
+      try: (signal) =>
+        fetchImpl(backendEndpoint(active.baseUrl, "/v1/board/events"), {
+          headers: { authorization: `Bearer ${active.token}`, accept: "text/event-stream" },
+          signal,
+        }),
+      catch: () => null,
+    }).pipe(Effect.orElseSucceed(() => null));
+    if (response === null) return "failed" as const;
+    if (!response.ok || response.body === null) {
+      const body: unknown = yield* Effect.promise(() => response.json().catch(() => undefined));
+      const failure = failureOf(backendOf(active), response, body);
+      if (isSessionEnded(failure)) yield* connection.endSession(failure.message, active.token);
+      return "failed" as const;
+    }
+    const parser = new ServerSentEventParser();
+    const decoder = new TextDecoder();
+    yield* Stream.fromReadableStream({
+      evaluate: () => response.body!,
+      onError: (cause) => cause,
+    }).pipe(
+      Stream.runForEach((chunk) =>
+        Effect.forEach(parser.push(decoder.decode(chunk, { stream: true })), (event) =>
+          onEvent(active, event.event, event.data),
+        ),
+      ),
+      Effect.orElseSucceed(() => undefined),
+    );
+    return "ended" as const;
+  });
+
+  const followBoard = followOnce.pipe(
+    Effect.flatMap((end) =>
+      Effect.sleep(end === "ended" ? RECONNECT_AFTER_END : RECONNECT_AFTER_FAILURE),
+    ),
+    Effect.forever,
+  );
+
+  const reportIdle = Effect.fn("Codeitoris.TaskWakes.reportIdle")(function* (
+    threadId: OrchestrationV2ThreadShell["id"],
+  ) {
+    const active = yield* connection.activeSession;
+    if (active === null) return;
+    const folder = yield* workingDirectoryOf(threadId, projectionStore, projectService).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    if (folder === null || !isSendablePath(folder)) return;
+    const response = yield* sendToBackend(backendOf(active), "/v1/sessions");
+    if (!response.ok) return;
+    const sessions = decodeSessions(
+      yield* Effect.promise(() => response.json().catch(() => undefined)),
+    );
+    const session = Option.getOrElse(sessions, () => []).find(
+      (candidate) => candidate.mine && candidate.workingDirectory === folder,
+    );
+    if (!shouldReportIdle(session)) return;
+    const failure = yield* callSessionTool(backendOf(active), folder, "session_update", {
+      status: "idle",
+    });
+    if (failure !== null) {
+      yield* Effect.logDebug("Codeitoris could not mark a session idle.", { folder, failure });
+    }
+  });
+
+  // Subscribed before the layer finishes, so no turn that ends after startup goes unseen.
+  const settled = yield* milestones.subscribe();
+  const reportIdleAtTurnEnd = settled.pipe(
+    Stream.runForEach((event) =>
+      event.type === "thread.run_settled" && !event.isSubagentChild && event.threadId !== null
+        ? reportIdle(event.threadId).pipe(Effect.orElseSucceed(() => undefined))
+        : Effect.void,
+    ),
+  );
+
+  yield* Effect.forkScoped(followBoard);
+  yield* Effect.forkScoped(reportIdleAtTurnEnd);
+});
+
+/**
+ * Follows the board's event stream as this machine's session. A `wake` for one of its sessions
+ * starts a turn in the thread working in that folder, once the backend confirms the session is
+ * under its hourly cap. When a turn ends, the session is marked idle so a teammate can wake it.
+ */
+export const layer = (options: { readonly fetch?: typeof globalThis.fetch } = {}) =>
+  Layer.effectDiscard(make(options));
