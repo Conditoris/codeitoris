@@ -122,6 +122,8 @@ describe("TaskWakes", () => {
       const confirm = sent.find((request) => request.url.endsWith("/wake"));
       expect(confirm?.method).toBe("POST");
       expect(confirm?.headers.get("authorization")).toBe("Bearer machine-token");
+      const events = sent.find((request) => request.url.endsWith("/v1/board/events"));
+      expect(events?.headers.get("accept-encoding")).toBe("identity");
     }),
   );
 

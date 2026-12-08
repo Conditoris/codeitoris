@@ -156,6 +156,25 @@ export function whereLine(row: TaskRowView): string {
     .join(" · ");
 }
 
+// What the backend calls a task before anyone names it.
+export const UNTITLED_TASK = "Untitled task";
+
+/**
+ * The chat's title for its task, while the task still has no name of its own and the viewer owns
+ * it. Null until the chat's generated title has landed, so the task never takes the first prompt
+ * the chat is titled with in the meantime. A rename by the owner or the agent always wins.
+ */
+export function titleForUntitledTask(
+  task: TaskRowView,
+  viewerId: string | null,
+  thread: { readonly title: string; readonly titleRegeneration?: unknown } | null,
+): string | null {
+  if (task.owner.id !== viewerId || task.title !== UNTITLED_TASK) return null;
+  if (thread === null || thread.titleRegeneration != null) return null;
+  const title = thread.title.trim();
+  return title === "" || title === "New thread" || title === UNTITLED_TASK ? null : title;
+}
+
 /** Every claimed path on the task, once. */
 export function claimedPaths(row: TaskRowView): ReadonlyArray<string> {
   return [
