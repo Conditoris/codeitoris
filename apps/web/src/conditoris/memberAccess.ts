@@ -85,4 +85,8 @@ export const loadMemberAccess = () =>
   Promise.all([
     callBackend("GET", "/catalog/networks", decodeNetworks),
     callBackend("GET", "/catalog/projects", decodeProjects),
-  ]).then(([networks, projects]) => ({ access: memberAccess(networks, projects), networks }));
+  ]).then(([networks, projects]) => ({
+    access: memberAccess(networks, projects),
+    networks,
+    projects,
+  }));
