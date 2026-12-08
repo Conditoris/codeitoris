@@ -102,11 +102,18 @@ describe("followUpProject", () => {
 });
 
 describe("sources", () => {
-  it("opens a learning in the app and only web links outside it", () => {
+  it("opens learnings and skills in the app, and only web links outside it", () => {
     expect(sourceTarget({ kind: "learning", id: "l1", label: "x", link: "/l/l1" })).toEqual({
       kind: "learning",
       id: "l1",
     });
+    expect(sourceTarget({ kind: "skill", id: "s1", label: "folia-port" })).toEqual({
+      kind: "skill",
+      id: "s1",
+    });
+    expect(
+      sourceTarget({ kind: "runbook", id: "r1", label: "r", link: "https://example.com/r1" }),
+    ).toEqual({ kind: "web", url: "https://example.com/r1" });
     expect(sourceTarget({ kind: "catalogue", id: "repo:a/b", label: "a/b" })).toEqual({
       kind: "none",
     });

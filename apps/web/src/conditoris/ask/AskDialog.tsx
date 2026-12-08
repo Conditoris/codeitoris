@@ -68,7 +68,7 @@ function Source({
   const navigate = useNavigate();
   const target = sourceTarget(source);
   const label = sourceLabel(source);
-  if (target.kind === "learning") {
+  if (target.kind === "learning" || target.kind === "skill") {
     return (
       <Button
         variant="link"
@@ -76,7 +76,9 @@ function Source({
         className="-ms-2"
         onClick={() => {
           onClose();
-          void navigate({ to: "/learnings", search: { learning: target.id } });
+          void (target.kind === "learning"
+            ? navigate({ to: "/learnings", search: { learning: target.id } })
+            : navigate({ to: "/skills", search: { skill: target.id } }));
         }}
       >
         {label}

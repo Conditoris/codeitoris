@@ -7,7 +7,7 @@ import "../../index.css";
 import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
-  ask: vi.fn<(request: unknown) => Promise<unknown>>(),
+  ask: vi.fn<(request: unknown) => Promise<AskAnswerView>>(),
   handleNewThread: vi.fn<(ref: unknown, options: unknown) => Promise<unknown>>(),
 }));
 
@@ -58,6 +58,8 @@ const answer: AskAnswerView = {
   sources: [
     { kind: "learning", id: "l1", label: "Shop refunds go through EconomyTransaction" },
     { kind: "state", id: "state", label: "North state", builtAt: "2026-12-09T10:42:00Z" },
+    { kind: "skill", id: "s1", label: "folia-port" },
+    { kind: "runbook", id: "r1", label: "Restart runbook" },
   ],
   project: "north",
   followUp: { project: "north", prompt: "Follow up on survival." },
@@ -82,6 +84,16 @@ describe("AskDialog", () => {
     await expect.element(page.getByText(/^North state, built/)).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: /Shop refunds/ }));
     expect(screen.router?.state.location.search).toEqual({ learning: "l1" });
+  });
+
+  it("opens a skill source on the Skills page and shows an unknown kind as text", async () => {
+    state.ask.mockResolvedValue(answer);
+    await using screen = await openAndAsk();
+    await expect.element(page.getByText("Restart runbook")).toBeVisible();
+    expect(page.getByRole("button", { name: "Restart runbook" }).query()).toBeNull();
+    await userEvent.click(page.getByRole("button", { name: "folia-port" }));
+    expect(screen.router?.state.location.pathname).toBe("/skills");
+    expect(screen.router?.state.location.search).toEqual({ skill: "s1" });
   });
 
   it("starts a chat with the follow-up prompt in a local project of the answer's project", async () => {

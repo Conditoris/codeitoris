@@ -163,12 +163,17 @@ export function followUpProject<P extends LocalProject>(
 
 export type SourceTarget =
   | { readonly kind: "learning"; readonly id: string }
+  | { readonly kind: "skill"; readonly id: string }
   | { readonly kind: "web"; readonly url: string }
   | { readonly kind: "none" };
 
-/** Where clicking a source goes: a learning opens on the Learnings page. */
+/**
+ * Where clicking a source goes: a learning or a skill opens on its page. A kind this version
+ * doesn't know shows as its label, with its link if it has a web one.
+ */
 export function sourceTarget(source: AskSourceView): SourceTarget {
   if (source.kind === "learning") return { kind: "learning", id: source.id };
+  if (source.kind === "skill") return { kind: "skill", id: source.id };
   const link = source.link ?? null;
   return link !== null && /^https?:\/\//i.test(link)
     ? { kind: "web", url: link }
