@@ -7,6 +7,7 @@ import {
   SignInReturnAddress,
   type SignInReturnTo,
 } from "@conditoris/client/localApi";
+import { SkillDiskView } from "@conditoris/client/memory";
 import { SessionView } from "@conditoris/client/schemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -68,7 +69,7 @@ function send(
   );
 }
 
-function decodeWith<A>(decode: (input: unknown) => A) {
+export function decodeWith<A>(decode: (input: unknown) => A) {
   return (json: unknown): A => {
     try {
       return decode(json);
@@ -86,6 +87,7 @@ const decodeStatus = decodeWith(Schema.decodeUnknownSync(CodeitorisStatus));
 const decodeSessions = decodeWith(Schema.decodeUnknownSync(Schema.Array(SessionView)));
 const decodeReturnAddress = decodeWith(Schema.decodeUnknownSync(SignInReturnAddress));
 const decodeOutcome = decodeWith(Schema.decodeUnknownSync(CallbackOutcome));
+const decodeSkillDisk = decodeWith(Schema.decodeUnknownSync(Schema.Array(SkillDiskView)));
 
 const local = (path: string) => `${LOCAL_API_PREFIX}${path}`;
 const proxied = (path: string) => `${LOCAL_PROXY_PREFIX}${path}`;
@@ -115,4 +117,23 @@ export const codeitorisApi = {
   notices: () => send("GET", proxied("/auth/sessions/notices")).then(decodeSessions),
   markNoticesSeen: (through: string) =>
     send("POST", proxied("/auth/sessions/notices/seen"), { through }).then(() => undefined),
+  /** Which skills that reach this member's sessions are on this machine's disk. */
+  skillDisk: () => send("GET", local("/skills/disk")).then(decodeSkillDisk),
 };
+
+export type BackendMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+/**
+ * A call to the backend's `/v1` through this environment's proxy. The server's CORS policy
+ * allows only GET and POST, so other methods go as POST with `?method=`.
+ */
+export function callBackend<A>(
+  method: BackendMethod,
+  path: string,
+  decode: (json: unknown) => A,
+  options: { readonly body?: unknown; readonly query?: Record<string, string> } = {},
+): Promise<A> {
+  const query =
+    method === "GET" || method === "POST" ? options.query : { ...options.query, method };
+  return send(method === "GET" ? "GET" : "POST", proxied(path), options.body, query).then(decode);
+}

@@ -1,0 +1,50 @@
+import { LearningDetailView, LearningView, ProjectUsageView } from "@conditoris/client/memory";
+import * as Schema from "effect/Schema";
+
+import { CodeitorisApiError, callBackend, decodeWith } from "../codeitorisApi";
+
+const decodeList = decodeWith(Schema.decodeUnknownSync(Schema.Array(LearningView)));
+const decodeOne = decodeWith(Schema.decodeUnknownSync(LearningView));
+const decodeDetail = decodeWith(Schema.decodeUnknownSync(LearningDetailView));
+const decodeUsage = decodeWith(Schema.decodeUnknownSync(Schema.Array(ProjectUsageView)));
+const nothing = () => undefined;
+const isApiError = Schema.is(CodeitorisApiError);
+
+export type LearningStatusFilter = "live" | "vetoed" | "superseded";
+
+/** The most the list route returns in one call. */
+const LIST_LIMIT = "500";
+
+const path = (id: string, rest = "") => `/learnings/${encodeURIComponent(id)}${rest}`;
+
+/** The backend answers 503 with its reason while the model's suggestions are off. */
+export type SuggestionsState =
+  | { readonly on: true }
+  | { readonly on: false; readonly reason: string };
+
+export const learningsApi = {
+  list: (status: LearningStatusFilter) =>
+    callBackend("GET", "/learnings", decodeList, { query: { status, limit: LIST_LIMIT } }),
+  personal: () => callBackend("GET", "/learnings/personal", decodeList),
+  secondLook: () => callBackend("GET", "/learnings/second-look", decodeList),
+  usage: () => callBackend("GET", "/learnings/usage", decodeUsage),
+  suggestions: (): Promise<SuggestionsState> =>
+    callBackend("GET", "/learnings/suggestions", nothing).then(
+      () => ({ on: true }) as const,
+      (error: unknown) => {
+        if (isApiError(error) && error.status === 503) {
+          return { on: false, reason: error.detail } as const;
+        }
+        throw error;
+      },
+    ),
+  detail: (id: string) => callBackend("GET", path(id), decodeDetail),
+  veto: (id: string, reason: string) =>
+    callBackend("POST", path(id, "/veto"), decodeDetail, { body: { reason } }),
+  confirm: (id: string) => callBackend("POST", path(id, "/confirm"), decodeDetail),
+  setPriority: (id: string, priority: number) =>
+    callBackend("PUT", path(id, "/priority"), decodeOne, { body: { priority } }),
+  editPersonal: (id: string, text: string) =>
+    callBackend("PATCH", path(id), decodeOne, { body: { text } }),
+  deletePersonal: (id: string) => callBackend("DELETE", path(id), nothing),
+};

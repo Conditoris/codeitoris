@@ -7,6 +7,7 @@ import {
   BackendUnreachable,
   problemFromBody,
 } from "./problem.ts";
+import { SkillSyncView } from "./memory.ts";
 import { IssuedSession, SessionView, SignInConfig, type SignInRequest } from "./schemas.ts";
 
 export interface BackendClientOptions {
@@ -132,6 +133,7 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 const SessionList = Schema.Array(SessionView);
+const SkillSyncList = Schema.Array(SkillSyncView);
 
 export type BackendClient = ReturnType<typeof makeBackendClient>;
 
@@ -153,5 +155,7 @@ export function makeBackendClient(options: BackendClientOptions) {
     notices: () => call(options, "/v1/auth/sessions/notices", SessionList),
     markNoticesSeen: (through: string) =>
       callEmpty(options, "/v1/auth/sessions/notices/seen", json("POST", { through })),
+    /** Every skill that reaches this member's sessions, as the files to keep on disk. */
+    skillSync: () => call(options, "/v1/skills/sync", SkillSyncList),
   };
 }

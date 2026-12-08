@@ -20,9 +20,11 @@ import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
+import { Route as ChatSkillsRouteImport } from './routes/_chat.skills'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
+import { Route as ChatLearningsRouteImport } from './routes/_chat.learnings'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ChatCodeitorisRouteImport } from './routes/_chat.codeitoris'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
@@ -112,6 +114,11 @@ const ChatUsageRoute = ChatUsageRouteImport.update({
   path: '/usage',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatSkillsRoute = ChatSkillsRouteImport.update({
+  id: '/skills',
+  path: '/skills',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatSettingsRoute = ChatSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -125,6 +132,11 @@ const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
 const ChatNewRoute = ChatNewRouteImport.update({
   id: '/new',
   path: '/new',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatLearningsRoute = ChatLearningsRouteImport.update({
+  id: '/learnings',
+  path: '/learnings',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatIssuesRoute = ChatIssuesRouteImport.update({
@@ -317,9 +329,11 @@ export interface FileRoutesByFullPath {
   '/welcome': typeof WelcomeRoute
   '/codeitoris': typeof ChatCodeitorisRoute
   '/issues': typeof ChatIssuesRoute
+  '/learnings': typeof ChatLearningsRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/skills': typeof ChatSkillsRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -365,9 +379,11 @@ export interface FileRoutesByTo {
   '/welcome': typeof WelcomeRoute
   '/codeitoris': typeof ChatCodeitorisRoute
   '/issues': typeof ChatIssuesRoute
+  '/learnings': typeof ChatLearningsRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/skills': typeof ChatSkillsRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -416,9 +432,11 @@ export interface FileRoutesById {
   '/welcome': typeof WelcomeRoute
   '/_chat/codeitoris': typeof ChatCodeitorisRoute
   '/_chat/issues': typeof ChatIssuesRoute
+  '/_chat/learnings': typeof ChatLearningsRoute
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
+  '/_chat/skills': typeof ChatSkillsRoute
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -468,9 +486,11 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/codeitoris'
     | '/issues'
+    | '/learnings'
     | '/new'
     | '/pull-requests'
     | '/settings'
+    | '/skills'
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
@@ -516,9 +536,11 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/codeitoris'
     | '/issues'
+    | '/learnings'
     | '/new'
     | '/pull-requests'
     | '/settings'
+    | '/skills'
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
@@ -566,9 +588,11 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/_chat/codeitoris'
     | '/_chat/issues'
+    | '/_chat/learnings'
     | '/_chat/new'
     | '/_chat/pull-requests'
     | '/_chat/settings'
+    | '/_chat/skills'
     | '/_chat/usage'
     | '/_chat/workflows'
     | '/projects/$projectKey'
@@ -698,6 +722,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatUsageRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/skills': {
+      id: '/_chat/skills'
+      path: '/skills'
+      fullPath: '/skills'
+      preLoaderRoute: typeof ChatSkillsRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/settings': {
       id: '/_chat/settings'
       path: '/settings'
@@ -717,6 +748,13 @@ declare module '@tanstack/react-router' {
       path: '/new'
       fullPath: '/new'
       preLoaderRoute: typeof ChatNewRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/learnings': {
+      id: '/_chat/learnings'
+      path: '/learnings'
+      fullPath: '/learnings'
+      preLoaderRoute: typeof ChatLearningsRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/issues': {
@@ -1029,9 +1067,11 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 interface ChatRouteChildren {
   ChatCodeitorisRoute: typeof ChatCodeitorisRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
+  ChatLearningsRoute: typeof ChatLearningsRoute
   ChatNewRoute: typeof ChatNewRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
+  ChatSkillsRoute: typeof ChatSkillsRoute
   ChatUsageRoute: typeof ChatUsageRoute
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
   ChatIndexRoute: typeof ChatIndexRoute
@@ -1043,9 +1083,11 @@ interface ChatRouteChildren {
 const ChatRouteChildren: ChatRouteChildren = {
   ChatCodeitorisRoute: ChatCodeitorisRoute,
   ChatIssuesRoute: ChatIssuesRoute,
+  ChatLearningsRoute: ChatLearningsRoute,
   ChatNewRoute: ChatNewRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
+  ChatSkillsRoute: ChatSkillsRoute,
   ChatUsageRoute: ChatUsageRoute,
   ChatWorkflowsRoute: ChatWorkflowsRoute,
   ChatIndexRoute: ChatIndexRoute,
