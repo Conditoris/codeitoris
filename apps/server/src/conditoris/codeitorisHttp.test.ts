@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - the disk test writes skill files with plain fs before the route reads them.
 import { makeBackendClient } from "@conditoris/client/client";
 import type { CodeitorisStatus } from "@conditoris/client/localApi";
 import {
@@ -7,12 +8,17 @@ import {
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpRouter } from "effect/http";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import { CodeitorisConnection } from "./CodeitorisConnection.ts";
 import { routes } from "./codeitorisHttp.ts";
 
@@ -28,6 +34,7 @@ const STATUS: CodeitorisStatus = {
 const disposers: Array<() => Promise<void>> = [];
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const dispose of disposers.splice(0)) await dispose();
 });
 
@@ -82,6 +89,7 @@ function fixture(
           authenticateWebSocketUpgrade: () => Effect.succeed(session),
         }),
       ),
+      Layer.provideMerge(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
     ),
     { disableLogger: true },
   );
@@ -133,6 +141,29 @@ describe("Codeitoris proxy", () => {
     expect(operator.sent).toMatchObject([
       { url: "https://backend.example.com/prefix/v1/auth/sessions/s1", method: "DELETE" },
     ]);
+  });
+
+  it.each(["PUT", "PATCH"])("sends a POST with ?method=%s as %s, body included", async (method) => {
+    const bodies: string[] = [];
+    const { handler, sent } = fixture(
+      [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      async (_url, init) => {
+        bodies.push(new TextDecoder().decode(init.body as ArrayBuffer));
+        return Response.json({ ok: true });
+      },
+    );
+    const response = await handler(
+      proxied(`/learnings/l1/priority?method=${method}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ priority: 3 }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(sent).toMatchObject([
+      { url: "https://backend.example.com/prefix/v1/learnings/l1/priority", method },
+    ]);
+    expect(bodies).toEqual([JSON.stringify({ priority: 3 })]);
   });
 
   it("never forwards a path that leaves /v1/", async () => {
@@ -249,5 +280,63 @@ describe("Codeitoris local routes", () => {
       new Request("http://t3.test/api/conditoris/sign-out?wsTicket=replayed", { method: "POST" }),
     );
     expect(response.status).toBe(401);
+  });
+});
+
+describe("Codeitoris skills on disk", () => {
+  it("compares each user skill with the file in the Claude skills folder", async () => {
+    const home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "codeitoris-skills-"));
+    disposers.push(() => NodeFSP.rm(home, { recursive: true, force: true }));
+    vi.stubEnv("CLAUDE_CONFIG_DIR", home);
+    const skill = (name: string, target: string) => ({
+      id: name,
+      name,
+      description: "d",
+      scope: "global",
+      target,
+      repos: target === "user" ? [] : ["Conditoris/codeitoris"],
+      version: 1,
+      hash: "h",
+      content: `${name} body`,
+    });
+    await NodeFSP.mkdir(NodePath.join(home, "skills", "kept"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(home, "skills", "kept", "SKILL.md"), "kept body");
+    await NodeFSP.mkdir(NodePath.join(home, "skills", "edited"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(home, "skills", "edited", "SKILL.md"), "changed by hand");
+    const { handler, sent } = fixture([AuthOrchestrationReadScope], async () =>
+      Response.json([
+        skill("kept", "user"),
+        skill("edited", "user"),
+        skill("absent", "user"),
+        skill("repo-only", "worktree"),
+      ]),
+    );
+
+    const response = await handler(local("/skills/disk"));
+
+    expect(response.status).toBe(200);
+    expect(sent.map((request) => request.url)).toEqual([
+      "https://backend.example.com/prefix/v1/skills/sync",
+    ]);
+    const states = (await response.json()) as Array<{
+      name: string;
+      files: Array<{ state: string }>;
+    }>;
+    expect(states.map(({ name, files }) => [name, files.map((file) => file.state)])).toEqual([
+      ["kept", ["current"]],
+      ["edited", ["differs"]],
+      ["absent", ["missing"]],
+      ["repo-only", []],
+    ]);
+  });
+
+  it("answers 401 when this machine is signed out", async () => {
+    const { handler, sent } = fixture(
+      [AuthOrchestrationReadScope],
+      async () => Response.json([]),
+      false,
+    );
+    expect((await handler(local("/skills/disk"))).status).toBe(401);
+    expect(sent).toEqual([]);
   });
 });

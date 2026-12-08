@@ -84,7 +84,10 @@ export function toolCallFailure(status: number, body: string, tool: string): str
   return null;
 }
 
-const git = Effect.fn("Codeitoris.git")(function* (directory: string, args: ReadonlyArray<string>) {
+export const git = Effect.fn("Codeitoris.git")(function* (
+  directory: string,
+  args: ReadonlyArray<string>,
+) {
   const runner = yield* ProcessRunner.ProcessRunner;
   const env = unsetInheritedRepositoryEnv(
     yield* HostProcess.Environment,
@@ -130,7 +133,7 @@ const childRepoRoots = Effect.fn("Codeitoris.childRepoRoots")(function* (folder:
  * The repository the folder is in, or else each repository directly inside it. Only those whose
  * origin is on GitHub, since the backend names a repository by its GitHub `owner/name`.
  */
-const gitHubReposIn = Effect.fn("Codeitoris.gitHubReposIn")(function* (folder: string) {
+export const gitHubReposIn = Effect.fn("Codeitoris.gitHubReposIn")(function* (folder: string) {
   const root = yield* git(folder, ["rev-parse", "--show-toplevel"]);
   const roots = root === null ? yield* childRepoRoots(folder) : [root];
   const repos = yield* Effect.forEach(roots.slice(0, MAX_REPOS), describeRepo, { concurrency: 4 });

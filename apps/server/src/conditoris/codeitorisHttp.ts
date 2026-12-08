@@ -9,7 +9,7 @@ import {
   SignInReturnAddress,
   StartSignInRequest,
 } from "@conditoris/client/localApi";
-import { isSessionEnded } from "@conditoris/client/problem";
+import { type BackendError, isBackendProblem, isSessionEnded } from "@conditoris/client/problem";
 import {
   type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
@@ -17,6 +17,7 @@ import {
   AuthSettingsWriteScope,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -31,7 +32,9 @@ import {
   failEnvironmentInternal,
   failEnvironmentScopeRequired,
 } from "../auth/http.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
+import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const PROBLEM_JSON = "application/problem+json";
@@ -354,10 +357,61 @@ const proxyRoute = HttpRouter.add(
   }),
 );
 
+const backendFailure = (error: BackendError) =>
+  new CodeitorisRequestError(
+    isBackendProblem(error)
+      ? { status: error.status, code: error.code, detail: error.message }
+      : { status: 502, code: "codeitoris.backend-unreachable", detail: error.message },
+  );
+
+const projectFolders = (projects: Option.Option<ProjectService.ProjectService["Service"]>) =>
+  Option.match(projects, {
+    onNone: () => Effect.succeed<ReadonlyArray<string>>([]),
+    onSome: (service) =>
+      service.listPage({ cursor: 0, limit: 200 }).pipe(
+        Effect.map((page) => page.projects.map((project) => project.workspaceRoot)),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      ),
+  });
+
+/** Which skills that reach this member's sessions are on this machine's disk, and where. */
+type LocalRepos = ReturnType<typeof makeLocalRepos>;
+
+const skillDiskRoute = (
+  localRepos: LocalRepos,
+  diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
+  projects: Option.Option<ProjectService.ProjectService["Service"]>,
+) =>
+  route(
+    "GET",
+    "/skills/disk",
+    AuthOrchestrationReadScope,
+    Effect.gen(function* () {
+      const connection = yield* CodeitorisConnection;
+      const active = yield* connection.activeSession;
+      if (active === null) {
+        return problem(
+          401,
+          "codeitoris.signed-out",
+          "This environment is not signed in to a Conditoris backend. Sign in from the Codeitoris page.",
+        );
+      }
+      const skills = yield* active.client.skillSync().pipe(Effect.mapError(backendFailure));
+      const disk = yield* Effect.gen(function* () {
+        const repos = yield* localRepos(yield* projectFolders(projects));
+        return yield* skillDisk(skills, yield* userSkillsFolder, repos);
+      }).pipe(Effect.provide(diskContext));
+      return HttpServerResponse.jsonUnsafe(disk, { headers: NO_STORE });
+    }),
+  );
+
 // Route handlers read request-level services, so the connection is handed to them here.
 export const routes = Layer.unwrap(
-  Effect.map(CodeitorisConnection, (connection) =>
-    Layer.mergeAll(
+  Effect.gen(function* () {
+    const connection = yield* CodeitorisConnection;
+    const diskContext = yield* Effect.context<Effect.Services<ReturnType<LocalRepos>>>();
+    const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+    return Layer.mergeAll(
       statusRoute,
       setBackendRoute,
       signInRoute,
@@ -365,7 +419,8 @@ export const routes = Layer.unwrap(
       signInReturnRoute,
       cancelSignInRoute,
       signOutRoute,
+      skillDiskRoute(makeLocalRepos(), diskContext, projects),
       proxyRoute,
-    ).pipe(HttpRouter.provideRequest(Layer.succeed(CodeitorisConnection, connection))),
-  ),
+    ).pipe(HttpRouter.provideRequest(Layer.succeed(CodeitorisConnection, connection)));
+  }),
 );

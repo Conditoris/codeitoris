@@ -27,6 +27,10 @@
       "types": "./src/loopbackCallback.ts",
       "import": "./src/loopbackCallback.ts"
     },
+    "./memory": {
+      "types": "./src/memory.ts",
+      "import": "./src/memory.ts"
+    },
     "./pkce": {
       "types": "./src/pkce.ts",
       "import": "./src/pkce.ts"
