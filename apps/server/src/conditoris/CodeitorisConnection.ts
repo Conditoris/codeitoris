@@ -53,6 +53,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { openBackendSession } from "./backendSessionOpen.ts";
 import { codeitorisMcpServer, registerCodeitorisSession } from "./codeitorisMcpServer.ts";
 import { CodeitorisStore, type PendingRevoke } from "./CodeitorisStore.ts";
 
@@ -776,7 +777,13 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     if (baseUrl === null || token === null) return null;
     return { baseUrl, token, client: clientFor(baseUrl, token) } satisfies ActiveSession;
   });
-  registerCodeitorisSession(activeSession);
+  const openSessionContext =
+    yield* Effect.context<Effect.Services<ReturnType<typeof openBackendSession>>>();
+  registerCodeitorisSession(activeSession, (session, workingDirectory) =>
+    openBackendSession(options.fetch ?? globalThis.fetch, session, workingDirectory).pipe(
+      Effect.provide(openSessionContext),
+    ),
+  );
 
   yield* Effect.addFinalizer(() => stopAttempt);
   yield* retryPendingRevokesInBackground;

@@ -57,12 +57,23 @@ export interface CodeitorisSession {
   readonly token: string;
 }
 
-// ProviderSessionManager is upstream and its layer takes no fork services, so the connection
-// hands over a reader here when the server starts.
-let readSession: Effect.Effect<CodeitorisSession | null> = Effect.succeed(null);
+/** Registers a thread's session with the backend. Never fails. */
+export type OpenBackendSession = (
+  session: CodeitorisSession,
+  workingDirectory: string,
+) => Effect.Effect<void>;
 
-export function registerCodeitorisSession(reader: Effect.Effect<CodeitorisSession | null>): void {
+// ProviderSessionManager is upstream and its layer takes no fork services, so the connection
+// hands over a reader and the backend's session_open here when the server starts.
+let readSession: Effect.Effect<CodeitorisSession | null> = Effect.succeed(null);
+let openSession: OpenBackendSession = () => Effect.void;
+
+export function registerCodeitorisSession(
+  reader: Effect.Effect<CodeitorisSession | null>,
+  opener: OpenBackendSession,
+): void {
   readSession = reader;
+  openSession = opener;
 }
 
 /**
@@ -89,9 +100,11 @@ export function withLockedEntry(
 }
 
 /**
- * Called where upstream resolves a thread's MCP servers. The thread's worktree, or else its
- * project's folder, is where its agent runs. A thread that can't be read keeps the entry without
- * the header, and the agent names its folder in `session_open` instead.
+ * Called where upstream resolves a thread's MCP servers, once each time a thread's provider
+ * session starts. The thread's worktree, or else its project's folder, is where its agent runs,
+ * and this server calls the backend's `session_open` for it in the background, since agents
+ * rarely call it themselves. A thread that can't be read keeps the entry without the header, and
+ * the agent names its folder in `session_open` instead.
  */
 export const withCodeitorisMcpServer = Effect.fn("Codeitoris.withMcpServer")(function* (
   resolved: McpProviderSessionTools,
@@ -105,7 +118,9 @@ export const withCodeitorisMcpServer = Effect.fn("Codeitoris.withMcpServer")(fun
   const folder = yield* workingDirectoryOf(threadId, projectionStore, projectService).pipe(
     Effect.orElseSucceed(() => null),
   );
-  return folder === null ? tools : withWorkingDirectory(tools, folder);
+  if (folder === null || !SENDABLE_PATH.test(folder)) return tools;
+  yield* Effect.forkDetach(openSession(session, folder));
+  return withWorkingDirectory(tools, folder);
 });
 
 const workingDirectoryOf = Effect.fn("Codeitoris.workingDirectoryOf")(function* (

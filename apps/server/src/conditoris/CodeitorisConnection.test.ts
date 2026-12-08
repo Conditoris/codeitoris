@@ -2,6 +2,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - A plain Node server holds a port to make it busy.
 import * as NodeNet from "node:net";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -11,6 +12,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { CODEITORIS_MCP_SERVER } from "@conditoris/client/localApi";
 import { randomToken } from "@conditoris/client/pkce";
 
+import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CodeitorisConnection, layer as connectionLayer } from "./CodeitorisConnection.ts";
 import { CodeitorisStore, layerMemory, type PendingRevoke } from "./CodeitorisStore.ts";
@@ -156,7 +158,13 @@ const testLayer = (
       ...(options.loopbackPort === undefined ? {} : { loopbackPort: options.loopbackPort }),
     }).pipe(
       Layer.provideMerge(
-        Layer.mergeAll(watchedStore, ServerSettings.ServerSettingsService.layerTest()),
+        Layer.mergeAll(
+          watchedStore,
+          ServerSettings.ServerSettingsService.layerTest(),
+          NodeServices.layer,
+          // No test here starts a thread, so nothing opens a backend session.
+          Layer.mock(ProcessRunner.ProcessRunner, {}),
+        ),
       ),
     ),
   };
