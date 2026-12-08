@@ -7,7 +7,7 @@ const skill = (overrides: Partial<SkillView> = {}): SkillView => ({
   id: "s1",
   name: "deploy-checklist",
   description: "Walks a release through staging.",
-  scope: "network:sunnysmp",
+  scope: "network:north",
   status: "active",
   version: 3,
   useCount: 63,

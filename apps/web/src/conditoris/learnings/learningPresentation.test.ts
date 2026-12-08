@@ -5,7 +5,7 @@ import { authorLabel, chainVerb, matchesSearch, priorityChoices } from "./learni
 
 const learning = (overrides: Partial<LearningView> = {}): LearningView => ({
   id: "l1",
-  scope: { level: "network", label: "SunnySMP", network: "sunnysmp" },
+  scope: { level: "network", label: "North", network: "north" },
   kind: "fact",
   text: "The spawn shop reloads prices with /shop reload prices.",
   rationale: "Edits to shop.yml do nothing until then.",
@@ -50,7 +50,7 @@ describe("matchesSearch", () => {
   it("needs every word somewhere in the text, reason, scope, author or triggers", () => {
     expect(matchesSearch(learning(), "")).toBe(true);
     expect(matchesSearch(learning(), "SHOP rosa")).toBe(true);
-    expect(matchesSearch(learning(), "shop.yml sunnysmp")).toBe(true);
+    expect(matchesSearch(learning(), "shop.yml north")).toBe(true);
     expect(matchesSearch(learning(), "shop folia")).toBe(false);
   });
 });

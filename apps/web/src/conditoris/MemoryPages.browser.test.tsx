@@ -21,9 +21,7 @@ vi.mock(import("./memberAccess"), async (original) => {
   return {
     ...actual,
     loadMemberAccess: async () => {
-      const networks = [
-        { slug: "sunnysmp", displayName: "SunnySMP", capability: state.capability },
-      ];
+      const networks = [{ slug: "north", displayName: "North", capability: state.capability }];
       return { access: actual.memberAccess(networks, []), networks };
     },
   };
@@ -31,7 +29,7 @@ vi.mock(import("./memberAccess"), async (original) => {
 
 const learning: LearningView = {
   id: "l1",
-  scope: { level: "network", label: "SunnySMP", network: "sunnysmp" },
+  scope: { level: "network", label: "North", network: "north" },
   kind: "fact",
   text: "The spawn shop reloads prices with /shop reload prices.",
   triggers: [],
@@ -67,7 +65,7 @@ const skill: SkillView = {
   id: "s1",
   name: "folia-port",
   description: "Ports a plugin to Folia.",
-  scope: "network:sunnysmp",
+  scope: "network:north",
   status: "active",
   version: 2,
   useCount: 112,
@@ -81,7 +79,7 @@ const proposal: ProposalView = {
     kind: "new",
     name: "lang-sync",
     description: "Keeps lang files in step across networks.",
-    scope: "network:sunnysmp",
+    scope: "network:north",
     state: "open",
     revision: 1,
     authorName: "seed",

@@ -72,7 +72,7 @@ export function skillProject(access: MemberAccess, scope: string): string | null
   return null;
 }
 
-/** A skill scope as people say it: "All networks", "sunnysmp" or "Conditoris/codeitoris". */
+/** A skill scope as people say it: "All networks", a network slug or a repository name. */
 export function skillScopeLabel(scope: string): string {
   if (scope === GLOBAL) return "All networks";
   return scope.replace(/^(network|repo):/, "");
