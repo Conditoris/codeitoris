@@ -9,7 +9,7 @@ import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
-import { WORKING_DIRECTORY_HEADER } from "./codeitorisMcpServer.ts";
+import { placeHeaders, type SessionPlace } from "./codeitorisMcpServer.ts";
 
 export interface SessionRepo {
   readonly name: string;
@@ -33,9 +33,9 @@ export function gitHubRepositoryName(remoteUrl: string): string | null {
   return parsed.path.split("/").length === 2 ? parsed.path : null;
 }
 
-/** The `tools/call` an agent would send to `/mcp` for `tool` from `workingDirectory`. */
+/** The `tools/call` an agent would send to `/mcp` for `tool` from `place`. */
 function toolCallRequest(
-  workingDirectory: string,
+  place: SessionPlace,
   tool: string,
   args: Readonly<Record<string, unknown>>,
 ): RequestInit {
@@ -44,7 +44,7 @@ function toolCallRequest(
     headers: {
       accept: "application/json, text/event-stream",
       "content-type": "application/json",
-      [WORKING_DIRECTORY_HEADER]: workingDirectory,
+      ...placeHeaders(place),
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
@@ -141,16 +141,16 @@ export const gitHubReposIn = Effect.fn("Codeitoris.gitHubReposIn")(function* (fo
 });
 
 /**
- * Calls one of the backend's session tools as the agent working in `workingDirectory` would.
+ * Calls one of the backend's session tools as the agent working in `place` would.
  * Returns why it failed, or null. Never fails.
  */
 export const callSessionTool = Effect.fn("Codeitoris.callSessionTool")(function* (
   backend: BackendClientOptions,
-  workingDirectory: string,
+  place: SessionPlace,
   tool: string,
   args: Readonly<Record<string, unknown>>,
 ) {
-  return yield* sendToBackend(backend, "/mcp", toolCallRequest(workingDirectory, tool, args)).pipe(
+  return yield* sendToBackend(backend, "/mcp", toolCallRequest(place, tool, args)).pipe(
     Effect.flatMap((response) =>
       Effect.promise(() => response.text().catch(() => "")).pipe(
         Effect.map((body) => toolCallFailure(response.status, body, tool)),
@@ -168,14 +168,14 @@ export const callSessionTool = Effect.fn("Codeitoris.callSessionTool")(function*
  */
 export const openBackendSession = Effect.fn("Codeitoris.openBackendSession")(function* (
   backend: BackendClientOptions,
-  workingDirectory: string,
+  place: SessionPlace,
 ) {
-  const repos = yield* gitHubReposIn(workingDirectory);
+  const repos = yield* gitHubReposIn(place.workingDirectory);
   if (repos.length === 0) return;
-  const failure = yield* callSessionTool(backend, workingDirectory, "session_open", { repos });
+  const failure = yield* callSessionTool(backend, place, "session_open", { repos });
   if (failure !== null) {
     yield* Effect.logWarning("Could not register the thread's session with Codeitoris.", {
-      workingDirectory,
+      workingDirectory: place.workingDirectory,
       failure,
     });
   }

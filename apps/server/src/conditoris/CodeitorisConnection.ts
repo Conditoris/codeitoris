@@ -779,10 +779,10 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
   });
   const openSessionContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof openBackendSession>>>();
-  registerCodeitorisSession(activeSession, ({ baseUrl, token }, workingDirectory) =>
+  registerCodeitorisSession(activeSession, ({ baseUrl, token }, place) =>
     openBackendSession(
       { baseUrl, token, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) },
-      workingDirectory,
+      place,
     ).pipe(Effect.provide(openSessionContext)),
   );
 

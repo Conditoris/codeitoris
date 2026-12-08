@@ -154,6 +154,8 @@ export const AgentSessionView = Schema.Struct({
   mine: Schema.Boolean,
   workingDirectory: Schema.optionalKey(Schema.NullOr(Schema.String)),
   wakeUps: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  /** On the caller's own sessions: the Codeitoris thread the session is. */
+  thread: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type AgentSessionView = typeof AgentSessionView.Type;
 
@@ -179,6 +181,8 @@ export const WakeView = Schema.Struct({
   taskId: Schema.String,
   messageId: Schema.String,
   from: Schema.String,
+  /** The Codeitoris thread the session is. Absent for a terminal or an older session. */
+  thread: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type WakeView = typeof WakeView.Type;
 

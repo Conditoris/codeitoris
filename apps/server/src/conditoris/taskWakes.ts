@@ -18,6 +18,7 @@ import {
   isListedThreadLineage,
   MessageId,
   type OrchestrationV2ThreadShell,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -86,18 +87,23 @@ export function shouldReportIdle(session: AgentSessionView | undefined): boolean
 }
 
 /**
- * The backend session a thread works in. The session a wake-up named wins, then one on the same
- * task. Otherwise only a single own session in the folder counts: the person's other machines can
- * have a session in a folder with the same path.
+ * The backend session a thread works in. The session keyed by the thread wins. Sessions from before
+ * threads had keys are matched as before: the session a wake-up named, then one on the same task,
+ * then a single own session in the folder, since the person's other machines can have a session in
+ * a folder with the same path.
  */
 export function sessionOfThread(
   sessions: ReadonlyArray<AgentSessionView>,
   folder: string,
+  threadId: string,
   woken: { readonly sessionId: string; readonly taskId: string } | undefined,
 ): AgentSessionView | undefined {
-  const inFolder = sessions.filter(
+  const own = sessions.filter(
     (candidate) => candidate.mine && candidate.workingDirectory === folder,
   );
+  const keyed = own.find((candidate) => candidate.thread === threadId);
+  if (keyed !== undefined) return keyed;
+  const inFolder = own.filter((candidate) => candidate.thread == null);
   if (woken !== undefined) {
     const named = inFolder.find((candidate) => candidate.id === woken.sessionId);
     if (named !== undefined) return named;
@@ -129,7 +135,12 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });
 
-  const threadIn = Effect.fn("Codeitoris.TaskWakes.threadIn")(function* (folder: string) {
+  const threadIn = Effect.fn("Codeitoris.TaskWakes.threadIn")(function* (wake: WakeView) {
+    if (wake.thread != null) {
+      const named = yield* projectionStore.findThread(ThreadId.make(wake.thread));
+      return named === null ? null : { id: named.id, projectId: named.projectId };
+    }
+    const folder = wake.workingDirectory;
     const inWorktree = yield* projectionStore.getShellSnapshot({
       location: "active",
       worktreePath: folder,
@@ -172,10 +183,11 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
     active: ActiveSession,
     wake: WakeView,
   ) {
-    const thread = yield* threadIn(wake.workingDirectory);
+    const thread = yield* threadIn(wake);
     if (thread === null) {
-      yield* Effect.logInfo("No thread here works in the folder a wake-up names.", {
+      yield* Effect.logInfo("No thread here matches a wake-up.", {
         workingDirectory: wake.workingDirectory,
+        thread: wake.thread,
       });
       return;
     }
@@ -205,7 +217,7 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
     });
     const failure = yield* callSessionTool(
       backendOf(active),
-      wake.workingDirectory,
+      { workingDirectory: wake.workingDirectory, thread: wake.thread ?? null },
       "session_update",
       {
         status: "idle",
@@ -302,10 +314,12 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
     const session = sessionOfThread(
       Option.getOrElse(sessions, () => []),
       folder,
+      threadId,
       wokenSessions.get(threadId),
     );
-    if (!shouldReportIdle(session)) return;
-    const failure = yield* callSessionTool(backendOf(active), folder, "session_update", {
+    if (session === undefined || !shouldReportIdle(session)) return;
+    const place = { workingDirectory: folder, thread: session.thread ?? null };
+    const failure = yield* callSessionTool(backendOf(active), place, "session_update", {
       status: "idle",
     });
     if (failure !== null) {
