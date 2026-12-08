@@ -167,14 +167,20 @@ export function claimedPaths(row: TaskRowView): ReadonlyArray<string> {
   ];
 }
 
-/** The task of this machine's session working in `folder`, if the backend has one. */
-export function taskIdForFolder(
+/**
+ * The task of the thread's own session, if the backend has one. A session opened before threads had
+ * keys is found by its folder instead.
+ */
+export function taskIdForThread(
   sessions: ReadonlyArray<AgentSessionView>,
   folder: string,
+  threadId: string,
 ): string | null {
-  return (
-    sessions.find((session) => session.mine && session.workingDirectory === folder)?.taskId ?? null
-  );
+  const own = sessions.filter((session) => session.mine && session.workingDirectory === folder);
+  const session =
+    own.find((candidate) => candidate.thread === threadId) ??
+    own.find((candidate) => candidate.thread == null);
+  return session?.taskId ?? null;
 }
 
 /** The viewer's live sessions on this machine, most recently active first. */

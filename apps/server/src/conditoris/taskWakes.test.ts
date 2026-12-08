@@ -87,6 +87,8 @@ const testLayer = (
           getShellSnapshot: (options: { readonly worktreePath?: string }) =>
             Effect.succeed({ threads: options.worktreePath === folder ? [shell] : [] }),
           getThread: () => Effect.succeed({ worktreePath: folder, projectId }),
+          findThread: (id: string) =>
+            Effect.succeed(id === threadId ? { id: threadId, projectId } : null),
         } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
       ),
     ),
@@ -120,6 +122,28 @@ describe("TaskWakes", () => {
       const confirm = sent.find((request) => request.url.endsWith("/wake"));
       expect(confirm?.method).toBe("POST");
       expect(confirm?.headers.get("authorization")).toBe("Bearer machine-token");
+    }),
+  );
+
+  effectIt.live("wakes the thread a wake-up names, wherever it works", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<ThreadManagementService.ThreadManagementSendInput>();
+      const named = { ...wakeEvent, workingDirectory: "D:/elsewhere", thread: threadId };
+      const { fetch } = fakeFetch((request) => {
+        if (request.url.endsWith("/v1/board/events")) {
+          return eventStream(`event: wake\ndata: ${JSON.stringify(named)}\n\n`);
+        }
+        if (request.url.endsWith("/v1/sessions/session-1/wake")) {
+          return json({ wake: true, messageId: "message-1" });
+        }
+        return json({ title: "Not found", status: 404, code: "x" }, 404);
+      });
+      const input = yield* Deferred.await(started).pipe(
+        Effect.provide(
+          testLayer(fetch, (sent) => Deferred.doneUnsafe(started, Effect.succeed(sent))),
+        ),
+      );
+      expect(input.threadId).toBe(threadId);
     }),
   );
 
@@ -261,19 +285,35 @@ describe("sessionOfThread", () => {
 
   it("takes the session a wake-up named, then one on the woken task", () => {
     expect(
-      TaskWakes.sessionOfThread([laptop, here], folder, { sessionId: "here", taskId: "x" })?.id,
+      TaskWakes.sessionOfThread([laptop, here], folder, "thread-1", {
+        sessionId: "here",
+        taskId: "x",
+      })?.id,
     ).toBe("here");
     expect(
-      TaskWakes.sessionOfThread([laptop, here], folder, { sessionId: "gone", taskId: "task-1" })
-        ?.id,
+      TaskWakes.sessionOfThread([laptop, here], folder, "thread-1", {
+        sessionId: "gone",
+        taskId: "task-1",
+      })?.id,
     ).toBe("here");
   });
 
-  it("takes an own session in the folder only when it is the only one", () => {
-    expect(TaskWakes.sessionOfThread([here], folder, undefined)?.id).toBe("here");
-    expect(TaskWakes.sessionOfThread([laptop, here], folder, undefined)).toBeUndefined();
+  it("takes the session keyed by the thread over any other in the folder", () => {
+    const keyed = { ...here, id: "keyed", thread: "thread-1" };
+    const other = { ...here, id: "other", thread: "thread-2" };
     expect(
-      TaskWakes.sessionOfThread([{ ...here, mine: false }], folder, undefined),
+      TaskWakes.sessionOfThread([other, laptop, keyed], folder, "thread-1", undefined)?.id,
+    ).toBe("keyed");
+    expect(TaskWakes.sessionOfThread([other], folder, "thread-1", undefined)).toBeUndefined();
+  });
+
+  it("takes an own session in the folder only when it is the only one", () => {
+    expect(TaskWakes.sessionOfThread([here], folder, "thread-1", undefined)?.id).toBe("here");
+    expect(
+      TaskWakes.sessionOfThread([laptop, here], folder, "thread-1", undefined),
+    ).toBeUndefined();
+    expect(
+      TaskWakes.sessionOfThread([{ ...here, mine: false }], folder, "thread-1", undefined),
     ).toBeUndefined();
   });
 });

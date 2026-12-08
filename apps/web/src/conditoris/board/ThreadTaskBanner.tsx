@@ -12,7 +12,7 @@ import { useProject, useThreadShell } from "~/state/entities";
 
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { boardApi } from "./boardApi";
-import { findTask, taskIdForFolder, whereLine } from "./boardModel";
+import { findTask, taskIdForThread, whereLine } from "./boardModel";
 import { useBoardStore } from "./boardStore";
 import { InlineEdit } from "./InlineEdit";
 
@@ -32,7 +32,11 @@ function useThreadFolder(environmentId: EnvironmentId, threadId: ThreadId): stri
   return shell?.worktreePath ?? project?.workspaceRoot ?? null;
 }
 
-function useThreadTask(folder: string | null, signedIn: boolean): TaskRowView | null {
+function useThreadTask(
+  folder: string | null,
+  threadId: ThreadId,
+  signedIn: boolean,
+): TaskRowView | null {
   // Keyed by folder, so a thread that moves to another worktree never shows the old task.
   const [found, setFound] = useState<{ readonly folder: string; readonly taskId: string } | null>(
     null,
@@ -67,7 +71,7 @@ function useThreadTask(folder: string | null, signedIn: boolean): TaskRowView | 
         .then(
           (sessions) => {
             if (!active) return;
-            const id = taskIdForFolder(sessions, folder);
+            const id = taskIdForThread(sessions, folder, threadId);
             if (id === null) {
               retry();
               return;
@@ -98,7 +102,7 @@ function useThreadTask(folder: string | null, signedIn: boolean): TaskRowView | 
       unsubscribe();
       window.clearTimeout(timer);
     };
-  }, [folder, signedIn]);
+  }, [folder, threadId, signedIn]);
 
   return fromBoard ?? (fetched?.id === taskId ? fetched : null);
 }
@@ -123,7 +127,7 @@ export function ThreadTaskBanner({
       : null,
   );
   const folder = useThreadFolder(environmentId, threadId);
-  const task = useThreadTask(folder, signedIn);
+  const task = useThreadTask(folder, threadId, signedIn);
   const [renaming, setRenaming] = useState(false);
   const [hidden, setHidden] = useState(() => hiddenThreads.has(threadId));
 

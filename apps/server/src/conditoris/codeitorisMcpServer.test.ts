@@ -10,8 +10,10 @@ import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { agentTools } from "../mcp/resolveAgentTools.ts";
 import {
   codeitorisMcpServer,
+  THREAD_HEADER,
   WORKING_DIRECTORY_HEADER,
   registerCodeitorisSession,
+  type SessionPlace,
   withCodeitorisMcpServer,
   withLockedEntry,
   withWorkingDirectory,
@@ -38,12 +40,20 @@ describe("codeitorisMcpServer", () => {
 });
 
 describe("withWorkingDirectory", () => {
-  it("adds the folder to the Codeitoris entry only", () => {
-    const result = withWorkingDirectory(tools, "D:\\work\\repo");
+  it("adds the folder and thread to the Codeitoris entry only", () => {
+    const result = withWorkingDirectory(tools, {
+      workingDirectory: "D:\\work\\repo",
+      thread: "thread-1",
+    });
     const [codeitoris, other] = result.servers;
     expect(codeitoris?.transport.type === "http" && codeitoris.transport.headers).toContainEqual({
       name: WORKING_DIRECTORY_HEADER,
       value: "D:\\work\\repo",
+      sensitive: false,
+    });
+    expect(codeitoris?.transport.type === "http" && codeitoris.transport.headers).toContainEqual({
+      name: THREAD_HEADER,
+      value: "thread-1",
       sensitive: false,
     });
     expect(other).toEqual(tools.servers[1]);
@@ -51,22 +61,33 @@ describe("withWorkingDirectory", () => {
   });
 
   it("replaces a header left by an earlier folder", () => {
-    const once = withWorkingDirectory(tools, "/home/ada/a");
-    const twice = withWorkingDirectory(once, "/home/ada/b");
+    const once = withWorkingDirectory(tools, {
+      workingDirectory: "/home/ada/a",
+      thread: "thread-a",
+    });
+    const twice = withWorkingDirectory(once, {
+      workingDirectory: "/home/ada/b",
+      thread: "thread-b",
+    });
     const headers =
       twice.servers[0]?.transport.type === "http" ? twice.servers[0].transport.headers : [];
-    expect(headers.filter((header) => header.name === WORKING_DIRECTORY_HEADER)).toEqual([
+    expect(headers.filter((header) => header.name.startsWith("Codeitoris-"))).toEqual([
       { name: WORKING_DIRECTORY_HEADER, value: "/home/ada/b", sensitive: false },
+      { name: THREAD_HEADER, value: "thread-b", sensitive: false },
     ]);
   });
 
   it("leaves out a folder a header cannot carry", () => {
-    expect(withWorkingDirectory(tools, "/home/zoë/repo")).toBe(tools);
+    expect(withWorkingDirectory(tools, { workingDirectory: "/home/zoë/repo", thread: null })).toBe(
+      tools,
+    );
   });
 
   it("changes nothing without a Codeitoris entry", () => {
     const without = agentTools([tools.servers[1]!], []);
-    expect(withWorkingDirectory(without, "/repo")).toBe(without);
+    expect(withWorkingDirectory(without, { workingDirectory: "/repo", thread: null })).toBe(
+      without,
+    );
   });
 });
 
@@ -139,10 +160,10 @@ describe("withCodeitorisMcpServer", () => {
 
   effectIt.effect("opens a backend session for the thread's folder while signed in", () =>
     Effect.gen(function* () {
-      const opened: Array<string> = [];
+      const opened: Array<SessionPlace> = [];
       const done = yield* Deferred.make<void>();
-      const opener = (_: unknown, folder: string) =>
-        Effect.sync(() => opened.push(folder)).pipe(
+      const opener = (_: unknown, place: SessionPlace) =>
+        Effect.sync(() => opened.push(place)).pipe(
           Effect.andThen(Deferred.succeed(done, void 0)),
           Effect.asVoid,
         );
@@ -155,7 +176,7 @@ describe("withCodeitorisMcpServer", () => {
       const result = yield* resolveFor(inFolder("/in"));
       yield* Deferred.await(done);
 
-      expect(opened).toEqual(["/in"]);
+      expect(opened).toEqual([{ workingDirectory: "/in", thread: "thread-1" }]);
       const [codeitoris] = result.servers;
       expect(codeitoris?.transport.type === "http" && codeitoris.transport.headers).toContainEqual({
         name: WORKING_DIRECTORY_HEADER,

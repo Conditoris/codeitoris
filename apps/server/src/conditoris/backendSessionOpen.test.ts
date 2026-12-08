@@ -8,7 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { gitHubRepositoryName, openBackendSession, toolCallFailure } from "./backendSessionOpen.ts";
-import { WORKING_DIRECTORY_HEADER } from "./codeitorisMcpServer.ts";
+import { THREAD_HEADER, WORKING_DIRECTORY_HEADER } from "./codeitorisMcpServer.ts";
 
 describe("gitHubRepositoryName", () => {
   it("reads owner/name from GitHub remotes in every form git accepts", () => {
@@ -119,7 +119,10 @@ describe("openBackendSession", () => {
   effectIt.effect("calls session_open as the agent would, with the folder's repository", () =>
     Effect.gen(function* () {
       const { requests, backend } = recordBackend();
-      yield* openBackendSession(backend, "/work/codeitoris").pipe(
+      yield* openBackendSession(backend, {
+        workingDirectory: "/work/codeitoris",
+        thread: "thread-1",
+      }).pipe(
         Effect.provideService(
           ProcessRunner.ProcessRunner,
           stubGit({
@@ -139,6 +142,7 @@ describe("openBackendSession", () => {
         accept: "application/json, text/event-stream",
         "content-type": "application/json",
         [WORKING_DIRECTORY_HEADER.toLowerCase()]: "/work/codeitoris",
+        [THREAD_HEADER.toLowerCase()]: "thread-1",
       });
       expect(request?.body).toEqual({
         jsonrpc: "2.0",
@@ -167,7 +171,7 @@ describe("openBackendSession", () => {
       yield* fileSystem.makeDirectory(path.join(folder, "notes"));
 
       const { requests, backend } = recordBackend();
-      yield* openBackendSession(backend, folder).pipe(
+      yield* openBackendSession(backend, { workingDirectory: folder, thread: null }).pipe(
         Effect.provideService(
           ProcessRunner.ProcessRunner,
           stubGit({
@@ -187,7 +191,7 @@ describe("openBackendSession", () => {
       const { requests, backend } = recordBackend();
       const repos = { "/work/mirror": { origin: "https://gitlab.com/conditoris/mirror" } };
       for (const folder of [empty, "/work/mirror"]) {
-        yield* openBackendSession(backend, folder).pipe(
+        yield* openBackendSession(backend, { workingDirectory: folder, thread: null }).pipe(
           Effect.provideService(ProcessRunner.ProcessRunner, stubGit(repos)),
         );
       }

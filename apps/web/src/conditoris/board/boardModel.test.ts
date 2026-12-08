@@ -9,7 +9,7 @@ import {
   peopleLine,
   sessionLabel,
   shortAge,
-  taskIdForFolder,
+  taskIdForThread,
   taskPresentation,
   whereLine,
   withoutTask,
@@ -157,15 +157,24 @@ describe("row details", () => {
   });
 });
 
-describe("taskIdForFolder", () => {
-  it("finds the task of this machine's own session in the folder", () => {
-    const base = { memberId: you.id, memberName: you.name, device: "desktop", status: "idle" };
+describe("taskIdForThread", () => {
+  const base = { memberId: you.id, memberName: you.name, device: "desktop", status: "idle" };
+  const at = { lastSeenAt: "", workingDirectory: "D:/work" };
+
+  it("finds the task of the thread's own session among sessions in one folder", () => {
     const sessions = [
-      { ...base, id: "a", lastSeenAt: "", mine: false, workingDirectory: "D:/work", taskId: "x" },
-      { ...base, id: "b", lastSeenAt: "", mine: true, workingDirectory: "D:/work", taskId: "t1" },
+      { ...base, ...at, id: "a", mine: false, taskId: "x", thread: "thread-1" },
+      { ...base, ...at, id: "b", mine: true, taskId: "t1", thread: "thread-1" },
+      { ...base, ...at, id: "c", mine: true, taskId: "t2", thread: "thread-2" },
     ];
-    expect(taskIdForFolder(sessions, "D:/work")).toBe("t1");
-    expect(taskIdForFolder(sessions, "D:/other")).toBeNull();
+    expect(taskIdForThread(sessions, "D:/work", "thread-2")).toBe("t2");
+    expect(taskIdForThread(sessions, "D:/work", "thread-3")).toBeNull();
+    expect(taskIdForThread(sessions, "D:/other", "thread-1")).toBeNull();
+  });
+
+  it("falls back to a folder session opened before threads had keys", () => {
+    const sessions = [{ ...base, ...at, id: "b", mine: true, taskId: "t1" }];
+    expect(taskIdForThread(sessions, "D:/work", "thread-1")).toBe("t1");
   });
 });
 

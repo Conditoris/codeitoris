@@ -10,6 +10,22 @@ import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 
 export const WORKING_DIRECTORY_HEADER = "Codeitoris-Working-Directory";
+/** Names the thread, so threads that share a folder are separate backend sessions and tasks. */
+export const THREAD_HEADER = "Codeitoris-Thread";
+
+/** Where a thread's agent works, as the backend tells its sessions apart. */
+export interface SessionPlace {
+  readonly workingDirectory: string;
+  readonly thread: string | null;
+}
+
+/** The headers that name a session's place on `/mcp`. */
+export function placeHeaders(place: SessionPlace): Record<string, string> {
+  return {
+    [WORKING_DIRECTORY_HEADER]: place.workingDirectory,
+    ...(place.thread === null ? {} : { [THREAD_HEADER]: place.thread }),
+  };
+}
 
 /** The entry that gives every Claude session the backend's tools, as this machine's session. */
 export function codeitorisMcpServer(baseUrl: URL, token: string): McpServerConfig {
@@ -28,12 +44,30 @@ const SENDABLE_PATH = /^[\x20-\x7e]+$/;
 
 export const isSendablePath = (path: string): boolean => SENDABLE_PATH.test(path);
 
-/** The Codeitoris entry with the folder the thread's agent works in, so its tools need no session id. */
+/** The place with its thread dropped when the thread can't go in a header. */
+function sendablePlace(place: SessionPlace): SessionPlace {
+  return place.thread === null || SENDABLE_PATH.test(place.thread)
+    ? place
+    : { ...place, thread: null };
+}
+
+/**
+ * The Codeitoris entry with the folder the thread's agent works in and the thread itself, so its
+ * tools need no session id and the thread gets a session and task of its own.
+ */
 export function withWorkingDirectory(
   tools: McpProviderSessionTools,
-  workingDirectory: string,
+  place: SessionPlace,
 ): McpProviderSessionTools {
-  if (!SENDABLE_PATH.test(workingDirectory)) return tools;
+  if (!SENDABLE_PATH.test(place.workingDirectory)) return tools;
+  const placeHeaderNames = new Set(
+    [WORKING_DIRECTORY_HEADER, THREAD_HEADER].map((name) => name.toLowerCase()),
+  );
+  const headers = Object.entries(placeHeaders(sendablePlace(place))).map(([name, value]) => ({
+    name,
+    value,
+    sensitive: false,
+  }));
   let changed = false;
   const servers = tools.servers.map((server): ResolvedMcpServer => {
     if (server.name !== CODEITORIS_MCP_SERVER || server.transport.type !== "http") return server;
@@ -44,9 +78,9 @@ export function withWorkingDirectory(
         ...server.transport,
         headers: [
           ...server.transport.headers.filter(
-            (header) => header.name.toLowerCase() !== WORKING_DIRECTORY_HEADER.toLowerCase(),
+            (header) => !placeHeaderNames.has(header.name.toLowerCase()),
           ),
-          { name: WORKING_DIRECTORY_HEADER, value: workingDirectory, sensitive: false },
+          ...headers,
         ],
       },
     };
@@ -62,7 +96,7 @@ export interface CodeitorisSession {
 /** Registers a thread's session with the backend. Never fails. */
 export type OpenBackendSession = (
   session: CodeitorisSession,
-  workingDirectory: string,
+  place: SessionPlace,
 ) => Effect.Effect<void>;
 
 // ProviderSessionManager is upstream and its layer takes no fork services, so the connection
@@ -120,8 +154,9 @@ export const withCodeitorisMcpServer = Effect.fn("Codeitoris.withMcpServer")(fun
     Effect.orElseSucceed(() => null),
   );
   if (folder === null || !SENDABLE_PATH.test(folder)) return tools;
-  yield* Effect.forkDetach(openSession(session, folder));
-  return withWorkingDirectory(tools, folder);
+  const place = sendablePlace({ workingDirectory: folder, thread: threadId });
+  yield* Effect.forkDetach(openSession(session, place));
+  return withWorkingDirectory(tools, place);
 });
 
 /** The thread's worktree, or else its project's folder. */
