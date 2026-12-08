@@ -85,13 +85,22 @@ describe("openBackendSession", () => {
         return Effect.succeed(output(answers[command.join(" ")] ?? null));
       },
     });
+
+  const headersOf = (init: RequestInit | undefined) => {
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers).forEach((value, name) => {
+      headers[name] = value;
+    });
+    return headers;
+  };
+
   /** The backend as seen by the requests it gets: `session_open` succeeds every time. */
   const recordBackend = () => {
-    const requests: Array<{ url: string; headers: Headers; body: unknown }> = [];
+    const requests: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
     const fetchStub = (async (url: string | URL | Request, init?: RequestInit) => {
       requests.push({
         url: String(url),
-        headers: new Headers(init?.headers),
+        headers: headersOf(init),
         body: JSON.parse(String(init?.body)),
       });
       return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [] } });
@@ -115,7 +124,7 @@ describe("openBackendSession", () => {
       Effect.andThen(() => {
         const [request] = requests;
         expect(request?.url).toBe("https://backend.example.com/base/mcp");
-        expect(Object.fromEntries(request?.headers ?? [])).toEqual({
+        expect(request?.headers).toEqual({
           authorization: "Bearer secret",
           accept: "application/json, text/event-stream",
           "content-type": "application/json",
