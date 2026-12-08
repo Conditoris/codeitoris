@@ -85,6 +85,19 @@ export const LearningDetailView = Schema.Struct({
 });
 export type LearningDetailView = typeof LearningDetailView.Type;
 
+/** What recording a learning gave: `preview` for a dry run, `duplicate` when a live one already says it. */
+export const RecordedView = Schema.Struct({
+  outcome: Schema.Literals(["recorded", "duplicate", "preview"]),
+  id: optional(Schema.String),
+  scope: Schema.String,
+  text: Schema.String,
+  masked: Schema.Boolean,
+  priority: optional(Schema.Number),
+  secondLook: optional(Schema.String),
+  note: Schema.String,
+});
+export type RecordedView = typeof RecordedView.Type;
+
 export const ProjectUsageView = Schema.Struct({
   project: Schema.String,
   sessions: Schema.Number,

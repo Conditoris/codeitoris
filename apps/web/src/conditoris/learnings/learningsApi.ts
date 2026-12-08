@@ -1,4 +1,9 @@
-import { LearningDetailView, LearningView, ProjectUsageView } from "@conditoris/client/memory";
+import {
+  LearningDetailView,
+  LearningView,
+  ProjectUsageView,
+  RecordedView,
+} from "@conditoris/client/memory";
 import * as Schema from "effect/Schema";
 
 import { CodeitorisApiError, callBackend, decodeWith } from "../codeitorisApi";
@@ -6,9 +11,27 @@ import { CodeitorisApiError, callBackend, decodeWith } from "../codeitorisApi";
 const decodeList = decodeWith(Schema.decodeUnknownSync(Schema.Array(LearningView)));
 const decodeOne = decodeWith(Schema.decodeUnknownSync(LearningView));
 const decodeDetail = decodeWith(Schema.decodeUnknownSync(LearningDetailView));
+const decodeRecorded = decodeWith(Schema.decodeUnknownSync(RecordedView));
 const decodeUsage = decodeWith(Schema.decodeUnknownSync(Schema.Array(ProjectUsageView)));
 const nothing = () => undefined;
 const isApiError = Schema.is(CodeitorisApiError);
+
+/** Where a learning applies, as the record and move routes take it. */
+export interface ScopeRequest {
+  readonly level: "global" | "network" | "repo" | "module" | "personal";
+  readonly network?: string;
+  readonly repo?: string;
+  readonly paths: ReadonlyArray<string>;
+}
+
+export type LearningKind = "rule" | "fact" | "howto" | "correction";
+
+export interface RecordRequest extends ScopeRequest {
+  readonly kind: LearningKind;
+  readonly text: string;
+  readonly rationale?: string;
+  readonly triggers: ReadonlyArray<string>;
+}
 
 export type LearningStatusFilter = "live" | "vetoed" | "superseded";
 
@@ -38,6 +61,10 @@ export const learningsApi = {
         throw error;
       },
     ),
+  record: (request: RecordRequest, dryRun: boolean) =>
+    callBackend("POST", "/learnings", decodeRecorded, { body: { ...request, dryRun } }),
+  moveToTeam: (id: string, scope: ScopeRequest) =>
+    callBackend("POST", path(id, "/scope"), decodeOne, { body: scope }),
   detail: (id: string) => callBackend("GET", path(id), decodeDetail),
   veto: (id: string, reason: string) =>
     callBackend("POST", path(id, "/veto"), decodeDetail, { body: { reason } }),

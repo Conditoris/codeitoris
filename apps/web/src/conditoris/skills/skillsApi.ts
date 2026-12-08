@@ -16,6 +16,9 @@ const decodeHistory = decodeWith(Schema.decodeUnknownSync(SkillHistoryView));
 const decodeSummaries = decodeWith(Schema.decodeUnknownSync(Schema.Array(ProposalSummaryView)));
 const decodeProposal = decodeWith(Schema.decodeUnknownSync(ProposalView));
 
+/** The backend's most per call. Its default of 100 would hide open proposals past that. */
+const PROPOSALS_LIMIT = "500";
+
 const skillPath = (id: string, rest = "") => `/skills/${encodeURIComponent(id)}${rest}`;
 const proposalPath = (id: string, rest = "") =>
   `/skills/proposals/${encodeURIComponent(id)}${rest}`;
@@ -52,7 +55,9 @@ export const skillsApi = {
   suspend: (id: string, reason: string) =>
     callBackend("POST", skillPath(id, "/suspend"), decodeSkill, { body: { reason } }),
   proposals: (state: "open" | "accepted" | "rejected" | "withdrawn") =>
-    callBackend("GET", "/skills/proposals", decodeSummaries, { query: { state } }),
+    callBackend("GET", "/skills/proposals", decodeSummaries, {
+      query: { state, limit: PROPOSALS_LIMIT },
+    }),
   proposal: (id: string) => callBackend("GET", proposalPath(id), decodeProposal),
   propose: (request: ProposeRequest) =>
     callBackend("POST", "/skills/proposals", decodeProposal, { body: request }),

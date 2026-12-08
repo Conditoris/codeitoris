@@ -17,6 +17,8 @@ import { loadMemberAccess } from "../memberAccess";
 import { useAction } from "../useAction";
 import { useBackendData } from "../useBackendData";
 import { LearningDetail } from "./LearningDetail";
+import { scopeChoices } from "./learningScope";
+import { RecordLearningPanel } from "./RecordLearningPanel";
 import { LIST_LIMIT, learningsApi } from "./learningsApi";
 import { authorLabel, matchesSearch, PRIORITY_SHORT, usesLabel } from "./learningPresentation";
 
@@ -34,6 +36,8 @@ const loadPage = () =>
     learningsApi.suggestions().catch(() => null),
   ]).then(([member, live, vetoed, superseded, personal, waiting, usage, suggestions]) => ({
     access: member.access,
+    recordChoices: scopeChoices(member.access, member.networks, member.projects, true),
+    moveChoices: scopeChoices(member.access, member.networks, member.projects, false),
     live,
     vetoed,
     superseded,
@@ -172,7 +176,12 @@ function UsageSummary({ usage }: { readonly usage: ReadonlyArray<ProjectUsageVie
 function Learnings({ data, reload }: { readonly data: PageData; readonly reload: () => void }) {
   const [filter, setFilter] = useState<ListFilter>("team");
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelected] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const setSelectedId = (id: string | null) => {
+    setRecording(false);
+    setSelected(id);
+  };
   const shown = listFor(data, filter).filter((learning) => matchesSearch(learning, query));
   const personal = data.personal.filter((learning) => matchesSearch(learning, query));
   const mineCount = data.live.filter((learning) => learning.mine).length;
@@ -182,7 +191,21 @@ function Learnings({ data, reload }: { readonly data: PageData; readonly reload:
       <ScrollArea className="min-h-0 flex-1">
         <WorkspacePageContainer width="wide" className="gap-7">
           <div className="flex flex-col gap-1">
-            <h2 className="font-semibold text-xl">What the agents have learned</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-semibold text-xl">What the agents have learned</h2>
+              {data.recordChoices.levels.length === 0 ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSelected(null);
+                    setRecording(true);
+                  }}
+                >
+                  Record a learning
+                </Button>
+              )}
+            </div>
             <p className="text-muted-foreground text-sm">
               Agents write these down as they work, and sessions working in the same place read
               them. Anyone who can see a learning can veto it.
@@ -266,7 +289,7 @@ function Learnings({ data, reload }: { readonly data: PageData; readonly reload:
                   </EmptyTitle>
                   <EmptyDescription>
                     {query.trim() === ""
-                      ? "Agents record learnings from their sessions with learning_record."
+                      ? "Agents record learnings from their sessions, and members record them here."
                       : "Try fewer words, or another list."}
                   </EmptyDescription>
                 </EmptyHeader>
@@ -309,11 +332,19 @@ function Learnings({ data, reload }: { readonly data: PageData; readonly reload:
           <UsageSummary usage={data.usage} />
         </WorkspacePageContainer>
       </ScrollArea>
-      {selectedId === null ? null : (
+      {recording ? (
+        <RecordLearningPanel
+          choices={data.recordChoices}
+          onRecorded={reload}
+          onOpen={setSelectedId}
+          onClose={() => setRecording(false)}
+        />
+      ) : selectedId === null ? null : (
         <LearningDetail
           key={selectedId}
           id={selectedId}
           access={data.access}
+          moveChoices={data.moveChoices}
           onChanged={reload}
           onOpen={setSelectedId}
           onClose={() => setSelectedId(null)}

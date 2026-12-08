@@ -1,5 +1,10 @@
 import type { CodeitorisStatus } from "@conditoris/client/localApi";
-import type { LearningView, ProposalView, SkillView } from "@conditoris/client/memory";
+import type {
+  LearningView,
+  ProposalView,
+  RecordedView,
+  SkillView,
+} from "@conditoris/client/memory";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -10,6 +15,9 @@ import { render } from "../../test/render";
 const state = vi.hoisted(() => ({
   capability: "view" as "view" | "develop",
   vote: vi.fn<(id: string, vote: unknown) => Promise<never>>(),
+  record: vi.fn<(request: unknown, dryRun: boolean) => Promise<RecordedView>>(),
+  move: vi.fn<(id: string, scope: unknown) => Promise<never>>(),
+  personal: [] as LearningView[],
 }));
 
 vi.mock(import("~/components/ui/sidebar"), async (original) => ({
@@ -22,7 +30,7 @@ vi.mock(import("./memberAccess"), async (original) => {
     ...actual,
     loadMemberAccess: async () => {
       const networks = [{ slug: "north", displayName: "North", capability: state.capability }];
-      return { access: actual.memberAccess(networks, []), networks };
+      return { access: actual.memberAccess(networks, []), networks, projects: [] };
     },
   };
 });
@@ -52,11 +60,16 @@ vi.mock(import("./learnings/learningsApi"), async (original) => {
     learningsApi: {
       ...actual.learningsApi,
       list: async (status: string) => (status === "live" ? [learning] : []),
-      personal: async () => [],
+      personal: async () => state.personal,
       secondLook: async () => [],
       usage: async () => [],
       suggestions: async () => ({ on: false, reason: "No model key is set." }) as const,
-      detail: async () => ({ learning, chain: [learning] }),
+      detail: async (id: string) => {
+        const found = [learning, ...state.personal].find((item) => item.id === id) ?? learning;
+        return { learning: found, chain: [found] };
+      },
+      record: (request: unknown, dryRun: boolean) => state.record(request, dryRun),
+      moveToTeam: (id: string, scope: unknown) => state.move(id, scope),
     },
   };
 });
@@ -118,6 +131,7 @@ vi.mock(import("./codeitorisApi"), async (original) => {
   return { ...actual, codeitorisApi: { ...actual.codeitorisApi, skillDisk: async () => [] } };
 });
 
+import { CodeitorisApiError } from "./codeitorisApi";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { LearningsPage } from "./learnings/LearningsPage";
 import { SkillsPage } from "./skills/SkillsPage";
@@ -129,8 +143,33 @@ const signedIn: CodeitorisStatus = {
   signIn: { phase: "idle" },
 };
 
-function renderAs(capability: "view" | "develop", element: ReactNode) {
+const recorded = (outcome: RecordedView["outcome"], masked = false): RecordedView => ({
+  outcome,
+  id: outcome === "preview" ? null : "l9",
+  scope: "North",
+  text: "Deploy with the [secret] token from the vault.",
+  masked,
+  note: "",
+});
+
+async function fillLearning() {
+  await userEvent.click(page.getByRole("button", { name: "Record a learning" }));
+  await userEvent.fill(
+    page.getByLabelText("The learning"),
+    "Deploy with the token from the vault.",
+  );
+  await userEvent.click(page.getByRole("button", { name: "Preview" }));
+}
+
+function renderAs(
+  capability: "view" | "develop",
+  element: ReactNode,
+  personal: LearningView[] = [],
+) {
   state.capability = capability;
+  state.personal = personal;
+  state.record.mockReset();
+  state.move.mockReset();
   useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
   return render(element);
 }
@@ -149,6 +188,74 @@ describe("LearningsPage", () => {
     await using _screen = await renderAs("develop", <LearningsPage />);
     await userEvent.click(page.getByRole("button", { name: /The spawn shop reloads/ }));
     await expect.element(page.getByRole("combobox")).toBeVisible();
+  });
+});
+
+describe("Recording a learning", () => {
+  it("is not offered to a view-only member", async () => {
+    await using _screen = await renderAs("view", <LearningsPage />);
+    await expect.element(page.getByText(/The spawn shop reloads/)).toBeVisible();
+    expect(page.getByRole("button", { name: "Record a learning" }).query()).toBeNull();
+  });
+
+  it("previews the masked text before it saves anything", async () => {
+    await using _screen = await renderAs("develop", <LearningsPage />);
+    state.record.mockImplementation(async (_request, dryRun) =>
+      recorded(dryRun ? "preview" : "recorded", true),
+    );
+    await fillLearning();
+    await expect.element(page.getByText("Part of it was masked")).toBeVisible();
+    expect(state.record).toHaveBeenCalledTimes(1);
+    expect(state.record.mock.calls[0]?.[1]).toBe(true);
+    await userEvent.click(page.getByRole("button", { name: "Record it" }));
+    await expect.element(page.getByRole("heading", { name: "Recorded" })).toBeVisible();
+    expect(state.record.mock.calls[1]?.[1]).toBe(false);
+  });
+
+  it("says plainly when the text still holds a secret, and when the hourly cap is hit", async () => {
+    await using _screen = await renderAs("develop", <LearningsPage />);
+    state.record.mockRejectedValueOnce(
+      new CodeitorisApiError({ status: 400, code: "learning.secret", detail: "Remove the key." }),
+    );
+    await fillLearning();
+    await expect.element(page.getByText("This still looks like a secret")).toBeVisible();
+    state.record.mockRejectedValueOnce(
+      new CodeitorisApiError({ status: 429, code: null, detail: "Try again later." }),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Preview" }));
+    await expect.element(page.getByText("You reached the hourly limit")).toBeVisible();
+  });
+
+  it("moves a personal learning to the team", async () => {
+    const mine: LearningView = {
+      ...learning,
+      id: "p1",
+      scope: { level: "personal", label: "Personal" },
+      text: "I like small commits.",
+      priority: 1,
+      mine: true,
+    };
+    await using _screen = await renderAs("develop", <LearningsPage />, [mine]);
+    state.move.mockRejectedValue(new Error("Someone moved it first."));
+    await userEvent.click(page.getByRole("button", { name: /I like small commits/ }));
+    await userEvent.click(page.getByRole("button", { name: "Move to team" }));
+    await userEvent.click(page.getByRole("button", { name: "Move", exact: true }));
+    expect(state.move).toHaveBeenCalledWith("p1", { level: "global", paths: [] });
+    await expect.element(page.getByText("Someone moved it first.")).toBeVisible();
+  });
+
+  it("does not offer a view-only member the move", async () => {
+    const mine: LearningView = {
+      ...learning,
+      id: "p1",
+      scope: { level: "personal", label: "Personal" },
+      text: "I like small commits.",
+      mine: true,
+    };
+    await using _screen = await renderAs("view", <LearningsPage />, [mine]);
+    await userEvent.click(page.getByRole("button", { name: /I like small commits/ }));
+    await expect.element(page.getByRole("button", { name: "Edit" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Move to team" }).query()).toBeNull();
   });
 });
 

@@ -23,7 +23,9 @@ import { describeAge } from "../connectionPresentation";
 import { holds, learningProject, type MemberAccess } from "../memberAccess";
 import { useAction } from "../useAction";
 import { useBackendData } from "../useBackendData";
-import { learningsApi } from "./learningsApi";
+import { learningsApi, type ScopeRequest } from "./learningsApi";
+import { emptyScope, type ScopeChoices, scopeRequest } from "./learningScope";
+import { ScopeFields } from "./ScopeFields";
 import {
   authorLabel,
   chainVerb,
@@ -33,7 +35,7 @@ import {
   usesLabel,
 } from "./learningPresentation";
 
-type DetailAction = "confirm" | "priority" | "veto" | "edit" | "delete";
+type DetailAction = "confirm" | "priority" | "veto" | "edit" | "delete" | "move";
 
 function ErrorLine({ message }: { readonly message: string | null }) {
   if (message === null) return null;
@@ -197,18 +199,74 @@ function VetoForm({
   );
 }
 
+function MoveToTeamForm({
+  choices,
+  action,
+  onMove,
+  onCancel,
+}: {
+  readonly choices: ScopeChoices;
+  readonly action: ReturnType<typeof useAction<DetailAction>>;
+  readonly onMove: (scope: ScopeRequest) => void;
+  readonly onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(() => emptyScope(choices));
+  const request = scopeRequest(draft);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (request.ok) onMove(request.scope);
+  };
+  return (
+    <form className="flex flex-col gap-3 border-t pt-4" onSubmit={submit}>
+      <div className="flex flex-col gap-1">
+        <span className="font-semibold text-sm">Move to the team</span>
+        <span className="text-muted-foreground text-xs">
+          The team sees it from then on and can veto it. It starts by loading on its triggers.
+        </span>
+      </div>
+      <ScopeFields idPrefix="move" choices={choices} draft={draft} onChange={setDraft} />
+      {request.ok ? null : <span className="text-muted-foreground text-xs">{request.reason}</span>}
+      <ErrorLine message={action.errorFor("move")} />
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={action.pending === "move" || !request.ok}>
+          {action.pending === "move" ? <Spinner /> : null}
+          Move
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function PersonalControls({
   learning,
+  moveChoices,
   action,
   onSave,
   onDelete,
+  onMove,
 }: {
   readonly learning: LearningView;
+  readonly moveChoices: ScopeChoices;
   readonly action: ReturnType<typeof useAction<DetailAction>>;
   readonly onSave: (text: string) => Promise<boolean>;
   readonly onDelete: () => void;
+  readonly onMove: (scope: ScopeRequest) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  if (moving) {
+    return (
+      <MoveToTeamForm
+        choices={moveChoices}
+        action={action}
+        onMove={onMove}
+        onCancel={() => setMoving(false)}
+      />
+    );
+  }
   if (draft === null) {
     return (
       <div className="flex flex-col gap-2 border-t pt-4">
@@ -219,6 +277,11 @@ function PersonalControls({
           <Button size="sm" variant="outline" onClick={() => setDraft(learning.text)}>
             Edit
           </Button>
+          {moveChoices.levels.length === 0 ? null : (
+            <Button size="sm" variant="outline" onClick={() => setMoving(true)}>
+              Move to team
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost-destructive"
@@ -302,6 +365,7 @@ function Provenance({ learning }: { readonly learning: LearningView }) {
 function DetailBody({
   detail,
   access,
+  moveChoices,
   onChanged,
   onOpen,
   onReplaced,
@@ -309,6 +373,7 @@ function DetailBody({
 }: {
   readonly detail: LearningDetailView;
   readonly access: MemberAccess;
+  readonly moveChoices: ScopeChoices;
   readonly onChanged: () => void;
   readonly onOpen: (id: string) => void;
   readonly onReplaced: () => void;
@@ -414,7 +479,11 @@ function DetailBody({
       {live && personal && learning.mine ? (
         <PersonalControls
           learning={learning}
+          moveChoices={moveChoices}
           action={action}
+          onMove={(scope) =>
+            void action.run("move", () => learningsApi.moveToTeam(learning.id, scope)).then(changed)
+          }
           onSave={(text) =>
             action.run("edit", () => learningsApi.editPersonal(learning.id, text)).then(changed)
           }
@@ -439,12 +508,14 @@ function DetailBody({
 export function LearningDetail({
   id,
   access,
+  moveChoices,
   onChanged,
   onOpen,
   onClose,
 }: {
   readonly id: string;
   readonly access: MemberAccess;
+  readonly moveChoices: ScopeChoices;
   readonly onChanged: () => void;
   readonly onOpen: (id: string) => void;
   readonly onClose: () => void;
@@ -484,6 +555,7 @@ export function LearningDetail({
             <DetailBody
               detail={state.data}
               access={access}
+              moveChoices={moveChoices}
               onChanged={onChanged}
               onOpen={onOpen}
               onReplaced={() => void reload()}
