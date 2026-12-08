@@ -81,10 +81,13 @@ export function skillScopeLabel(scope: string): string {
 const decodeNetworks = decodeWith(Schema.decodeUnknownSync(Schema.Array(NetworkView)));
 const decodeProjects = decodeWith(Schema.decodeUnknownSync(Schema.Array(ProjectView)));
 
+/** The catalogue's projects, with the repositories each owns. */
+export const loadCatalogProjects = () => callBackend("GET", "/catalog/projects", decodeProjects);
+
 export const loadMemberAccess = () =>
   Promise.all([
     callBackend("GET", "/catalog/networks", decodeNetworks),
-    callBackend("GET", "/catalog/projects", decodeProjects),
+    loadCatalogProjects(),
   ]).then(([networks, projects]) => ({
     access: memberAccess(networks, projects),
     networks,
