@@ -372,7 +372,7 @@ export function CodeitorisPage() {
         </WorkspacePageHeader>
         <ScrollArea className="min-h-0 flex-1">
           <WorkspacePageContainer className="gap-8">
-            {status === null && loadError !== null ? (
+            {loadError !== null ? (
               <Alert variant="warning">
                 <AlertTitle>Codeitoris could not read its status</AlertTitle>
                 <AlertDescription>{loadError}</AlertDescription>

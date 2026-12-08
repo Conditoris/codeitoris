@@ -47,11 +47,16 @@ function apiError(status: number, body: unknown): CodeitorisApiError {
   });
 }
 
-function send(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+function send(
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+  query?: Record<string, string>,
+): Promise<unknown> {
   return Effect.runPromise(
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
-      const base = HttpClientRequest.make(method)(resolvePrimaryEnvironmentHttpUrl(path));
+      const base = HttpClientRequest.make(method)(resolvePrimaryEnvironmentHttpUrl(path, query));
       const request = body === undefined ? base : HttpClientRequest.bodyJsonUnsafe(base, body);
       const response = yield* client
         .execute(request)
@@ -87,7 +92,9 @@ const proxied = (path: string) => `${LOCAL_PROXY_PREFIX}${path}`;
 
 export const codeitorisApi = {
   status: (refresh = false) =>
-    send("GET", local(refresh ? "/status?refresh=1" : "/status")).then(decodeStatus),
+    send("GET", local("/status"), undefined, refresh ? { refresh: "1" } : undefined).then(
+      decodeStatus,
+    ),
   setBackendUrl: (url: string | null) =>
     send("POST", local("/backend"), { url }).then(decodeStatus),
   startSignIn: (returnTo?: SignInReturnTo) =>
@@ -102,9 +109,9 @@ export const codeitorisApi = {
   signOut: () => send("POST", local("/sign-out")).then(decodeStatus),
   sessions: () => send("GET", proxied("/auth/sessions")).then(decodeSessions),
   revokeSession: (id: string) =>
-    send("POST", proxied(`/auth/sessions/${encodeURIComponent(id)}?method=DELETE`)).then(
-      () => undefined,
-    ),
+    send("POST", proxied(`/auth/sessions/${encodeURIComponent(id)}`), undefined, {
+      method: "DELETE",
+    }).then(() => undefined),
   notices: () => send("GET", proxied("/auth/sessions/notices")).then(decodeSessions),
   markNoticesSeen: (through: string) =>
     send("POST", proxied("/auth/sessions/notices/seen"), { through }).then(() => undefined),
