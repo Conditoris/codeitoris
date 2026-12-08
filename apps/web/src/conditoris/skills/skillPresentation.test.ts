@@ -1,4 +1,4 @@
-import type { ProposalView, SkillView } from "@conditoris/client/memory";
+import type { ProposalSummaryView, SkillView } from "@conditoris/client/memory";
 import { describe, expect, it } from "vite-plus/test";
 
 import { canRewrite, diffCounts, diffLines, diskSummary, groupSkills } from "./skillPresentation";
@@ -16,28 +16,24 @@ const skill = (overrides: Partial<SkillView> = {}): SkillView => ({
   ...overrides,
 });
 
-const proposal = (id: string, overrides: Partial<ProposalView> = {}): ProposalView => ({
-  summary: {
-    id,
-    kind: "new",
-    name: id,
-    description: "d",
-    scope: "global",
-    state: "open",
-    revision: 1,
-    authorName: "Rosa",
-    byAgent: false,
-    seed: false,
-    createdAt: "2026-12-01T00:00:00Z",
-    updatedAt: "2026-12-01T00:00:00Z",
-  },
-  body: "",
-  rationale: "",
-  diff: "",
-  commands: [],
-  votes: [],
-  revisions: [],
-  discussion: [],
+const proposal = (
+  id: string,
+  overrides: Partial<ProposalSummaryView> = {},
+): ProposalSummaryView => ({
+  id,
+  kind: "new",
+  name: id,
+  description: "d",
+  scope: "global",
+  state: "open",
+  revision: 1,
+  authorName: "Rosa",
+  authorId: "rosa",
+  myVote: null,
+  byAgent: false,
+  seed: false,
+  createdAt: "2026-12-01T00:00:00Z",
+  updatedAt: "2026-12-01T00:00:00Z",
   ...overrides,
 });
 
@@ -58,6 +54,12 @@ describe("diffLines", () => {
       },
     ]);
     expect(diffCounts(lines)).toEqual({ added: 1, removed: 1 });
+  });
+
+  it("skips the no-newline marker, which is not a line of the file", () => {
+    const lines = diffLines("@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n");
+    expect(diffCounts(lines)).toEqual({ added: 1, removed: 1 });
+    expect(lines.at(-1)).toEqual({ kind: "add", text: "new", oldLine: null, newLine: 1 });
   });
 
   it("reads an empty diff as no lines", () => {
@@ -87,25 +89,38 @@ describe("groupSkills", () => {
         skill({ id: "d", status: "retired" }),
       ],
       [proposal("waiting"), voted, proposal("not-mine")],
-      (candidate) => candidate.summary.id !== "not-mine",
+      (candidate) => candidate.id !== "not-mine",
     );
-    expect(groups.waitingOnYou.map((item) => item.summary.id)).toEqual(["waiting"]);
-    expect(groups.open.map((item) => item.summary.id)).toEqual(["voted", "not-mine"]);
+    expect(groups.waitingOnYou.map((item) => item.id)).toEqual(["waiting"]);
+    expect(groups.open.map((item) => item.id)).toEqual(["voted", "not-mine"]);
     expect(groups.active.map((item) => item.name)).toEqual(["a-skill", "b-skill"]);
     expect(groups.suspended.map((item) => item.id)).toEqual(["c"]);
     expect(groups.retired.map((item) => item.id)).toEqual(["d"]);
+  });
+
+  it("claims no proposal waits on the member when the backend does not say how they voted", () => {
+    const { myVote: _, ...older } = proposal("older");
+    const groups = groupSkills([], [older], () => true);
+    expect(groups.waitingOnYou).toEqual([]);
+    expect(groups.open.map((item) => item.id)).toEqual(["older"]);
   });
 });
 
 describe("canRewrite", () => {
   it("lets the proposer, or anyone with develop on a seed proposal, revise an open one", () => {
-    const mine = proposal("p").summary;
-    expect(canRewrite(mine, "Rosa", false)).toBe(true);
-    expect(canRewrite(mine, "Theo", true)).toBe(false);
+    const mine = proposal("p");
+    expect(canRewrite(mine, "rosa", false)).toBe(true);
+    expect(canRewrite(mine, "theo", true)).toBe(false);
     const seed = { ...mine, seed: true };
-    expect(canRewrite(seed, "Theo", true)).toBe(true);
-    expect(canRewrite(seed, "Theo", false)).toBe(false);
-    expect(canRewrite({ ...mine, state: "accepted" }, "Rosa", true)).toBe(false);
+    expect(canRewrite(seed, "theo", true)).toBe(true);
+    expect(canRewrite(seed, "theo", false)).toBe(false);
+    expect(canRewrite({ ...mine, state: "accepted" }, "rosa", true)).toBe(false);
+  });
+
+  it("offers it to nobody when the author's or the member's id is missing", () => {
+    const { authorId: _, ...older } = proposal("p");
+    expect(canRewrite(older, "rosa", true)).toBe(false);
+    expect(canRewrite(proposal("p"), null, true)).toBe(false);
   });
 });
 

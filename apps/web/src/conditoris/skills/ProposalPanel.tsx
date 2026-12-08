@@ -322,13 +322,13 @@ function Discussion({
 export function ProposalPanel({
   proposal,
   access,
-  memberName,
+  memberId,
   onChanged,
   onRevise,
 }: {
   readonly proposal: ProposalView;
   readonly access: MemberAccess;
-  readonly memberName: string | null;
+  readonly memberId: string | null;
   readonly onChanged: (proposal: ProposalView) => void;
   readonly onRevise: () => void;
 }) {
@@ -336,7 +336,7 @@ export function ProposalPanel({
   const summary = proposal.summary;
   const open = summary.state === "open";
   const canDevelop = holds(access, "develop", skillProject(access, summary.scope));
-  const rewritable = canRewrite(summary, memberName, canDevelop);
+  const rewritable = canRewrite(summary, memberId, canDevelop);
   const tally = summary.tally;
 
   return (

@@ -34,7 +34,7 @@ import {
 } from "../auth/http.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
-import { localRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
+import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const PROBLEM_JSON = "application/problem+json";
@@ -375,8 +375,11 @@ const projectFolders = (projects: Option.Option<ProjectService.ProjectService["S
   });
 
 /** Which skills that reach this member's sessions are on this machine's disk, and where. */
+type LocalRepos = ReturnType<typeof makeLocalRepos>;
+
 const skillDiskRoute = (
-  diskContext: Context.Context<Effect.Services<ReturnType<typeof localRepos>>>,
+  localRepos: LocalRepos,
+  diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
 ) =>
   route(
@@ -406,7 +409,7 @@ const skillDiskRoute = (
 export const routes = Layer.unwrap(
   Effect.gen(function* () {
     const connection = yield* CodeitorisConnection;
-    const diskContext = yield* Effect.context<Effect.Services<ReturnType<typeof localRepos>>>();
+    const diskContext = yield* Effect.context<Effect.Services<ReturnType<LocalRepos>>>();
     const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
     return Layer.mergeAll(
       statusRoute,
@@ -416,7 +419,7 @@ export const routes = Layer.unwrap(
       signInReturnRoute,
       cancelSignInRoute,
       signOutRoute,
-      skillDiskRoute(diskContext, projects),
+      skillDiskRoute(makeLocalRepos(), diskContext, projects),
       proxyRoute,
     ).pipe(HttpRouter.provideRequest(Layer.succeed(CodeitorisConnection, connection)));
   }),

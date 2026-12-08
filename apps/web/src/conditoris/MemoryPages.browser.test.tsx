@@ -83,6 +83,8 @@ const proposal: ProposalView = {
     state: "open",
     revision: 1,
     authorName: "seed",
+    authorId: "seed",
+    myVote: null,
     byAgent: false,
     seed: true,
     tally: { up: 0, down: 0, net: 0, threshold: 2, passes: false, waitingOn: ["2 more up-votes"] },

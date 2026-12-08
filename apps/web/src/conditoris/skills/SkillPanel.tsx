@@ -14,6 +14,7 @@ import { Spinner } from "~/components/ui/spinner";
 
 import { holds, type MemberAccess, skillProject, skillScopeLabel } from "../memberAccess";
 import { useAction } from "../useAction";
+import type { BackendData } from "../useBackendData";
 import { diskSummary, proposalHeading, proposerLabel, usedLabel } from "./skillPresentation";
 import { skillsApi } from "./skillsApi";
 
@@ -32,26 +33,43 @@ const FILE_STATE_LABEL = {
   current: "Up to date",
   missing: "Missing",
   differs: "Differs from the approved text",
+  unknown: "Could not read it",
 } as const;
 
 function OnThisMachine({
   data,
   disk,
+  onRecheck,
 }: {
   readonly data: SkillPanelData;
-  readonly disk: ReadonlyArray<SkillDiskView> | null;
+  readonly disk: BackendData<ReadonlyArray<SkillDiskView>>;
+  readonly onRecheck: () => void;
 }) {
   const skill = data.detail.skill;
   if (skill.status !== "active" || skill.suspension != null) return null;
-  const summary = diskSummary(skill, disk);
+  const summary = diskSummary(skill, disk.kind === "loaded" ? disk.data : null);
   return (
     <section aria-labelledby="on-disk" className="flex flex-col gap-1.5">
-      <h3 id="on-disk" className="font-semibold text-sm">
-        On this machine
-      </h3>
-      {summary.kind === "unknown" ? (
-        <p className="text-muted-foreground text-sm">Codeitoris could not check this machine.</p>
-      ) : summary.kind === "not-yours" ? (
+      <div className="flex items-center justify-between gap-2">
+        <h3 id="on-disk" className="font-semibold text-sm">
+          On this machine
+        </h3>
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          disabled={disk.kind === "loading"}
+          onClick={onRecheck}
+        >
+          Check again
+        </Button>
+      </div>
+      {disk.kind === "loading" ? (
+        <p className="text-muted-foreground text-sm">Checking this machine.</p>
+      ) : disk.kind === "failed" ? (
+        <p className="text-muted-foreground text-sm">
+          Codeitoris could not check this machine. {disk.message}
+        </p>
+      ) : summary.kind === "unknown" ? null : summary.kind === "not-yours" ? (
         <p className="text-muted-foreground text-sm">
           It does not reach your sessions. Skills sync where you hold develop access.
         </p>
@@ -69,7 +87,9 @@ function OnThisMachine({
                     ? "success"
                     : file.state === "missing"
                       ? "warning"
-                      : "error"
+                      : file.state === "differs"
+                        ? "error"
+                        : "secondary"
                 }
               >
                 {FILE_STATE_LABEL[file.state]}
@@ -183,6 +203,7 @@ export function SkillPanel({
   data,
   access,
   disk,
+  onRecheckDisk,
   onOpenProposal,
   onProposeChange,
   onProposeRetire,
@@ -190,7 +211,8 @@ export function SkillPanel({
 }: {
   readonly data: SkillPanelData;
   readonly access: MemberAccess;
-  readonly disk: ReadonlyArray<SkillDiskView> | null;
+  readonly disk: BackendData<ReadonlyArray<SkillDiskView>>;
+  readonly onRecheckDisk: () => void;
   readonly onOpenProposal: (id: string) => void;
   readonly onProposeChange: () => void;
   readonly onProposeRetire: () => void;
@@ -231,7 +253,7 @@ export function SkillPanel({
         </p>
       ) : null}
 
-      <OnThisMachine data={data} disk={disk} />
+      <OnThisMachine data={data} disk={disk} onRecheck={onRecheckDisk} />
 
       <ProposalLinks
         title="Open proposals"

@@ -103,6 +103,23 @@ export const TallyView = Schema.Struct({
 });
 export type TallyView = typeof TallyView.Type;
 
+/** Declared ahead of the summary, which carries the caller's vote. */
+const VoteFields = {
+  memberId: Schema.String,
+  memberName: Schema.String,
+  revision: Schema.Number,
+  up: Schema.Boolean,
+  comment: optional(Schema.String),
+  withdrawn: Schema.Boolean,
+  counts: Schema.Boolean,
+  blocking: Schema.Boolean,
+  at: Schema.String,
+};
+
+/**
+ * `authorId` and `myVote` come from a newer backend. A key that is absent means the backend does
+ * not send it yet; `myVote: null` means the caller has not voted.
+ */
 export const ProposalSummaryView = Schema.Struct({
   id: Schema.String,
   kind: Schema.String,
@@ -113,6 +130,8 @@ export const ProposalSummaryView = Schema.Struct({
   state: Schema.String,
   revision: Schema.Number,
   authorName: Schema.String,
+  authorId: optional(Schema.String),
+  myVote: optional(Schema.Struct(VoteFields)),
   byAgent: Schema.Boolean,
   seed: Schema.Boolean,
   tally: optional(TallyView),
@@ -123,17 +142,7 @@ export const ProposalSummaryView = Schema.Struct({
 });
 export type ProposalSummaryView = typeof ProposalSummaryView.Type;
 
-export const VoteView = Schema.Struct({
-  memberId: Schema.String,
-  memberName: Schema.String,
-  revision: Schema.Number,
-  up: Schema.Boolean,
-  comment: optional(Schema.String),
-  withdrawn: Schema.Boolean,
-  counts: Schema.Boolean,
-  blocking: Schema.Boolean,
-  at: Schema.String,
-});
+export const VoteView = Schema.Struct(VoteFields);
 export type VoteView = typeof VoteView.Type;
 
 export const CommandLine = Schema.Struct({
@@ -219,8 +228,8 @@ export const SkillSyncView = Schema.Struct({
 });
 export type SkillSyncView = typeof SkillSyncView.Type;
 
-/** How one managed skill file compares with what the backend wants on disk. */
-export const SkillFileState = Schema.Literals(["current", "missing", "differs"]);
+/** How one managed skill file compares with what the backend wants on disk. `unknown` when it could not be read. */
+export const SkillFileState = Schema.Literals(["current", "missing", "differs", "unknown"]);
 export type SkillFileState = typeof SkillFileState.Type;
 
 /**

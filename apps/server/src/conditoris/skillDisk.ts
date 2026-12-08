@@ -1,5 +1,6 @@
 import type { SkillDiskView, SkillFileState, SkillSyncView } from "@conditoris/client/memory";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -7,13 +8,19 @@ import * as Path from "effect/Path";
 import { git, gitHubReposIn, type SessionRepo } from "./backendSessionOpen.ts";
 
 const MAX_PROJECTS = 200;
+// Git runs several times per folder, and the Skills page asks on every open.
+const REPO_CACHE_MS = 30_000;
 
 /** A name the backend sends becomes a folder name, so it must not climb out of the skills folder. */
 export const isSafeSkillName = (name: string) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name);
 
-export function skillFileState(expected: string, actual: string | null): SkillFileState {
-  if (actual === null) return "missing";
-  return actual === expected ? "current" : "differs";
+/** What reading a skill file gave: its text, nothing there, or an error other than not found. */
+export type SkillFileRead = string | "missing" | { readonly unreadable: string };
+
+export function skillFileState(expected: string, read: SkillFileRead): SkillFileState {
+  if (read === "missing") return "missing";
+  if (typeof read !== "string") return "unknown";
+  return read === expected ? "current" : "differs";
 }
 
 /** The worktree paths `git worktree list --porcelain` prints, the main one first. */
@@ -36,21 +43,40 @@ export const userSkillsFolder = Effect.gen(function* () {
   );
 });
 
-/** Every GitHub repository checked out in these folders or in a git worktree of them. */
-export const localRepos = Effect.fn("Codeitoris.localRepos")(function* (
-  folders: ReadonlyArray<string>,
-) {
-  const roots = new Set<string>();
-  for (const folder of folders.slice(0, MAX_PROJECTS)) {
-    roots.add(folder);
-    const listed = yield* git(folder, ["worktree", "list", "--porcelain"]);
-    for (const path of worktreePaths(listed ?? "")) roots.add(path);
-  }
+/** Every GitHub repository checked out in the folder or in a git worktree of it. */
+const reposOfFolder = Effect.fn("Codeitoris.reposOfFolder")(function* (folder: string) {
+  const listed = yield* git(folder, ["worktree", "list", "--porcelain"]);
+  const roots = new Set([folder, ...worktreePaths(listed ?? "")]);
   const found = yield* Effect.forEach([...roots], gitHubReposIn, { concurrency: 4 });
-  const byPath = new Map<string, SessionRepo>();
-  for (const repo of found.flat()) byPath.set(repo.path, repo);
-  return [...byPath.values()];
+  return found.flat();
 });
+
+/**
+ * `reposOfFolder` with each folder's answer kept for 30 seconds, so opening the Skills page
+ * again soon after does not run git once more per project.
+ */
+export function makeLocalRepos(ttlMs = REPO_CACHE_MS) {
+  const cache = new Map<
+    string,
+    { readonly at: number; readonly repos: ReadonlyArray<SessionRepo> }
+  >();
+  const cached = Effect.fnUntraced(function* (folder: string) {
+    const now = yield* Clock.currentTimeMillis;
+    const hit = cache.get(folder);
+    if (hit !== undefined && now - hit.at < ttlMs) return hit.repos;
+    const repos = yield* reposOfFolder(folder);
+    cache.set(folder, { at: now, repos });
+    return repos;
+  });
+  return Effect.fn("Codeitoris.localRepos")(function* (folders: ReadonlyArray<string>) {
+    const found = yield* Effect.forEach(folders.slice(0, MAX_PROJECTS), cached, {
+      concurrency: 4,
+    });
+    const byPath = new Map<string, SessionRepo>();
+    for (const repo of found.flat()) byPath.set(repo.path, repo);
+    return [...byPath.values()];
+  });
+}
 
 /**
  * Compares each skill the backend wants on disk with the file at its place: the user's skills
@@ -64,8 +90,15 @@ export const skillDisk = Effect.fn("Codeitoris.skillDisk")(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const read = (file: string) =>
-    fileSystem.readFileString(file).pipe(Effect.orElseSucceed(() => null));
+  const read = (file: string): Effect.Effect<SkillFileRead> =>
+    fileSystem.readFileString(file).pipe(
+      Effect.catchTags({
+        PlatformError: (error) =>
+          Effect.succeed<SkillFileRead>(
+            error.reason._tag === "NotFound" ? "missing" : { unreadable: error.message },
+          ),
+      }),
+    );
 
   return yield* Effect.forEach(
     skills.filter((skill) => isSafeSkillName(skill.name)),

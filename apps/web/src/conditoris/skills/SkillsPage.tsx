@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { ProposalView, SkillDiskView, SkillView } from "@conditoris/client/memory";
+import type { ProposalSummaryView, SkillDiskView, SkillView } from "@conditoris/client/memory";
 import { type ReactNode, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -20,7 +20,7 @@ import {
   skillProject,
   skillScopeLabel,
 } from "../memberAccess";
-import { useBackendData } from "../useBackendData";
+import { type BackendData, useBackendData } from "../useBackendData";
 import { ProposalForm, type ProposalFormMode } from "./ProposalForm";
 import { ProposalPanel } from "./ProposalPanel";
 import { loadSkillPanel, SkillPanel } from "./SkillPanel";
@@ -28,14 +28,12 @@ import { groupSkills, tallyLabel, usedLabel } from "./skillPresentation";
 import { skillsApi } from "./skillsApi";
 
 const loadPage = () =>
-  Promise.all([
-    loadMemberAccess(),
-    skillsApi.list(),
-    skillsApi
-      .proposals("open")
-      .then((open) => Promise.all(open.map((summary) => skillsApi.proposal(summary.id)))),
-    codeitorisApi.skillDisk().catch((): ReadonlyArray<SkillDiskView> | null => null),
-  ]).then(([member, skills, open, disk]) => ({ ...member, skills, open, disk }));
+  Promise.all([loadMemberAccess(), skillsApi.list(), skillsApi.proposals("open")]).then(
+    ([member, skills, open]) => ({ ...member, skills, open }),
+  );
+
+// Not part of loadPage: the check runs git on this machine, so it runs on mount and on request.
+const loadDisk = () => codeitorisApi.skillDisk();
 
 type PageData = Awaited<ReturnType<typeof loadPage>>;
 
@@ -100,8 +98,7 @@ function Group({
   );
 }
 
-function proposalNote(proposal: ProposalView) {
-  const summary = proposal.summary;
+function proposalNote(summary: ProposalSummaryView) {
   const what = summary.kind === "new" ? "New" : summary.kind === "retire" ? "Retire" : "A change";
   const tally = summary.tally == null ? "" : ` · ${tallyLabel(summary.tally)}`;
   return `${what} · ${skillScopeLabel(summary.scope)}${tally}`;
@@ -120,19 +117,19 @@ function SkillList({
 }: {
   readonly data: PageData;
   readonly selection: Selection | null;
-  readonly canVote: (proposal: ProposalView) => boolean;
+  readonly canVote: (proposal: ProposalSummaryView) => boolean;
   readonly onSelect: (selection: Selection) => void;
 }) {
   const groups = groupSkills(data.skills, data.open, canVote);
   const isSelected = (kind: "skill" | "proposal", id: string) =>
     selection?.kind === kind && selection.id === id;
-  const proposalRow = (proposal: ProposalView) => (
+  const proposalRow = (proposal: ProposalSummaryView) => (
     <ListRow
-      key={proposal.summary.id}
-      selected={isSelected("proposal", proposal.summary.id)}
-      title={proposal.summary.name}
+      key={proposal.id}
+      selected={isSelected("proposal", proposal.id)}
+      title={proposal.name}
       note={proposalNote(proposal)}
-      onSelect={() => onSelect({ kind: "proposal", id: proposal.summary.id })}
+      onSelect={() => onSelect({ kind: "proposal", id: proposal.id })}
     />
   );
   const skillRow = (skill: SkillView) => (
@@ -178,11 +175,16 @@ function PanelLoading() {
 function SkillPane({
   id,
   data,
+  disk,
   onSelect,
   onChanged,
 }: {
   readonly id: string;
   readonly data: PageData;
+  readonly disk: {
+    readonly state: BackendData<ReadonlyArray<SkillDiskView>>;
+    readonly reload: () => Promise<void>;
+  };
   readonly onSelect: (selection: Selection) => void;
   readonly onChanged: () => void;
 }) {
@@ -196,7 +198,8 @@ function SkillPane({
     <SkillPanel
       data={state.data}
       access={data.access}
-      disk={data.disk}
+      disk={disk.state}
+      onRecheckDisk={() => void disk.reload()}
       onOpenProposal={(proposalId) => onSelect({ kind: "proposal", id: proposalId })}
       onProposeChange={() =>
         onSelect({ kind: "form", mode: { kind: "edit", skill, body: state.data.detail.body } })
@@ -213,13 +216,13 @@ function SkillPane({
 function ProposalPane({
   id,
   data,
-  memberName,
+  memberId,
   onSelect,
   onChanged,
 }: {
   readonly id: string;
   readonly data: PageData;
-  readonly memberName: string | null;
+  readonly memberId: string | null;
   readonly onSelect: (selection: Selection) => void;
   readonly onChanged: () => void;
 }) {
@@ -232,7 +235,7 @@ function ProposalPane({
     <ProposalPanel
       proposal={state.data}
       access={data.access}
-      memberName={memberName}
+      memberId={memberId}
       onChanged={() => {
         void reload();
         onChanged();
@@ -242,22 +245,23 @@ function ProposalPane({
   );
 }
 
-function defaultSelection(data: PageData, canVote: (proposal: ProposalView) => boolean) {
+function defaultSelection(data: PageData, canVote: (proposal: ProposalSummaryView) => boolean) {
   const groups = groupSkills(data.skills, data.open, canVote);
   const proposal = groups.waitingOnYou[0] ?? groups.open[0];
-  if (proposal !== undefined) return { kind: "proposal", id: proposal.summary.id } as const;
+  if (proposal !== undefined) return { kind: "proposal", id: proposal.id } as const;
   const skill = groups.active[0] ?? data.skills[0];
   return skill === undefined ? null : ({ kind: "skill", id: skill.id } as const);
 }
 
 function Skills({ data, reload }: { readonly data: PageData; readonly reload: () => void }) {
-  const memberName = useCodeitorisStatusStore((state) =>
+  const memberId = useCodeitorisStatusStore((state) =>
     state.status?.account.state === "signed-in"
-      ? (state.status.account.session?.member.displayName ?? null)
+      ? (state.status.account.session?.member.id ?? null)
       : null,
   );
-  const canVote = (proposal: ProposalView) =>
-    holds(data.access, "develop", skillProject(data.access, proposal.summary.scope));
+  const disk = useBackendData(null, loadDisk);
+  const canVote = (proposal: ProposalSummaryView) =>
+    holds(data.access, "develop", skillProject(data.access, proposal.scope));
   const [selection, setChosen] = useState<Selection | null>(() => defaultSelection(data, canVote));
   const canPropose = holdsAnywhere(data.access, "develop");
 
@@ -305,6 +309,7 @@ function Skills({ data, reload }: { readonly data: PageData; readonly reload: ()
               key={selection.id}
               id={selection.id}
               data={data}
+              disk={disk}
               onSelect={setChosen}
               onChanged={reload}
             />
@@ -313,7 +318,7 @@ function Skills({ data, reload }: { readonly data: PageData; readonly reload: ()
               key={selection.id}
               id={selection.id}
               data={data}
-              memberName={memberName}
+              memberId={memberId}
               onSelect={setChosen}
               onChanged={reload}
             />

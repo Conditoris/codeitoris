@@ -17,7 +17,7 @@ import { loadMemberAccess } from "../memberAccess";
 import { useAction } from "../useAction";
 import { useBackendData } from "../useBackendData";
 import { LearningDetail } from "./LearningDetail";
-import { learningsApi } from "./learningsApi";
+import { LIST_LIMIT, learningsApi } from "./learningsApi";
 import { authorLabel, matchesSearch, PRIORITY_SHORT, usesLabel } from "./learningPresentation";
 
 type ListFilter = "team" | "mine" | "vetoed" | "superseded";
@@ -44,6 +44,10 @@ const loadPage = () =>
   }));
 
 type PageData = Awaited<ReturnType<typeof loadPage>>;
+
+const isCapped = (list: ReadonlyArray<LearningView>) => list.length >= LIST_LIMIT;
+const countLabel = (list: ReadonlyArray<LearningView>) =>
+  isCapped(list) ? `${LIST_LIMIT}+` : String(list.length);
 
 function listFor(data: PageData, filter: ListFilter): ReadonlyArray<LearningView> {
   switch (filter) {
@@ -226,11 +230,11 @@ function Learnings({ data, reload }: { readonly data: PageData; readonly reload:
                   if (value !== undefined) setFilter(value as ListFilter);
                 }}
               >
-                <ToggleGroupItem value="team">Team · {data.live.length}</ToggleGroupItem>
+                <ToggleGroupItem value="team">Team · {countLabel(data.live)}</ToggleGroupItem>
                 <ToggleGroupItem value="mine">Only mine · {mineCount}</ToggleGroupItem>
-                <ToggleGroupItem value="vetoed">Vetoed · {data.vetoed.length}</ToggleGroupItem>
+                <ToggleGroupItem value="vetoed">Vetoed · {countLabel(data.vetoed)}</ToggleGroupItem>
                 <ToggleGroupItem value="superseded">
-                  Replaced · {data.superseded.length}
+                  Replaced · {countLabel(data.superseded)}
                 </ToggleGroupItem>
               </ToggleGroup>
               <Input
@@ -242,6 +246,18 @@ function Learnings({ data, reload }: { readonly data: PageData; readonly reload:
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
+            {isCapped(
+              filter === "vetoed"
+                ? data.vetoed
+                : filter === "superseded"
+                  ? data.superseded
+                  : data.live,
+            ) ? (
+              <p className="text-muted-foreground text-sm">
+                Showing the newest {LIST_LIMIT}. Older ones are not loaded, so search does not reach
+                them.
+              </p>
+            ) : null}
             {shown.length === 0 ? (
               <Empty size="compact" className="min-h-40">
                 <EmptyHeader>

@@ -143,6 +143,29 @@ describe("Codeitoris proxy", () => {
     ]);
   });
 
+  it.each(["PUT", "PATCH"])("sends a POST with ?method=%s as %s, body included", async (method) => {
+    const bodies: string[] = [];
+    const { handler, sent } = fixture(
+      [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      async (_url, init) => {
+        bodies.push(new TextDecoder().decode(init.body as ArrayBuffer));
+        return Response.json({ ok: true });
+      },
+    );
+    const response = await handler(
+      proxied(`/learnings/l1/priority?method=${method}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ priority: 3 }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(sent).toMatchObject([
+      { url: "https://backend.example.com/prefix/v1/learnings/l1/priority", method },
+    ]);
+    expect(bodies).toEqual([JSON.stringify({ priority: 3 })]);
+  });
+
   it("never forwards a path that leaves /v1/", async () => {
     const { handler, sent } = fixture([AuthOrchestrationReadScope], async () => new Response(""));
     const response = await handler(authed("http://t3.test/api/conditoris/v1/%2e%2e/mcp"));

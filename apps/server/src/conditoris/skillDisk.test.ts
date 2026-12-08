@@ -6,7 +6,8 @@ describe("skillFileState", () => {
   it("calls a file current only when its bytes match", () => {
     expect(skillFileState("a\n", "a\n")).toBe("current");
     expect(skillFileState("a\n", "a\r\n")).toBe("differs");
-    expect(skillFileState("a\n", null)).toBe("missing");
+    expect(skillFileState("a\n", "missing")).toBe("missing");
+    expect(skillFileState("a\n", { unreadable: "EACCES" })).toBe("unknown");
   });
 });
 

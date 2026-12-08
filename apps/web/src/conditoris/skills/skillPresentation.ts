@@ -1,7 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type {
   ProposalSummaryView,
-  ProposalView,
   SkillDiskView,
   SkillView,
   TallyView,
@@ -24,7 +23,8 @@ export function diffLines(unified: string): ReadonlyArray<DiffLine> {
   let oldLine = 0;
   let newLine = 0;
   for (const raw of unified.replace(/\n$/, "").split("\n")) {
-    if (raw === "") continue;
+    // "\ No newline at end of file" describes the line before it and is not a line itself.
+    if (raw === "" || raw.startsWith("\\")) continue;
     const hunk = HUNK.exec(raw);
     if (hunk !== null) {
       oldLine = Number(hunk[1]);
@@ -84,20 +84,21 @@ export const COMMAND_KIND_LABEL: Record<string, string> = {
 
 /**
  * Who may revise or withdraw: the proposer, or for a seed proposal anyone with `develop` in its
- * scope, as the backend allows.
+ * scope, as the backend allows. Without the author's id there is no telling, so nobody is offered it.
  */
 export function canRewrite(
   summary: ProposalSummaryView,
-  memberName: string | null,
+  memberId: string | null,
   canDevelop: boolean,
 ): boolean {
   if (summary.state !== "open") return false;
-  return summary.seed ? canDevelop : memberName !== null && summary.authorName === memberName;
+  if (summary.seed) return canDevelop;
+  return memberId !== null && summary.authorId != null && summary.authorId === memberId;
 }
 
 export interface SkillGroups {
-  readonly waitingOnYou: ReadonlyArray<ProposalView>;
-  readonly open: ReadonlyArray<ProposalView>;
+  readonly waitingOnYou: ReadonlyArray<ProposalSummaryView>;
+  readonly open: ReadonlyArray<ProposalSummaryView>;
   readonly active: ReadonlyArray<SkillView>;
   readonly suspended: ReadonlyArray<SkillView>;
   readonly retired: ReadonlyArray<SkillView>;
@@ -105,15 +106,16 @@ export interface SkillGroups {
 
 /**
  * Open proposals the member can vote on and has not voted on yet come first. Then the other open
- * ones, then skills by status. A suspended skill is still `active`, with its suspension set.
+ * ones, then skills by status. A suspended skill is still `active`, with its suspension set. A
+ * backend that does not send `myVote` yet leaves every proposal under open.
  */
 export function groupSkills(
   skills: ReadonlyArray<SkillView>,
-  openProposals: ReadonlyArray<ProposalView>,
-  canVote: (proposal: ProposalView) => boolean,
+  openProposals: ReadonlyArray<ProposalSummaryView>,
+  canVote: (proposal: ProposalSummaryView) => boolean,
 ): SkillGroups {
   const waitingOnYou = openProposals.filter(
-    (proposal) => proposal.myVote == null && canVote(proposal),
+    (proposal) => "myVote" in proposal && proposal.myVote == null && canVote(proposal),
   );
   const byName = (left: SkillView, right: SkillView) => left.name.localeCompare(right.name);
   return {

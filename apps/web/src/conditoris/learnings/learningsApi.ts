@@ -12,8 +12,8 @@ const isApiError = Schema.is(CodeitorisApiError);
 
 export type LearningStatusFilter = "live" | "vetoed" | "superseded";
 
-/** The most the list route returns in one call. */
-const LIST_LIMIT = "500";
+/** The most the list route returns in one call. It sends no total and has no next page. */
+export const LIST_LIMIT = 500;
 
 const path = (id: string, rest = "") => `/learnings/${encodeURIComponent(id)}${rest}`;
 
@@ -24,7 +24,7 @@ export type SuggestionsState =
 
 export const learningsApi = {
   list: (status: LearningStatusFilter) =>
-    callBackend("GET", "/learnings", decodeList, { query: { status, limit: LIST_LIMIT } }),
+    callBackend("GET", "/learnings", decodeList, { query: { status, limit: String(LIST_LIMIT) } }),
   personal: () => callBackend("GET", "/learnings/personal", decodeList),
   secondLook: () => callBackend("GET", "/learnings/second-look", decodeList),
   usage: () => callBackend("GET", "/learnings/usage", decodeUsage),
