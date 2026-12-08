@@ -118,40 +118,43 @@ describe("openBackendSession", () => {
       ({ body }) => (body as { params: { arguments: { repos: unknown } } }).params.arguments.repos,
     );
 
-  effectIt.effect("calls session_open as the agent would, with the folder's repository", () => {
-    const { requests, backend } = recordBackend();
-    return openBackendSession(backend, "/work/codeitoris").pipe(
-      Effect.andThen(() => {
-        const [request] = requests;
-        expect(request?.url).toBe("https://backend.example.com/base/mcp");
-        expect(request?.headers).toEqual({
-          authorization: "Bearer secret",
-          accept: "application/json, text/event-stream",
-          "content-type": "application/json",
-          [WORKING_DIRECTORY_HEADER.toLowerCase()]: "/work/codeitoris",
-        });
-        expect(request?.body).toEqual({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: {
-            name: "session_open",
-            arguments: {
-              repos: [{ name: "conditoris/codeitoris", branch: "dev", path: "/work/codeitoris" }],
+  effectIt.effect("calls session_open as the agent would, with the folder's repository", () =>
+    Effect.gen(function* () {
+      const { requests, backend } = recordBackend();
+      yield* openBackendSession(backend, "/work/codeitoris").pipe(
+        Effect.provideService(
+          ProcessRunner.ProcessRunner,
+          stubGit({
+            "/work/codeitoris": {
+              origin: "git@github.com:Conditoris/codeitoris.git",
+              branch: "dev",
             },
+          }),
+        ),
+      );
+
+      expect(requests).toHaveLength(1);
+      const [request] = requests;
+      expect(request?.url).toBe("https://backend.example.com/base/mcp");
+      expect(request?.headers).toEqual({
+        authorization: "Bearer secret",
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        [WORKING_DIRECTORY_HEADER.toLowerCase()]: "/work/codeitoris",
+      });
+      expect(request?.body).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "session_open",
+          arguments: {
+            repos: [{ name: "conditoris/codeitoris", branch: "dev", path: "/work/codeitoris" }],
           },
-        });
-        expect(requests).toHaveLength(1);
-      }),
-      Effect.provideService(
-        ProcessRunner.ProcessRunner,
-        stubGit({
-          "/work/codeitoris": { origin: "git@github.com:Conditoris/codeitoris.git", branch: "dev" },
-        }),
-      ),
-      Effect.provide(NodeServices.layer),
-    );
-  });
+        },
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   effectIt.effect("finds the repositories directly inside a folder that is not one", () =>
     Effect.gen(function* () {
