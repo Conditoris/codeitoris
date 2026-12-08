@@ -50,15 +50,18 @@ export const useCodeitorisStatusStore = create<CodeitorisStatusState>()((set, ge
   refresh: ({ force = false } = {}) => {
     // Several components poll; one request at a time is enough for all of them.
     if (inFlight !== null && !force) return inFlight;
-    const request = codeitorisApi.status(force).then(
-      (status) => set({ status, loadError: null }),
-      (error: unknown) =>
-        set({ loadError: error instanceof Error ? error.message : String(error) }),
-    );
-    inFlight = request.finally(() => {
-      if (inFlight === request) inFlight = null;
-    });
-    return inFlight;
+    const request: Promise<void> = codeitorisApi
+      .status(force)
+      .then(
+        (status) => set({ status, loadError: null }),
+        (error: unknown) =>
+          set({ loadError: error instanceof Error ? error.message : String(error) }),
+      )
+      .finally(() => {
+        if (inFlight === request) inFlight = null;
+      });
+    inFlight = request;
+    return request;
   },
   run: async (action, call) => {
     if (get().pending !== null) return null;
