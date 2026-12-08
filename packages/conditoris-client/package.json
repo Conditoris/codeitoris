@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./ask": {
+      "types": "./src/ask.ts",
+      "import": "./src/ask.ts"
+    },
     "./backendUrl": {
       "types": "./src/backendUrl.ts",
       "import": "./src/backendUrl.ts"

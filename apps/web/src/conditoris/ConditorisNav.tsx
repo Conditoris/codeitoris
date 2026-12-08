@@ -11,6 +11,7 @@ import {
 } from "~/components/ui/sidebar";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 
+import { AskDialog } from "./ask/AskDialog";
 import { useBoardFeed } from "./board/boardFeed";
 import { BoardNavItem } from "./board/BoardNavItem";
 import { codeitorisApi } from "./codeitorisApi";
@@ -94,9 +95,10 @@ function useSignInNotices(signedIn: boolean, openPage: () => void) {
 }
 
 /**
- * The Conditoris entries in the app sidebar. Phase 1 has one: the Codeitoris page, with the
+ * The Conditoris entries in the app sidebar: the Board, and the Codeitoris page with the
  * connection's state. It also tells the person when the backend signs this machine out or when
- * their account signs in somewhere else, without leaving the page they are on.
+ * their account signs in somewhere else, without leaving the page they are on. The ask dialog
+ * and its shortcut live here because the sidebar stays mounted on every page.
  */
 export function ConditorisNav() {
   const navigate = useNavigate();
@@ -149,6 +151,7 @@ export function ConditorisNav() {
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
+      <AskDialog />
     </SidebarGroup>
   );
 }

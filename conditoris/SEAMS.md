@@ -239,6 +239,18 @@ session is marked idle when a turn ends.
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `apps/web/src/components/chat/ChatBannerLane.tsx` | A chat shows the task it belongs to, and the banners above a chat are rendered in one place. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) after the thread error banner. |
 
+## Ask bar
+
+The ask dialog (`apps/web/src/conditoris/ask/`) sends `POST /v1/ask` through the proxy. It is
+mounted once from `ConditorisNav` with its shortcut, `mod+/`, because upstream binds `mod+k` to the
+command palette. The shortcut is not one of upstream's keybinding commands, so the fork patches no
+keybinding files and Settings does not list it. Every page header gets a button that opens it.
+
+| File                                              | Why                                          | Patch                                                                                                    |
+| ------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/WorkspacePageHeader.tsx` | Every page but a chat draws its header here. | Renders `<AskBarButton />` (`apps/web/src/conditoris/ask/AskBarButton.tsx`) after the header's children. |
+| `apps/web/src/components/chat/ChatHeader.tsx`     | A chat draws its own header.                 | Renders `<AskBarButton />` after the guest share indicator.                                              |
+
 ## Workspace
 
 | File                  | Why                                                                                        | Patch                                                                                             |

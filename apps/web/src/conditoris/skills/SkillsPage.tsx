@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { ProposalSummaryView, SkillDiskView, SkillView } from "@conditoris/client/memory";
+import { useSearch } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -253,7 +254,15 @@ function defaultSelection(data: PageData, canVote: (proposal: ProposalSummaryVie
   return skill === undefined ? null : ({ kind: "skill", id: skill.id } as const);
 }
 
-function Skills({ data, reload }: { readonly data: PageData; readonly reload: () => void }) {
+function Skills({
+  data,
+  reload,
+  openSkill,
+}: {
+  readonly data: PageData;
+  readonly reload: () => void;
+  readonly openSkill: string | null;
+}) {
   const memberId = useCodeitorisStatusStore((state) =>
     state.status?.account.state === "signed-in"
       ? (state.status.account.session?.member.id ?? null)
@@ -262,7 +271,9 @@ function Skills({ data, reload }: { readonly data: PageData; readonly reload: ()
   const disk = useBackendData(null, loadDisk);
   const canVote = (proposal: ProposalSummaryView) =>
     holds(data.access, "develop", skillProject(data.access, proposal.scope));
-  const [selection, setChosen] = useState<Selection | null>(() => defaultSelection(data, canVote));
+  const [selection, setChosen] = useState<Selection | null>(() =>
+    openSkill === null ? defaultSelection(data, canVote) : { kind: "skill", id: openSkill },
+  );
   const canPropose = holdsAnywhere(data.access, "develop");
 
   return (
@@ -343,6 +354,8 @@ function Skills({ data, reload }: { readonly data: PageData; readonly reload: ()
 /** The Skills page: shared skills, open proposals with their votes, and sync state. */
 export function SkillsPage() {
   const { state, reload } = useBackendData(null, loadPage);
+  // Not strict, so the page renders under a test router that has no skills route.
+  const openSkill = useSearch({ strict: false }).skill ?? null;
   return (
     <ConditorisPageShell area="skills" title="Skills">
       {state.kind === "loaded" ? (
@@ -352,7 +365,12 @@ export function SkillsPage() {
               <LoadProblem state={state} what="skills" onRetry={() => void reload()} />
             </div>
           )}
-          <Skills data={state.data} reload={() => void reload()} />
+          <Skills
+            key={openSkill ?? ""}
+            data={state.data}
+            reload={() => void reload()}
+            openSkill={openSkill}
+          />
         </>
       ) : (
         <ScrollArea className="min-h-0 flex-1">

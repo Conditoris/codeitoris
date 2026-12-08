@@ -376,7 +376,12 @@ export function LearningsPage() {
               <LoadProblem state={state} what="learnings" onRetry={() => void reload()} />
             </div>
           )}
-          <Learnings data={state.data} initialId={linked} reload={() => void reload()} />
+          <Learnings
+            key={linked ?? ""}
+            data={state.data}
+            initialId={linked}
+            reload={() => void reload()}
+          />
         </>
       ) : (
         <ScrollArea className="min-h-0 flex-1">
