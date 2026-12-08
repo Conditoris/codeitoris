@@ -1,15 +1,29 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { ContextEntryView, TaskDetailView, TaskSessionView } from "@conditoris/client/board";
+import type {
+  AgentSessionView,
+  ContextEntryView,
+  TaskDetailView,
+  TaskMessageView,
+  TaskSessionView,
+} from "@conditoris/client/board";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 
+import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { describeAge } from "../connectionPresentation";
 import { boardApi } from "./boardApi";
-import { claimedPaths, sessionStatusLabel, whereLine } from "./boardModel";
+import {
+  claimedPaths,
+  handoffCandidates,
+  joinCandidates,
+  sessionStatusLabel,
+  whereLine,
+} from "./boardModel";
 import { useBoardStore } from "./boardStore";
 import { InlineEdit } from "./InlineEdit";
+import { SessionAction } from "./SessionAction";
 
 // The backend caps a task title at 120 characters and a summary at 500.
 const MAX_TITLE = 120;
@@ -93,6 +107,41 @@ function SessionLine({
   );
 }
 
+// The panel shows the newest messages; the backend keeps the latest 100.
+const SHOWN_MESSAGES = 20;
+
+/** Messages the task's agents sent each other, newest first. */
+function Messages({
+  messages,
+  sessions,
+  viewerId,
+  now,
+}: {
+  readonly messages: ReadonlyArray<TaskMessageView>;
+  readonly sessions: ReadonlyArray<TaskSessionView>;
+  readonly viewerId: string | null;
+  readonly now: number;
+}) {
+  const nameOf = (sessionId: string) => {
+    const session = sessions.find((candidate) => candidate.id === sessionId);
+    if (session === undefined) return "a session that left";
+    return session.memberId === viewerId ? "your agent" : `${session.memberName}'s agent`;
+  };
+  return (
+    <ul className="flex flex-col gap-2">
+      {messages.slice(0, SHOWN_MESSAGES).map((message) => (
+        <li key={message.id} className="flex flex-col gap-0.5">
+          <span className="text-xs text-muted-foreground">
+            {message.from} to {nameOf(message.toSessionId)} · {describeAge(message.sentAt, now)}
+            {message.readAt == null ? " · not read yet" : ""}
+          </span>
+          <span className="text-sm whitespace-pre-wrap">{message.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The selected task's sessions, shared context and claims, read again whenever the task changes. */
 export function TaskDetail({
   taskId,
@@ -106,11 +155,29 @@ export function TaskDetail({
   const changes = useBoardStore((state) => (taskId === null ? 0 : (state.changes[taskId] ?? 0)));
   const [state, setState] = useState<DetailState>({ kind: "loading" });
   const [renaming, setRenaming] = useState(false);
+  const [ownSessions, setOwnSessions] = useState<ReadonlyArray<AgentSessionView>>([]);
+  const [messages, setMessages] = useState<{
+    readonly taskId: string;
+    readonly list: ReadonlyArray<TaskMessageView>;
+  } | null>(null);
+  const deviceLabel = useCodeitorisStatusStore((state) =>
+    state.status?.account.state === "signed-in"
+      ? (state.status.account.session?.deviceLabel ?? null)
+      : null,
+  );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the task from the backend when it is selected and each time the board stream says it changed.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the task, its messages and the viewer's sessions when it is selected and each time the board stream says it changed.
   useEffect(() => {
     if (taskId === null) return;
     let active = true;
+    boardApi.sessions().then(
+      (sessions) => active && setOwnSessions(sessions.filter((session) => session.mine)),
+      () => undefined,
+    );
+    boardApi.messages(taskId).then(
+      (list) => active && setMessages({ taskId, list }),
+      () => undefined,
+    );
     boardApi.task(taskId).then(
       (detail) => active && setState({ kind: "loaded", detail, revision: changes }),
       (error: unknown) =>
@@ -156,6 +223,12 @@ export function TaskDetail({
   const owner = task.owner.id === viewerId;
   const paths = claimedPaths(task);
   const handoffs = context.handoffs.filter((handoff) => handoff.state === "open");
+  const canAct = task.canJoin && deviceLabel !== null;
+  const joinWith = canAct ? joinCandidates(ownSessions, deviceLabel, task.id) : [];
+  const onItHere =
+    canAct &&
+    ownSessions.some((session) => session.device === deviceLabel && session.taskId === task.id);
+  const taskMessages = messages?.taskId === task.id ? messages.list : [];
   const hasContext =
     context.decisions.length +
       context.done.length +
@@ -180,6 +253,14 @@ export function TaskDetail({
           <h2 className="text-lg font-semibold">{task.title}</h2>
         )}
         {context.goal ? <p className="text-sm">{context.goal.text}</p> : null}
+        {canAct && (joinWith.length > 0 || !onItHere) ? (
+          <SessionAction
+            label="Join with a chat"
+            candidates={joinWith}
+            whenNone="Open a chat on this machine to join this task with it."
+            act={(sessionId) => boardApi.joinTask(task.id, sessionId).then(() => undefined)}
+          />
+        ) : null}
       </div>
       <Section title="People on it">
         {task.sessions.length === 0 ? (
@@ -219,12 +300,36 @@ export function TaskDetail({
         <Section title="Work offered to others">
           <ul className="flex flex-col gap-1">
             {handoffs.map((handoff) => (
-              <li key={handoff.id} className="text-sm">
-                {handoff.from}: {handoff.what}.{" "}
-                <span className="text-muted-foreground">Left to do: {handoff.left}</span>
+              <li key={handoff.id} className="flex flex-col items-start gap-1 text-sm">
+                <span>
+                  {handoff.from}: {handoff.what}.{" "}
+                  <span className="text-muted-foreground">Left to do: {handoff.left}</span>
+                </span>
+                {canAct ? (
+                  <SessionAction
+                    label="Take it"
+                    candidates={handoffCandidates(ownSessions, deviceLabel, task.id, handoff)}
+                    whenNone={
+                      handoff.toSessionId == null
+                        ? "Join the task with a chat on this machine to take it."
+                        : "It is offered to one session, and that one is not yours here."
+                    }
+                    act={(sessionId) => boardApi.takeHandoff(task.id, handoff.id, sessionId)}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>
+        </Section>
+      ) : null}
+      {taskMessages.length > 0 ? (
+        <Section title="Messages between agents">
+          <Messages
+            messages={taskMessages}
+            sessions={task.sessions}
+            viewerId={viewerId}
+            now={now}
+          />
         </Section>
       ) : null}
       {context.done.length > 0 ? (

@@ -157,6 +157,21 @@ export const AgentSessionView = Schema.Struct({
 });
 export type AgentSessionView = typeof AgentSessionView.Type;
 
+/** A message one session sent another on a task, as `GET /v1/tasks/{id}/messages` lists it. */
+export const TaskMessageView = Schema.Struct({
+  id: Schema.String,
+  from: Schema.String,
+  fromSessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  toSessionId: Schema.String,
+  kind: Schema.String,
+  taskId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  text: Schema.String,
+  sentAt: Schema.String,
+  /** Null while the message waits for the session's next call. */
+  readAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type TaskMessageView = typeof TaskMessageView.Type;
+
 /** An idle session on this machine has a teammate agent's message. Sent only to that machine. */
 export const WakeView = Schema.Struct({
   sessionId: Schema.String,

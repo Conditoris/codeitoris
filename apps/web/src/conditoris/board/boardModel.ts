@@ -1,6 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type {
   AgentSessionView,
+  HandoffView,
   BoardView,
   OwnerTasksView,
   TaskRowView,
@@ -174,4 +175,52 @@ export function taskIdForFolder(
   return (
     sessions.find((session) => session.mine && session.workingDirectory === folder)?.taskId ?? null
   );
+}
+
+/** The viewer's live sessions on this machine, most recently active first. */
+function ownSessionsHere(
+  sessions: ReadonlyArray<AgentSessionView>,
+  deviceLabel: string,
+): ReadonlyArray<AgentSessionView> {
+  return sessions
+    .filter((session) => session.mine && session.device === deviceLabel)
+    .toSorted((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
+}
+
+/**
+ * The sessions the viewer can join a task with: their own on this machine that are not on it yet.
+ * Joining moves that session and its chat onto the task, on the viewer's own machine and account.
+ */
+export function joinCandidates(
+  sessions: ReadonlyArray<AgentSessionView>,
+  deviceLabel: string,
+  taskId: string,
+): ReadonlyArray<AgentSessionView> {
+  return ownSessionsHere(sessions, deviceLabel).filter((session) => session.taskId !== taskId);
+}
+
+/**
+ * The sessions that can take a handoff: the viewer's own on this machine that are on the task, and
+ * only the one it names when it is offered to one session.
+ */
+export function handoffCandidates(
+  sessions: ReadonlyArray<AgentSessionView>,
+  deviceLabel: string,
+  taskId: string,
+  handoff: HandoffView,
+): ReadonlyArray<AgentSessionView> {
+  return ownSessionsHere(sessions, deviceLabel).filter(
+    (session) =>
+      session.taskId === taskId &&
+      session.id !== handoff.fromSessionId &&
+      (handoff.toSessionId == null || session.id === handoff.toSessionId),
+  );
+}
+
+/** How a session is named in a picker: its summary, else the folder it works in. */
+export function sessionLabel(session: AgentSessionView): string {
+  const summary = session.summary?.trim();
+  if (summary) return summary;
+  const folder = session.workingDirectory?.replace(/[\\/]+$/, "");
+  return folder ? (folder.split(/[\\/]/).at(-1) ?? folder) : "A session";
 }

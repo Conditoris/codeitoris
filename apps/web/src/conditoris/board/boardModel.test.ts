@@ -3,8 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   claimedPaths,
+  handoffCandidates,
+  joinCandidates,
   latestSummary,
   peopleLine,
+  sessionLabel,
   shortAge,
   taskIdForFolder,
   taskPresentation,
@@ -163,5 +166,60 @@ describe("taskIdForFolder", () => {
     ];
     expect(taskIdForFolder(sessions, "D:/work")).toBe("t1");
     expect(taskIdForFolder(sessions, "D:/other")).toBeNull();
+  });
+});
+
+describe("picking a session", () => {
+  const base = { memberId: you.id, memberName: you.name, status: "working", mine: true };
+  const here = {
+    ...base,
+    id: "here",
+    device: "desk",
+    lastSeenAt: "2026-12-09T10:00:00Z",
+    taskId: "t1",
+  };
+  const newer = {
+    ...base,
+    id: "newer",
+    device: "desk",
+    lastSeenAt: "2026-12-09T11:00:00Z",
+    taskId: "t9",
+  };
+  const laptop = { ...base, id: "laptop", device: "laptop", lastSeenAt: "2026-12-09T12:00:00Z" };
+  const theirs = { ...newer, id: "theirs", mine: false };
+  const sessions = [here, newer, laptop, theirs];
+
+  it("joins with the viewer's own sessions on this machine that are not on the task yet", () => {
+    expect(joinCandidates(sessions, "desk", "t1").map((session) => session.id)).toEqual(["newer"]);
+    expect(joinCandidates(sessions, "desk", "t5").map((session) => session.id)).toEqual([
+      "newer",
+      "here",
+    ]);
+  });
+
+  it("takes a handoff only with a session here on the task, and the one it names", () => {
+    const handoff = {
+      id: "h1",
+      what: "Write the tests",
+      left: "All of it",
+      from: "Rosa",
+      fromSessionId: "rosa-session",
+      state: "open",
+    };
+    expect(handoffCandidates(sessions, "desk", "t1", handoff).map((session) => session.id)).toEqual(
+      ["here"],
+    );
+    expect(
+      handoffCandidates(sessions, "desk", "t1", { ...handoff, toSessionId: "laptop" }),
+    ).toEqual([]);
+    expect(
+      handoffCandidates(sessions, "desk", "t1", { ...handoff, fromSessionId: "here" }),
+    ).toEqual([]);
+  });
+
+  it("names a session by its summary, else its folder", () => {
+    expect(sessionLabel({ ...here, summary: "Fixing refunds" })).toBe("Fixing refunds");
+    expect(sessionLabel({ ...here, workingDirectory: "D:\\work\\shop\\" })).toBe("shop");
+    expect(sessionLabel(here)).toBe("A session");
   });
 });
