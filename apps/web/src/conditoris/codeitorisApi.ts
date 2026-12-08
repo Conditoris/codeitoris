@@ -47,7 +47,8 @@ function apiError(status: number, body: unknown): CodeitorisApiError {
   });
 }
 
-function send(
+/** One call to this environment's server. Fails with a `CodeitorisApiError` fit to show. */
+export function send(
   method: "GET" | "POST",
   path: string,
   body?: unknown,
@@ -68,7 +69,7 @@ function send(
   );
 }
 
-function decodeWith<A>(decode: (input: unknown) => A) {
+export function decodeWith<A>(decode: (input: unknown) => A) {
   return (json: unknown): A => {
     try {
       return decode(json);
@@ -88,7 +89,7 @@ const decodeReturnAddress = decodeWith(Schema.decodeUnknownSync(SignInReturnAddr
 const decodeOutcome = decodeWith(Schema.decodeUnknownSync(CallbackOutcome));
 
 const local = (path: string) => `${LOCAL_API_PREFIX}${path}`;
-const proxied = (path: string) => `${LOCAL_PROXY_PREFIX}${path}`;
+export const proxied = (path: string) => `${LOCAL_PROXY_PREFIX}${path}`;
 
 export const codeitorisApi = {
   status: (refresh = false) =>

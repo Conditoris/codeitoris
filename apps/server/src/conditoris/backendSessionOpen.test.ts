@@ -7,11 +7,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { describe, expect, it } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
-import {
-  gitHubRepositoryName,
-  openBackendSession,
-  sessionOpenFailure,
-} from "./backendSessionOpen.ts";
+import { gitHubRepositoryName, openBackendSession, toolCallFailure } from "./backendSessionOpen.ts";
 import { WORKING_DIRECTORY_HEADER } from "./codeitorisMcpServer.ts";
 
 describe("gitHubRepositoryName", () => {
@@ -37,20 +33,22 @@ describe("gitHubRepositoryName", () => {
   });
 });
 
-describe("sessionOpenFailure", () => {
+describe("toolCallFailure", () => {
   const opened = { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "{}" }] } };
 
   it("accepts a result as JSON or as an event stream", () => {
-    expect(sessionOpenFailure(200, JSON.stringify(opened))).toBeNull();
+    expect(toolCallFailure(200, JSON.stringify(opened), "session_open")).toBeNull();
     const stream = `event: message\ndata: ${JSON.stringify(opened)}\n\n`;
-    expect(sessionOpenFailure(200, stream)).toBeNull();
+    expect(toolCallFailure(200, stream, "session_open")).toBeNull();
   });
 
   it("reports a refusal, a JSON-RPC error and an HTTP error", () => {
     const refused = { result: { isError: true, content: [{ type: "text", text: "No develop." }] } };
-    expect(sessionOpenFailure(200, JSON.stringify(refused))).toBe("No develop.");
-    expect(sessionOpenFailure(200, JSON.stringify({ error: { message: "Bad." } }))).toBe("Bad.");
-    expect(sessionOpenFailure(401, "")).toBe("The backend answered HTTP 401.");
+    expect(toolCallFailure(200, JSON.stringify(refused), "session_open")).toBe("No develop.");
+    expect(
+      toolCallFailure(200, JSON.stringify({ error: { message: "Bad." } }), "session_open"),
+    ).toBe("Bad.");
+    expect(toolCallFailure(401, "", "session_open")).toBe("The backend answered HTTP 401.");
   });
 });
 

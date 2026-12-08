@@ -1,0 +1,177 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
+import type {
+  AgentSessionView,
+  BoardView,
+  OwnerTasksView,
+  TaskRowView,
+  TaskSessionView,
+  WaitingView,
+} from "@conditoris/client/board";
+
+import type { ConnectionGlyph, ConnectionTone } from "../connectionPresentation";
+
+const newestFirst = (left: TaskRowView, right: TaskRowView) =>
+  Date.parse(right.lastActivityAt) - Date.parse(left.lastActivityAt);
+
+/** The board with `taskId` dropped from every list, and owners left with no tasks removed. */
+export function withoutTask(board: BoardView, taskId: string): BoardView {
+  return {
+    ...board,
+    mine: board.mine.filter((row) => row.id !== taskId),
+    team: board.team
+      .map((group) => ({ ...group, tasks: group.tasks.filter((row) => row.id !== taskId) }))
+      .filter((group) => group.tasks.length > 0),
+  };
+}
+
+/**
+ * The board with a changed row in place of the old one. The viewer's own tasks list every status;
+ * the team's list only active ones, grouped by owner, as `GET /v1/board` does.
+ */
+export function withTask(board: BoardView, row: TaskRowView): BoardView {
+  const rest = withoutTask(board, row.id);
+  if (row.mine) return { ...rest, mine: [...rest.mine, row].toSorted(newestFirst) };
+  if (row.status !== "active") return rest;
+  const owned = rest.team.find((group) => group.owner.id === row.owner.id);
+  const team: ReadonlyArray<OwnerTasksView> =
+    owned === undefined
+      ? [...rest.team, { owner: row.owner, tasks: [row] }]
+      : rest.team.map((group) =>
+          group === owned
+            ? { ...group, tasks: [...group.tasks, row].toSorted(newestFirst) }
+            : group,
+        );
+  return { ...rest, team };
+}
+
+export function withWaiting(board: BoardView, waiting: ReadonlyArray<WaitingView>): BoardView {
+  return { ...board, waiting };
+}
+
+export function findTask(board: BoardView | null, taskId: string): TaskRowView | null {
+  if (board === null) return null;
+  return (
+    board.mine.find((row) => row.id === taskId) ??
+    board.team.flatMap((group) => group.tasks).find((row) => row.id === taskId) ??
+    null
+  );
+}
+
+export interface TaskPresentation {
+  readonly label: string;
+  readonly tone: ConnectionTone;
+  readonly glyph: ConnectionGlyph;
+}
+
+/** One state for the row: the task's own when it ended or paused, else its busiest session's. */
+export function taskPresentation(row: TaskRowView): TaskPresentation {
+  switch (row.status) {
+    case "done":
+      return { label: "Done", tone: "success", glyph: "done" };
+    case "abandoned":
+      return { label: "Dropped", tone: "neutral", glyph: "ended" };
+    case "paused":
+      return { label: "Paused", tone: "neutral", glyph: "not-started" };
+  }
+  const statuses = new Set(row.sessions.map((session) => session.status));
+  if (statuses.has("waiting_on_user"))
+    return { label: "Waiting", tone: "warning", glyph: "attention" };
+  if (statuses.has("testing")) return { label: "Testing", tone: "info", glyph: "in-progress" };
+  if (statuses.has("working")) return { label: "Working", tone: "neutral", glyph: "in-progress" };
+  return { label: "Idle", tone: "neutral", glyph: "not-started" };
+}
+
+const SESSION_STATUS: Readonly<Record<string, string>> = {
+  working: "working",
+  waiting_on_user: "waiting for its person",
+  testing: "testing",
+  idle: "idle",
+  ended: "ended",
+};
+
+export function sessionStatusLabel(status: string): string {
+  return SESSION_STATUS[status] ?? status;
+}
+
+const latestFirst = (left: TaskSessionView, right: TaskSessionView) =>
+  Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt);
+
+/** The newest summary any session wrote, for the row's second line. */
+export function latestSummary(row: TaskRowView): string | null {
+  for (const session of row.sessions.toSorted(latestFirst)) {
+    const summary = session.summary?.trim();
+    if (summary) return summary;
+  }
+  return null;
+}
+
+function joinNames(names: ReadonlyArray<string>): string {
+  if (names.length <= 2) return names.join(" and ");
+  return `${names[0]} and ${names.length - 1} others`;
+}
+
+/** Who is on a task, as the viewer reads it: "Just you", "with Rosa", or "Theo and Jun". */
+export function peopleLine(row: TaskRowView, viewerId: string | null): string {
+  const others = row.members.filter((member) => member.id !== viewerId).map((m) => m.name);
+  if (row.owner.id === viewerId)
+    return others.length === 0 ? "Just you" : `with ${joinNames(others)}`;
+  const owner = row.owner.name;
+  const helpers = others.filter((name) => name !== owner);
+  const viewerHelps = row.members.some((member) => member.id === viewerId);
+  const names = [owner, ...(viewerHelps ? ["you"] : []), ...helpers];
+  return joinNames(names);
+}
+
+/** The person whose avatar stands for the row: the first teammate on the viewer's task, else the owner. */
+export function avatarMember(row: TaskRowView, viewerId: string | null) {
+  if (row.owner.id !== viewerId) return row.owner;
+  return row.members.find((member) => member.id !== viewerId) ?? row.owner;
+}
+
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters =
+    words.length > 1 ? `${words[0]![0]}${words[1]![0]}` : (words[0]?.slice(0, 2) ?? "?");
+  return letters.toUpperCase();
+}
+
+/** "now", "4m", "3h", "2d": the age column's short form. */
+export function shortAge(iso: string, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+/** The project, branches, tickets and pull requests a task works on, joined by dots. */
+export function whereLine(row: TaskRowView): string {
+  const branches = [
+    ...new Set(row.branches.map((branch) => branch.branch).filter((name) => name != null)),
+  ];
+  return [row.network ?? row.project, ...branches, ...row.tickets, ...(row.pullRequests ?? [])]
+    .filter((part) => part !== "")
+    .join(" · ");
+}
+
+/** Every claimed path on the task, once. */
+export function claimedPaths(row: TaskRowView): ReadonlyArray<string> {
+  return [
+    ...new Set(
+      row.sessions.flatMap((session) =>
+        session.claims.flatMap((claim) => claim.paths.map((path) => `${claim.repo}/${path}`)),
+      ),
+    ),
+  ];
+}
+
+/** The task of this machine's session working in `folder`, if the backend has one. */
+export function taskIdForFolder(
+  sessions: ReadonlyArray<AgentSessionView>,
+  folder: string,
+): string | null {
+  return (
+    sessions.find((session) => session.mine && session.workingDirectory === folder)?.taskId ?? null
+  );
+}

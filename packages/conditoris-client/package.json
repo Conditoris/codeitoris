@@ -7,6 +7,10 @@
       "types": "./src/backendUrl.ts",
       "import": "./src/backendUrl.ts"
     },
+    "./board": {
+      "types": "./src/board.ts",
+      "import": "./src/board.ts"
+    },
     "./client": {
       "types": "./src/client.ts",
       "import": "./src/client.ts"
@@ -34,6 +38,10 @@
     "./schemas": {
       "types": "./src/schemas.ts",
       "import": "./src/schemas.ts"
+    },
+    "./serverSentEvents": {
+      "types": "./src/serverSentEvents.ts",
+      "import": "./src/serverSentEvents.ts"
     }
   },
   "scripts": {

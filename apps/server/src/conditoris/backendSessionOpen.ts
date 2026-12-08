@@ -33,10 +33,11 @@ export function gitHubRepositoryName(remoteUrl: string): string | null {
   return parsed.path.split("/").length === 2 ? parsed.path : null;
 }
 
-/** The `tools/call` an agent would send to `/mcp` for `session_open` from `workingDirectory`. */
-function sessionOpenRequest(
+/** The `tools/call` an agent would send to `/mcp` for `tool` from `workingDirectory`. */
+function toolCallRequest(
   workingDirectory: string,
-  repos: ReadonlyArray<SessionRepo>,
+  tool: string,
+  args: Readonly<Record<string, unknown>>,
 ): RequestInit {
   return {
     method: "POST",
@@ -49,7 +50,7 @@ function sessionOpenRequest(
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "session_open", arguments: { repos } },
+      params: { name: tool, arguments: args },
     }),
   };
 }
@@ -62,8 +63,8 @@ interface JsonRpcReply {
   };
 }
 
-/** Why the backend did not open the session, or null when it did. Reads JSON or an event stream. */
-export function sessionOpenFailure(status: number, body: string): string | null {
+/** Why the backend refused a tool call, or null when it did not. Reads JSON or an event stream. */
+export function toolCallFailure(status: number, body: string, tool: string): string | null {
   if (status < 200 || status >= 300) return `The backend answered HTTP ${status}.`;
   const events = body
     .split(/\r?\n/)
@@ -78,7 +79,7 @@ export function sessionOpenFailure(status: number, body: string): string | null 
   if (reply?.error !== undefined) return String(reply.error.message ?? "JSON-RPC error");
   if (reply?.result === undefined) return "The backend's answer has no result.";
   if (reply.result.isError === true) {
-    return String(reply.result.content?.[0]?.text ?? "session_open failed.");
+    return String(reply.result.content?.[0]?.text ?? `${tool} failed.`);
   }
   return null;
 }
@@ -137,6 +138,26 @@ const gitHubReposIn = Effect.fn("Codeitoris.gitHubReposIn")(function* (folder: s
 });
 
 /**
+ * Calls one of the backend's session tools as the agent working in `workingDirectory` would.
+ * Returns why it failed, or null. Never fails.
+ */
+export const callSessionTool = Effect.fn("Codeitoris.callSessionTool")(function* (
+  backend: BackendClientOptions,
+  workingDirectory: string,
+  tool: string,
+  args: Readonly<Record<string, unknown>>,
+) {
+  return yield* sendToBackend(backend, "/mcp", toolCallRequest(workingDirectory, tool, args)).pipe(
+    Effect.flatMap((response) =>
+      Effect.promise(() => response.text().catch(() => "")).pipe(
+        Effect.map((body) => toolCallFailure(response.status, body, tool)),
+      ),
+    ),
+    Effect.orElseSucceed(() => "Can't reach the backend."),
+  );
+});
+
+/**
  * Registers the thread's session with the backend, as the agent's own `session_open` would, so a
  * session shows even when its agent never calls the backend. Skips a folder with no GitHub
  * repository. Never fails. A refusal is logged once, and the agent can still call `session_open`
@@ -148,15 +169,7 @@ export const openBackendSession = Effect.fn("Codeitoris.openBackendSession")(fun
 ) {
   const repos = yield* gitHubReposIn(workingDirectory);
   if (repos.length === 0) return;
-  const request = sessionOpenRequest(workingDirectory, repos);
-  const failure = yield* sendToBackend(backend, "/mcp", request).pipe(
-    Effect.flatMap((response) =>
-      Effect.promise(() => response.text().catch(() => "")).pipe(
-        Effect.map((body) => sessionOpenFailure(response.status, body)),
-      ),
-    ),
-    Effect.orElseSucceed(() => "Can't reach the backend."),
-  );
+  const failure = yield* callSessionTool(backend, workingDirectory, "session_open", { repos });
   if (failure !== null) {
     yield* Effect.logWarning("Could not register the thread's session with Codeitoris.", {
       workingDirectory,

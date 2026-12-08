@@ -26,6 +26,8 @@ export function codeitorisMcpServer(baseUrl: URL, token: string): McpServerConfi
 // Header values must be bytes a fetch client accepts, and the backend reads the header as is.
 const SENDABLE_PATH = /^[\x20-\x7e]+$/;
 
+export const isSendablePath = (path: string): boolean => SENDABLE_PATH.test(path);
+
 /** The Codeitoris entry with the folder the thread's agent works in, so its tools need no session id. */
 export function withWorkingDirectory(
   tools: McpProviderSessionTools,
@@ -122,7 +124,8 @@ export const withCodeitorisMcpServer = Effect.fn("Codeitoris.withMcpServer")(fun
   return withWorkingDirectory(tools, folder);
 });
 
-const workingDirectoryOf = Effect.fn("Codeitoris.workingDirectoryOf")(function* (
+/** The thread's worktree, or else its project's folder. */
+export const workingDirectoryOf = Effect.fn("Codeitoris.workingDirectoryOf")(function* (
   threadId: ThreadId,
   projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
   projectService: Option.Option<ProjectService.ProjectService["Service"]>,
