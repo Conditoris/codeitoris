@@ -165,13 +165,14 @@ function renderAs(
   capability: "view" | "develop",
   element: ReactNode,
   personal: LearningView[] = [],
+  path = "/",
 ) {
   state.capability = capability;
   state.personal = personal;
   state.record.mockReset();
   state.move.mockReset();
   useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
-  return render(element);
+  return render(element, { router: path });
 }
 
 describe("LearningsPage", () => {
@@ -188,6 +189,11 @@ describe("LearningsPage", () => {
     await using _screen = await renderAs("develop", <LearningsPage />);
     await userEvent.click(page.getByRole("button", { name: /The spawn shop reloads/ }));
     await expect.element(page.getByRole("combobox")).toBeVisible();
+  });
+
+  it("opens the learning a link names", async () => {
+    await using _screen = await renderAs("view", <LearningsPage />, [], "/learnings?learning=l1");
+    await expect.element(page.getByRole("button", { name: "Veto" })).toBeVisible();
   });
 });
 

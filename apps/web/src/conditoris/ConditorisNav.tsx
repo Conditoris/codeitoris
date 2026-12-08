@@ -18,6 +18,7 @@ import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { CodeitorisMark } from "./CodeitorisMark";
 import { connectionPresentation, isSigningIn } from "./connectionPresentation";
 import { latestNoticeTime, noticeToasts, sessionEndedNow } from "./signInNotices";
+import { StateNavItem } from "./state/StateNavItem";
 import { StatusPill } from "./StatusPill";
 
 const IDLE_POLL_MS = 60_000;
@@ -134,7 +135,12 @@ export function ConditorisNav() {
   return (
     <SidebarGroup>
       <SidebarMenu>
-        {status?.account.state === "signed-in" ? <BoardNavItem /> : null}
+        {status?.account.state === "signed-in" ? (
+          <>
+            <BoardNavItem />
+            <StateNavItem />
+          </>
+        ) : null}
         <SidebarMenuItem>
           <SidebarMenuButton isActive={onPage} onClick={openPage}>
             <CodeitorisMark aria-hidden="true" />

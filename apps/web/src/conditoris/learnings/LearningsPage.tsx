@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { LearningView, ProjectUsageView } from "@conditoris/client/memory";
+import { useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -173,10 +174,18 @@ function UsageSummary({ usage }: { readonly usage: ReadonlyArray<ProjectUsageVie
   );
 }
 
-function Learnings({ data, reload }: { readonly data: PageData; readonly reload: () => void }) {
+function Learnings({
+  data,
+  initialId,
+  reload,
+}: {
+  readonly data: PageData;
+  readonly initialId: string | null;
+  readonly reload: () => void;
+}) {
   const [filter, setFilter] = useState<ListFilter>("team");
   const [query, setQuery] = useState("");
-  const [selectedId, setSelected] = useState<string | null>(null);
+  const [selectedId, setSelected] = useState<string | null>(initialId);
   const [recording, setRecording] = useState(false);
   const setSelectedId = (id: string | null) => {
     setRecording(false);
@@ -357,6 +366,7 @@ function Learnings({ data, reload }: { readonly data: PageData; readonly reload:
 /** The Learnings page: what the team's agents have learned, with vetoes and priorities. */
 export function LearningsPage() {
   const { state, reload } = useBackendData(null, loadPage);
+  const linked = useSearch({ strict: false }).learning ?? null;
   return (
     <ConditorisPageShell area="learnings" title="Learnings">
       {state.kind === "loaded" ? (
@@ -366,7 +376,7 @@ export function LearningsPage() {
               <LoadProblem state={state} what="learnings" onRetry={() => void reload()} />
             </div>
           )}
-          <Learnings data={state.data} reload={() => void reload()} />
+          <Learnings data={state.data} initialId={linked} reload={() => void reload()} />
         </>
       ) : (
         <ScrollArea className="min-h-0 flex-1">
