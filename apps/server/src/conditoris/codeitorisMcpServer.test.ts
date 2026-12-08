@@ -1,5 +1,6 @@
 import { CODEITORIS_MCP_SERVER } from "@conditoris/client/localApi";
 import { it as effectIt } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
@@ -102,9 +103,14 @@ describe("withLockedEntry", () => {
 });
 
 describe("withCodeitorisMcpServer", () => {
+  const session = { baseUrl: new URL("https://backend.example.com/base"), token: "secret-token" };
   const unreadable = {
     getThread: () => Effect.fail({ _tag: "ProjectionUnavailable" } as const),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
+  const inFolder = (worktreePath: string) =>
+    ({
+      getThread: () => Effect.succeed({ worktreePath, projectId: "project-1" }),
+    }) as unknown as ProjectionStore.ProjectionStoreV2["Service"];
   const edited = agentTools(
     [
       {
@@ -115,21 +121,47 @@ describe("withCodeitorisMcpServer", () => {
     [],
   );
   const threadId = "thread-1" as Parameters<typeof withCodeitorisMcpServer>[1];
+  const noOpen = () => Effect.void;
+  const resolveFor = (store: ProjectionStore.ProjectionStoreV2["Service"]) =>
+    withCodeitorisMcpServer(edited, threadId, store, Option.none());
 
   effectIt.effect("locks the entry even when the thread can't be read", () =>
     Effect.gen(function* () {
-      registerCodeitorisSession(
-        Effect.succeed({
-          baseUrl: new URL("https://backend.example.com/base"),
-          token: "secret-token",
-        }),
-      );
+      registerCodeitorisSession(Effect.succeed(session), noOpen);
       const locked = yield* withCodeitorisMcpServer(edited, threadId, unreadable, Option.none());
       expect(locked.servers).toEqual([tools.servers[0]]);
 
-      registerCodeitorisSession(Effect.succeed(null));
+      registerCodeitorisSession(Effect.succeed(null), noOpen);
       const signedOut = yield* withCodeitorisMcpServer(edited, threadId, unreadable, Option.none());
       expect(signedOut.servers).toEqual([]);
+    }),
+  );
+
+  effectIt.effect("opens a backend session for the thread's folder while signed in", () =>
+    Effect.gen(function* () {
+      const opened: Array<string> = [];
+      const done = yield* Deferred.make<void>();
+      const opener = (_: unknown, folder: string) =>
+        Effect.sync(() => opened.push(folder)).pipe(
+          Effect.andThen(Deferred.succeed(done, void 0)),
+          Effect.asVoid,
+        );
+
+      registerCodeitorisSession(Effect.succeed(null), opener);
+      yield* resolveFor(inFolder("/out"));
+      registerCodeitorisSession(Effect.succeed(session), opener);
+      yield* resolveFor(unreadable);
+      yield* resolveFor(inFolder("/zoë"));
+      const result = yield* resolveFor(inFolder("/in"));
+      yield* Deferred.await(done);
+
+      expect(opened).toEqual(["/in"]);
+      const [codeitoris] = result.servers;
+      expect(codeitoris?.transport.type === "http" && codeitoris.transport.headers).toContainEqual({
+        name: WORKING_DIRECTORY_HEADER,
+        value: "/in",
+        sensitive: false,
+      });
     }),
   );
 });
