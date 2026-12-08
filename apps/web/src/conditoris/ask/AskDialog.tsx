@@ -5,6 +5,7 @@ import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/envir
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type RefObject, useRef, useState } from "react";
 
+import ChatMarkdown from "~/components/ChatMarkdown";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import {
@@ -109,7 +110,8 @@ function Answer({
 }) {
   return (
     <section aria-label="Answer" aria-live="polite" className="flex flex-col gap-3">
-      <p className="whitespace-pre-wrap text-sm">{answer.answer}</p>
+      {/* Raw HTML stays escaped: the answer quotes learnings that any member can write. */}
+      <ChatMarkdown text={answer.answer} cwd={undefined} isStreaming={false} parseRawHtml={false} />
       {answer.sources.length === 0 ? (
         <p className="text-muted-foreground text-xs">
           Nothing Codeitoris knows answered this, so there are no sources.

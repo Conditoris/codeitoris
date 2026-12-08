@@ -54,7 +54,8 @@ const signedIn: CodeitorisStatus = {
 
 const answer: AskAnswerView = {
   question: "Which version of survival is live?",
-  answer: "survival runs a91c4e2.",
+  answer:
+    "survival runs **a91c4e2**. See [the notes](https://example.com/notes) <img src=x onerror=alert(1)> and [bad](javascript:alert(1)).",
   sources: [
     { kind: "learning", id: "l1", label: "Shop refunds go through EconomyTransaction" },
     { kind: "state", id: "state", label: "North state", builtAt: "2026-12-09T10:42:00Z" },
@@ -80,7 +81,14 @@ describe("AskDialog", () => {
     state.ask.mockResolvedValue(answer);
     await using screen = await openAndAsk();
     expect(state.ask).toHaveBeenCalledWith({ question: "Which version of survival is live?" });
-    await expect.element(page.getByText("survival runs a91c4e2.")).toBeVisible();
+    await expect.element(page.getByText("a91c4e2", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "the notes" }))
+      .toHaveAttribute("href", "https://example.com/notes");
+    expect(page.getByRole("link", { name: "bad" }).query()?.getAttribute("href") ?? "").not.toMatch(
+      /javascript/,
+    );
+    expect(document.querySelector("[role=dialog] [onerror]")).toBeNull();
     await expect.element(page.getByText(/^North state, built/)).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: /Shop refunds/ }));
     expect(screen.router?.state.location.search).toEqual({ learning: "l1" });
