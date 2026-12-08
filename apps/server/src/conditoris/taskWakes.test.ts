@@ -5,7 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { describe, expect } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -15,7 +15,7 @@ import { CodeitorisConnection } from "./CodeitorisConnection.ts";
 import * as TaskWakes from "./taskWakes.ts";
 
 const baseUrl = new URL("https://backend.example.com");
-const folder = "D:/work/survival";
+const folder = "D:/work/shop";
 const threadId = ThreadId.make("thread-1");
 const projectId = ProjectId.make("project-1");
 
@@ -50,7 +50,7 @@ const eventStream = (text: string) =>
 
 function fakeFetch(respond: (request: Sent) => Response) {
   const sent: Array<Sent> = [];
-  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const request = {
       url: String(input),
       method: init?.method ?? "GET",
@@ -192,19 +192,17 @@ describe("TaskWakes", () => {
 });
 
 describe("shouldReportIdle", () => {
-  effectIt("leaves a session that waits on its person alone", () =>
-    Effect.sync(() => {
-      const base = {
-        id: "s",
-        memberId: "m",
-        memberName: "Ada",
-        device: "d",
-        lastSeenAt: "",
-        mine: true,
-      };
-      expect(TaskWakes.shouldReportIdle({ ...base, status: "working" })).toBe(true);
-      expect(TaskWakes.shouldReportIdle({ ...base, status: "waiting_on_user" })).toBe(false);
-      expect(TaskWakes.shouldReportIdle(undefined)).toBe(false);
-    }),
-  );
+  it("leaves a session that waits on its person alone", () => {
+    const base = {
+      id: "s",
+      memberId: "m",
+      memberName: "Ada",
+      device: "d",
+      lastSeenAt: "",
+      mine: true,
+    };
+    expect(TaskWakes.shouldReportIdle({ ...base, status: "working" })).toBe(true);
+    expect(TaskWakes.shouldReportIdle({ ...base, status: "waiting_on_user" })).toBe(false);
+    expect(TaskWakes.shouldReportIdle(undefined)).toBe(false);
+  });
 });

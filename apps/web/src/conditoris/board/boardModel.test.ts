@@ -13,7 +13,7 @@ import {
   withTask,
 } from "./boardModel";
 
-const you = { id: "m-you", name: "Preva1l" };
+const you = { id: "m-you", name: "Ada" };
 const rosa = { id: "m-rosa", name: "Rosa" };
 const theo = { id: "m-theo", name: "Theo" };
 
@@ -35,8 +35,8 @@ function row(overrides: Partial<TaskRowView> = {}): TaskRowView {
   return {
     id: "t1",
     title: "Fix spawn shop refund",
-    project: "sunnysmp",
-    network: "SunnySMP",
+    project: "acme",
+    network: "Acme",
     status: "active",
     owner: you,
     members: [you],
@@ -127,7 +127,7 @@ describe("row details", () => {
     const claim = {
       id: "c1",
       sessionId: "s1",
-      repo: "sunnysmp/survival",
+      repo: "acme/shop",
       paths: ["src/shop/"],
       intent: "fix refunds",
       placement: "ok",
@@ -135,14 +135,14 @@ describe("row details", () => {
     };
     const task = row({
       branches: [
-        { repo: "sunnysmp/survival", branch: "fix/shop-refund", sessionId: "s1" },
-        { repo: "sunnysmp/survival", branch: "fix/shop-refund", sessionId: "s2" },
+        { repo: "acme/shop", branch: "fix/shop-refund", sessionId: "s1" },
+        { repo: "acme/shop", branch: "fix/shop-refund", sessionId: "s2" },
       ],
-      tickets: ["SUN-12"],
+      tickets: ["ACME-12"],
       sessions: [session({ claims: [claim] }), session({ id: "s2", claims: [claim] })],
     });
-    expect(whereLine(task)).toBe("SunnySMP · fix/shop-refund · SUN-12");
-    expect(claimedPaths(task)).toEqual(["sunnysmp/survival/src/shop/"]);
+    expect(whereLine(task)).toBe("Acme · fix/shop-refund · ACME-12");
+    expect(claimedPaths(task)).toEqual(["acme/shop/src/shop/"]);
   });
 
   it("writes ages short", () => {
