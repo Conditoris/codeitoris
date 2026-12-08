@@ -12,17 +12,20 @@ export function useAction<Name extends string>() {
     null,
   );
 
-  const run = async <A>(name: Name, call: () => Promise<A>): Promise<A | null> => {
+  const run = <A>(name: Name, call: () => Promise<A>): Promise<A | null> => {
     setPending(name);
     setError(null);
-    try {
-      return await call();
-    } catch (cause) {
-      setError({ name, message: messageOf(cause) });
-      return null;
-    } finally {
-      setPending(null);
-    }
+    return call().then(
+      (result) => {
+        setPending(null);
+        return result;
+      },
+      (cause: unknown) => {
+        setPending(null);
+        setError({ name, message: messageOf(cause) });
+        return null;
+      },
+    );
   };
 
   const errorFor = (name: Name) => (error?.name === name ? error.message : null);
