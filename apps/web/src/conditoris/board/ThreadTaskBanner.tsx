@@ -17,7 +17,8 @@ import { useBoardStore } from "./boardStore";
 import { InlineEdit } from "./InlineEdit";
 
 // The first prompt opens the session in the background, so the task shows a few seconds later.
-const LOOKUP_RETRY_MS = 10_000;
+const LOOKUP_FIRST_RETRY_MS = 10_000;
+const LOOKUP_MAX_RETRY_MS = 5 * 60_000;
 const MAX_TITLE = 120;
 
 // Hidden for the rest of this run of the app, per thread.
@@ -46,32 +47,55 @@ function useThreadTask(folder: string | null, signedIn: boolean): TaskRowView | 
   useEffect(() => {
     if (folder === null || !signedIn) return;
     let active = true;
+    let settled = false;
+    let asking = false;
     let timer: number | undefined;
-    const look = () => {
-      boardApi.sessions().then(
-        (sessions) => {
-          if (!active) return;
-          const id = taskIdForFolder(sessions, folder);
-          if (id === null) {
-            timer = window.setTimeout(look, LOOKUP_RETRY_MS);
-            return;
-          }
-          setFound({ folder, taskId: id });
-          if (findTask(useBoardStore.getState().board, id) === null) {
-            void boardApi.task(id).then(
-              (detail) => active && setFetched(detail.task),
-              () => undefined,
-            );
-          }
-        },
-        () => {
-          if (active) timer = window.setTimeout(look, LOOKUP_RETRY_MS);
-        },
-      );
+    let delay = LOOKUP_FIRST_RETRY_MS;
+    const retry = () => {
+      timer = window.setTimeout(look, delay);
+      delay = Math.min(delay * 2, LOOKUP_MAX_RETRY_MS);
     };
+    const look = () => {
+      if (asking) return;
+      asking = true;
+      window.clearTimeout(timer);
+      boardApi
+        .sessions()
+        .finally(() => {
+          asking = false;
+        })
+        .then(
+          (sessions) => {
+            if (!active) return;
+            const id = taskIdForFolder(sessions, folder);
+            if (id === null) {
+              retry();
+              return;
+            }
+            settled = true;
+            setFound({ folder, taskId: id });
+            if (findTask(useBoardStore.getState().board, id) === null) {
+              void boardApi.task(id).then(
+                (detail) => active && setFetched(detail.task),
+                () => undefined,
+              );
+            }
+          },
+          () => {
+            if (active) retry();
+          },
+        );
+    };
+    // A new task of the viewer's on the board is the likely moment this chat's session got one.
+    const unsubscribe = useBoardStore.subscribe((state, previous) => {
+      if (settled || state.board?.mine.length === previous.board?.mine.length) return;
+      delay = LOOKUP_FIRST_RETRY_MS;
+      look();
+    });
     look();
     return () => {
       active = false;
+      unsubscribe();
       window.clearTimeout(timer);
     };
   }, [folder, signedIn]);

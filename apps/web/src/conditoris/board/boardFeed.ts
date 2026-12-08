@@ -4,6 +4,7 @@ import { LOCAL_PROXY_PREFIX } from "@conditoris/client/localApi";
 import { type ServerSentEvent, ServerSentEventParser } from "@conditoris/client/serverSentEvents";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { useEffect } from "react";
@@ -19,6 +20,10 @@ import { useBoardStore } from "./boardStore";
 // The backend closes each stream after 15 minutes; reconnecting then is routine.
 const RECONNECT_AFTER_END = "1 second";
 const RECONNECT_AFTER_FAILURE = "10 seconds";
+// The backend sends a heartbeat every 25 seconds, so a minute of silence means a dead connection.
+const STREAM_IDLE_TIMEOUT = "60 seconds";
+
+class BoardStreamQuiet extends Schema.TaggedError<BoardStreamQuiet>()("BoardStreamQuiet", {}) {}
 
 /** Reads `/v1/board/events` through the proxy until it ends. True when it ended cleanly. */
 const followOnce = Effect.fn("Codeitoris.BoardFeed.followOnce")(
@@ -31,6 +36,10 @@ const followOnce = Effect.fn("Codeitoris.BoardFeed.followOnce")(
     if (response.status !== 200) return false;
     const parser = new ServerSentEventParser();
     yield* response.stream.pipe(
+      Stream.timeoutOrElse({
+        duration: STREAM_IDLE_TIMEOUT,
+        orElse: () => Stream.fail(new BoardStreamQuiet()),
+      }),
       Stream.decodeText,
       Stream.runForEach((chunk) => Effect.sync(() => parser.push(chunk).forEach(onEvent))),
     );
