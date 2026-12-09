@@ -12,6 +12,7 @@ import {
 import { type BackendError, isBackendProblem, isSessionEnded } from "@conditoris/client/problem";
 import {
   type AuthEnvironmentScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
@@ -36,6 +37,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 import { makeFolderRepos } from "./folderRepos.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
+import { worktreeView } from "./worktreeChanges.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const PROBLEM_JSON = "application/problem+json";
@@ -455,6 +457,26 @@ const folderReposRoute = (
     }),
   );
 
+/**
+ * The repositories in one of this machine's folders, with branches and uncommitted changes, for
+ * the IDE page's file tree.
+ */
+const worktreeRoute = (diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>) =>
+  route(
+    "GET",
+    "/worktree",
+    AuthFilesystemReadScope,
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const folder = searchParams(request).get("folder") ?? "";
+      const view = yield* worktreeView(folder).pipe(Effect.provide(diskContext));
+      if (view === null) {
+        return problem(400, "codeitoris.bad-folder", "Name the folder by its absolute path.");
+      }
+      return HttpServerResponse.jsonUnsafe(view, { headers: NO_STORE });
+    }),
+  );
+
 // Route handlers read request-level services, so the connection is handed to them here.
 export const routes = Layer.unwrap(
   Effect.gen(function* () {
@@ -471,6 +493,7 @@ export const routes = Layer.unwrap(
       signOutRoute,
       skillDiskRoute(makeLocalRepos(), diskContext, projects),
       folderReposRoute(makeFolderRepos(), diskContext, projects),
+      worktreeRoute(diskContext),
       proxyRoute,
     ).pipe(HttpRouter.provideRequest(Layer.succeed(CodeitorisConnection, connection)));
   }),

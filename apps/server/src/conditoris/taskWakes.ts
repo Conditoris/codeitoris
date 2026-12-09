@@ -205,7 +205,9 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
         text: wakePrompt(wake.from),
         attachments: [],
         mode: "queue",
-        createdBy: "system",
+        // An agent message from the server shows as sent by the app, so the chat never presents
+        // it as the person's own prompt.
+        createdBy: "agent",
         creationSource: "server",
       })
       .pipe(Effect.exit);
