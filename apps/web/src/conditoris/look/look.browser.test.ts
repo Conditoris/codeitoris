@@ -3,8 +3,10 @@ import "./index";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
+
 import { applyThemePalette } from "../../themePalette";
-import { contrastRatio, INTERFACE_CONTRAST, srgbOf } from "./contrast";
+import { contrastRatio, INTERFACE_CONTRAST, srgbOf, TEXT_CONTRAST } from "./contrast";
 
 const root = document.documentElement;
 
@@ -49,6 +51,10 @@ const CASES = ["t3-chat", "grove", "ember"].flatMap((theme) =>
   (["light", "dark"] as const).map((appearance) => [theme, appearance] as const),
 );
 
+const ALL_THEMES = BUILT_IN_THEMES.flatMap((theme) =>
+  (["light", "dark"] as const).map((appearance) => [theme.id, appearance] as const),
+);
+
 describe("the Codeitoris look under upstream's themes", () => {
   it.each(CASES)("%s, %s: teal primary, grey sidebar, readable ring", async (theme, mode) => {
     using _theme = withTheme(theme, mode);
@@ -64,6 +70,26 @@ describe("the Codeitoris look under upstream's themes", () => {
       }
     });
   });
+
+  // Every surface and colour is read from the page, so a theme or stylesheet change is measured.
+  it.each([["system", "light"], ["system", "dark"], ...ALL_THEMES] as const)(
+    "%s, %s: teal text and change markers read on every surface",
+    (theme, mode) => {
+      using _theme = withTheme(theme, mode);
+      const failures = ["--background", "--card", "--popover"].flatMap((surface) =>
+        [
+          "--codeitoris-teal-text",
+          "--codeitoris-change-modified",
+          "--codeitoris-change-added",
+          "--codeitoris-change-deleted",
+        ].flatMap((text) => {
+          const ratio = contrastRatio(resolved(text), resolved(surface)) ?? 0;
+          return ratio >= TEXT_CONTRAST ? [] : [`${text} on ${surface}: ${ratio.toFixed(2)}`];
+        }),
+      );
+      expect(failures).toEqual([]);
+    },
+  );
 
   it("lets a font picked in Appearance win over Geist", () => {
     expect(getComputedStyle(root).getPropertyValue("--font-sans")).toContain("Geist Variable");

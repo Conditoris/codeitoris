@@ -19,15 +19,10 @@ function block(selector: string): Record<string, string> {
 const light = block(":root:root:root");
 const dark = { ...light, ...block(":root:root:root.dark") };
 
-// Upstream's default theme owns these surfaces. Values as index.css resolves them.
-const SURFACES = {
-  light: { background: "oklch(99.2% 0 0)", card: "#ffffff", popover: "#ffffff" },
-  dark: { background: "#000000", card: "#111111", popover: "#111111" },
-};
-
 type Pair = readonly [what: string, foreground: string, background: string, minimum: number];
 
-function pairs(tokens: Record<string, string>, surfaces: Record<string, string>): Pair[] {
+// Pairs on the page's own surfaces are measured in look.browser.test.ts, against every theme.
+function pairs(tokens: Record<string, string>): Pair[] {
   const token = (name: string) => {
     const value = tokens[name];
     if (value === undefined) throw new Error(`${name} is not set`);
@@ -62,13 +57,6 @@ function pairs(tokens: Record<string, string>, surfaces: Record<string, string>)
       TEXT_CONTRAST,
     ],
     ["focus ring on sidebar", token("--ring"), token("--sidebar"), INTERFACE_CONTRAST],
-    ...Object.entries(surfaces).flatMap(([name, surface]): Pair[] => [
-      [`focus ring on ${name}`, token("--ring"), surface, INTERFACE_CONTRAST],
-      [`teal text on ${name}`, token("--codeitoris-teal-text"), surface, TEXT_CONTRAST],
-      [`M marker on ${name}`, token("--codeitoris-change-modified"), surface, TEXT_CONTRAST],
-      [`A marker on ${name}`, token("--codeitoris-change-added"), surface, TEXT_CONTRAST],
-      [`D marker on ${name}`, token("--codeitoris-change-deleted"), surface, TEXT_CONTRAST],
-    ]),
   ];
 }
 
@@ -77,7 +65,7 @@ describe("Codeitoris look contrast", () => {
     ["light", light],
     ["dark", dark],
   ] as const) {
-    it.each(pairs(tokens, SURFACES[mode]))(`${mode}: %s`, (_what, fg, bg, minimum) => {
+    it.each(pairs(tokens))(`${mode}: %s`, (_what, fg, bg, minimum) => {
       expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(minimum);
     });
   }

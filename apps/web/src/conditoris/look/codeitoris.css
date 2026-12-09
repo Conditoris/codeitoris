@@ -40,7 +40,7 @@
   --sidebar-stage-fade: #f1f2f3;
 
   --codeitoris-change-modified: #8a5a00;
-  --codeitoris-change-added: #1f7a45;
+  --codeitoris-change-added: #17683b;
   --codeitoris-change-deleted: #b42318;
 }
 
@@ -64,9 +64,9 @@
   --sidebar-border: #2c2f33;
   --sidebar-stage-fade: #1c1d1f;
 
-  --codeitoris-change-modified: #e0b35a;
-  --codeitoris-change-added: #5fcf8f;
-  --codeitoris-change-deleted: #f08a7e;
+  --codeitoris-change-modified: #ecc06a;
+  --codeitoris-change-added: #74dca0;
+  --codeitoris-change-deleted: #ffaea3;
 }
 
 /* Upstream sets the sidebar family again on the sidebar element itself. */
