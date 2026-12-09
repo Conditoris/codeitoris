@@ -385,6 +385,7 @@ function DetailBody({
   const live = learning.status === "live";
   const canRaise = personal || holds(access, "develop", learningProject(access, learning.scope));
   const secondLook = secondLookLine(learning);
+  const replacement = learning.supersededBy ?? null;
 
   const changed = <A,>(result: A | null) => {
     if (result === null) return false;
@@ -422,7 +423,18 @@ function DetailBody({
         </p>
       )}
       {learning.status === "superseded" ? (
-        <p className="text-muted-foreground text-sm">A newer learning replaced this one.</p>
+        <p className="text-muted-foreground text-sm">
+          A newer learning replaced this one.{" "}
+          {replacement === null ? null : (
+            <button
+              type="button"
+              className="cursor-pointer text-foreground underline-offset-4 hover:underline"
+              onClick={() => onOpen(replacement)}
+            >
+              Open the merged learning
+            </button>
+          )}
+        </p>
       ) : null}
 
       {secondLook === null ? null : (

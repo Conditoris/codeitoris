@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import type { SuggestionsState } from "./learnings/learningsApi";
 import "../index.css";
 import { render } from "../../test/render";
 
@@ -18,6 +19,8 @@ const state = vi.hoisted(() => ({
   record: vi.fn<(request: unknown, dryRun: boolean) => Promise<RecordedView>>(),
   move: vi.fn<(id: string, scope: unknown) => Promise<never>>(),
   personal: [] as LearningView[],
+  suggestions: null as SuggestionsState | null,
+  acceptSuggestion: vi.fn<(id: string, decision: unknown) => Promise<never>>(),
 }));
 
 vi.mock(import("~/components/ui/sidebar"), async (original) => ({
@@ -63,11 +66,12 @@ vi.mock(import("./learnings/learningsApi"), async (original) => {
       personal: async () => state.personal,
       secondLook: async () => [],
       usage: async () => [],
-      suggestions: async () =>
-        ({
+      suggestions: async (): Promise<SuggestionsState> =>
+        state.suggestions ?? {
           on: false,
           reason: "Tidy-up suggestions are off because no API key is set on the backend.",
-        }) as const,
+        },
+      acceptSuggestion: (id: string, decision: unknown) => state.acceptSuggestion(id, decision),
       detail: async (id: string) => {
         const found = [learning, ...state.personal].find((item) => item.id === id) ?? learning;
         return { learning: found, chain: [found] };
@@ -170,11 +174,15 @@ function renderAs(
   element: ReactNode,
   personal: LearningView[] = [],
   path = "/",
+  suggestions: SuggestionsState | null = null,
 ) {
   state.capability = capability;
   state.personal = personal;
   state.record.mockReset();
   state.move.mockReset();
+  state.suggestions = suggestions;
+  state.acceptSuggestion.mockReset();
+  state.acceptSuggestion.mockReturnValue(new Promise<never>(() => {}));
   useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
   return render(element, { router: path });
 }
@@ -285,5 +293,77 @@ describe("SkillsPage", () => {
     await userEvent.click(page.getByRole("button", { name: "Up-vote" }));
     expect(state.vote).toHaveBeenCalledWith("p1", { up: true, revision: 1 });
     await expect.element(page.getByText("This proposal was revised meanwhile.")).toBeVisible();
+  });
+});
+
+describe("Tidy-up suggestions", () => {
+  const other: LearningView = {
+    ...learning,
+    id: "l2",
+    text: "Shop prices reload with the shop reload command.",
+  };
+  const suggestionsWith = (
+    view: Partial<Extract<SuggestionsState, { on: true }>["view"]>,
+  ): SuggestionsState => ({
+    on: true,
+    view: {
+      state: "on",
+      running: false,
+      spentTodayUsd: 0.1,
+      dailyCapUsd: 1,
+      lastRunAt: "2026-12-09T10:00:00Z",
+      suggestions: [
+        {
+          id: "s1",
+          kind: "merge",
+          learnings: [learning, other],
+          proposedText: "Reload shop prices with /shop reload prices.",
+          reason: "Both say how to reload shop prices.",
+          state: "open",
+          createdAt: "2026-12-09T10:00:00Z",
+        },
+      ],
+      ...view,
+    },
+  });
+
+  it("lets a developer merge two learnings with edited text", async () => {
+    await using _screen = await renderAs(
+      "develop",
+      <LearningsPage />,
+      [],
+      "/",
+      suggestionsWith({}),
+    );
+    await expect.element(page.getByText("Both say how to reload shop prices.")).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "1 tidy-up suggestion" })).toBeVisible();
+    await userEvent.fill(
+      page.getByLabelText("Merged learning"),
+      "Reload prices with /shop reload.",
+    );
+    await userEvent.click(page.getByRole("button", { name: "Merge" }));
+    expect(state.acceptSuggestion).toHaveBeenCalledWith("s1", {
+      text: "Reload prices with /shop reload.",
+    });
+  });
+
+  it("tells a view-only member that merging needs develop", async () => {
+    await using _screen = await renderAs("view", <LearningsPage />, [], "/", suggestionsWith({}));
+    await expect.element(page.getByText(/Merging needs develop access/)).toBeVisible();
+    expect(page.getByRole("button", { name: "Merge" }).query()).toBeNull();
+    expect(page.getByRole("button", { name: "Look now" }).query()).toBeNull();
+  });
+
+  it("says when the spend cap holds the rest back and nothing is open", async () => {
+    await using _screen = await renderAs(
+      "develop",
+      <LearningsPage />,
+      [],
+      "/",
+      suggestionsWith({ state: "cap-reached", suggestions: [] }),
+    );
+    await expect.element(page.getByText(/spend cap is used up/)).toBeVisible();
+    await expect.element(page.getByText("Nothing to tidy right now.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Look now" })).toBeDisabled();
   });
 });

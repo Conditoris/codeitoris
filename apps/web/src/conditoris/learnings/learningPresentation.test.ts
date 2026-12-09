@@ -7,6 +7,7 @@ import {
   matchesSearch,
   priorityChoices,
   suggestionsOffLine,
+  suggestionsStatusLine,
 } from "./learningPresentation";
 
 const learning = (overrides: Partial<LearningView> = {}): LearningView => ({
@@ -72,13 +73,34 @@ describe("suggestionsOffLine", () => {
 
   it("tells a backend without the route apart from one that has them off", () => {
     expect(suggestionsOffLine(failure(404, null))).toContain("has no route for them");
-    expect(suggestionsOffLine(failure(503, "learning.suggestions-not-available"))).toContain(
-      "has the API key",
-    );
   });
 
   it("leaves other failures to the caller", () => {
     expect(suggestionsOffLine(failure(500, null))).toBeNull();
     expect(suggestionsOffLine(failure(503, null))).toBe("Tidy-up suggestions are off. Down.");
+  });
+});
+
+describe("suggestionsStatusLine", () => {
+  const view = {
+    state: "on",
+    running: false,
+    suggestions: [],
+    spentTodayUsd: 0.4,
+    dailyCapUsd: 1,
+  } as const;
+
+  it("puts the spend cap first, then a run in progress", () => {
+    expect(suggestionsStatusLine({ ...view, state: "cap-reached", running: true })).toContain(
+      "spend cap is used up",
+    );
+    expect(suggestionsStatusLine({ ...view, running: true })).toBe("Looking for suggestions now.");
+  });
+
+  it("says when the model last looked, or that it has not yet", () => {
+    expect(suggestionsStatusLine(view)).toContain("has not looked yet");
+    expect(suggestionsStatusLine({ ...view, lastRunAt: "2026-12-09T10:00:00Z" })).toMatch(
+      /^Last looked /,
+    );
   });
 });

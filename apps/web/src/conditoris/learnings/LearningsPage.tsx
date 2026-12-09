@@ -20,6 +20,7 @@ import { useBackendData } from "../useBackendData";
 import { LearningDetail } from "./LearningDetail";
 import { scopeChoices } from "./learningScope";
 import { RecordLearningPanel } from "./RecordLearningPanel";
+import { SuggestionsSection } from "./SuggestionsSection";
 import { LIST_LIMIT, learningsApi } from "./learningsApi";
 import { authorLabel, matchesSearch, PRIORITY_SHORT, usesLabel } from "./learningPresentation";
 
@@ -194,6 +195,8 @@ function Learnings({
   const shown = listFor(data, filter).filter((learning) => matchesSearch(learning, query));
   const personal = data.personal.filter((learning) => matchesSearch(learning, query));
   const mineCount = data.live.filter((learning) => learning.mine).length;
+  const openSuggestions =
+    data.suggestions?.on === true ? data.suggestions.view.suggestions.length : 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -219,9 +222,13 @@ function Learnings({
               Agents write these down as they work, and sessions working in the same place read
               them. Anyone who can see a learning can veto it.
             </p>
-            {data.suggestions?.on === false ? (
-              <p className="text-muted-foreground text-xs">{data.suggestions.reason}</p>
-            ) : null}
+            {openSuggestions === 0 ? null : (
+              <a href="#tidy-up" className="self-start text-sm underline-offset-4 hover:underline">
+                {openSuggestions === 1
+                  ? "1 tidy-up suggestion"
+                  : `${openSuggestions} tidy-up suggestions`}
+              </a>
+            )}
           </div>
 
           {data.waiting.length === 0 ? null : (
@@ -314,6 +321,13 @@ function Learnings({
               </ul>
             )}
           </section>
+
+          <SuggestionsSection
+            suggestions={data.suggestions}
+            access={data.access}
+            onOpen={setSelectedId}
+            onChanged={reload}
+          />
 
           {personal.length === 0 ? null : (
             <section aria-labelledby="personal" className="flex flex-col gap-1">
