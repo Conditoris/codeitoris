@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import { CheckIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { ScrollArea } from "~/components/ui/scroll-area";
@@ -15,6 +15,7 @@ import {
   operationLabel,
   placeLine,
   resetBlock,
+  restoreStage,
   type ServerState,
   serverState,
   statePill,
@@ -27,8 +28,10 @@ import { ExtensionRow } from "./ExtensionRow";
 import { LeaveQueueButton } from "./LeaveQueueButton";
 import { ReleaseForm } from "./ReleaseForm";
 import { ResetControl } from "./ResetControl";
+import { RestoreProgress } from "./RestoreProgress";
 import { ServerNow } from "./ServerNow";
 import { StateReports } from "./StateReports";
+import { useVisibleInterval } from "./useVisibleInterval";
 
 // A reset or conversion moves a step every few seconds to minutes.
 const BUSY_POLL_MS = 3_000;
@@ -166,19 +169,34 @@ function LeaseSection({
   }
 }
 
+type RestoreWatch = {
+  readonly server: string;
+  readonly backup: string;
+  readonly startedAt: number;
+};
+
 function Body({
   status,
+  stale,
   mine,
+  restore,
+  onRestore,
   onChanged,
 }: {
   readonly status: StatusView;
+  /** The last reload failed, so `status` is from an earlier one. */
+  readonly stale: boolean;
   readonly mine: MineView | null;
+  readonly restore: RestoreWatch | null;
+  /** A restore started from here, or null once the server was started after it. */
+  readonly onRestore: (backup: string | null) => void;
   readonly onChanged: () => void;
 }) {
   const now = useNow();
   const [notice, setNotice] = useState<string | null>(null);
   const { server } = status;
   const state = serverState(server, mine);
+  const holding = state.kind === "mine" || state.kind === "expiring";
   const failed = server.operation?.error != null ? server.operation : null;
   const meta = [server.network, server.gamemode, `${server.mode} mode`, status.state]
     .filter(Boolean)
@@ -220,14 +238,31 @@ function Body({
       )}
 
       <Section id="devserver-backups" title="Backups">
+        {restore === null ? null : (
+          <RestoreProgress
+            server={server.name}
+            backup={restore.backup}
+            stage={restoreStage(status, stale, restore.startedAt, now)}
+            holding={holding}
+            onStarted={(line) => {
+              setNotice(line);
+              onRestore(null);
+              onChanged();
+            }}
+          />
+        )}
         <Backups
           server={server.name}
           backups={status.backups ?? null}
-          holding={state.kind === "mine" || state.kind === "expiring"}
+          holding={holding}
           now={now}
           onDone={(line) => {
             setNotice(line);
             onChanged();
+          }}
+          onRestoreStarted={(backup) => {
+            setNotice(null);
+            onRestore(backup);
           }}
         />
       </Section>
@@ -273,14 +308,17 @@ export function DevServerDetail({
   readonly onClose: () => void;
 }) {
   const { state, reload } = useBackendData(name, devServersApi.server);
+  const now = useNow();
+  const [watched, setWatched] = useState<RestoreWatch | null>(null);
+  const restore = watched?.server === name ? watched : null;
+  const restoring =
+    restore !== null &&
+    state.kind === "loaded" &&
+    restoreStage(state.data, state.staleBecause !== null, restore.startedAt, now) === "restoring";
   const operation = state.kind === "loaded" ? state.data.server.operation : null;
-  const busy = operation != null && operation.finishedAt == null;
+  const busy = (operation != null && operation.finishedAt == null) || restoring;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the backend, faster while a reset or conversion runs.
-  useEffect(() => {
-    const interval = window.setInterval(() => void reload(), busy ? BUSY_POLL_MS : IDLE_POLL_MS);
-    return () => window.clearInterval(interval);
-  }, [busy, reload]);
+  useVisibleInterval(() => void reload(), busy ? BUSY_POLL_MS : IDLE_POLL_MS);
 
   return (
     <aside
@@ -317,7 +355,19 @@ export function DevServerDetail({
           ) : (
             <Body
               status={state.data}
+              stale={state.staleBecause !== null}
               mine={mine}
+              restore={restore}
+              onRestore={(backup) => {
+                if (backup === null) {
+                  setWatched(null);
+                  return;
+                }
+                const startedAt = Date.now();
+                onChanged();
+                // watch only once the state read after the restore is in, so the old one never reads as done
+                void reload().then(() => setWatched({ server: name, backup, startedAt }));
+              }}
               onChanged={() => {
                 onChanged();
                 void reload();

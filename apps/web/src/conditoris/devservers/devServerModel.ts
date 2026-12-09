@@ -8,6 +8,7 @@ import type {
   OperationView,
   QueuedView,
   StateReport,
+  StatusView,
 } from "./devServerSchemas";
 
 const MINUTE_MS = 60_000;
@@ -224,4 +225,24 @@ export function sizeLabel(bytes: number): string {
     unit++;
   }
   return `${unit === 0 || value >= 10 ? Math.round(value) : value.toFixed(1)} ${UNITS[unit]}`;
+}
+
+/** A restore that has not cleared the panel's restoring flag by then is reported as unknown. */
+const RESTORE_TIMEOUT_MS = 15 * 60_000;
+
+export type RestoreStage = "restoring" | "stopped" | "started" | "unknown";
+
+/**
+ * Where a restore the person started from here has got to. The panel flags the server as restoring
+ * until the files are written and leaves it stopped, so only that flag and the power state are read.
+ */
+export function restoreStage(
+  status: Pick<StatusView, "state" | "restoring">,
+  stale: boolean,
+  startedAt: number,
+  now: number,
+): RestoreStage {
+  if (stale || status.restoring == null || status.state == null) return "unknown";
+  if (status.restoring) return now - startedAt > RESTORE_TIMEOUT_MS ? "unknown" : "restoring";
+  return status.state === "offline" ? "stopped" : "started";
 }

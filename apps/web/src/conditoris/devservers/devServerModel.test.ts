@@ -8,6 +8,7 @@ import {
   placeLine,
   reportForm,
   resetBlock,
+  restoreStage,
   serverState,
   statePill,
 } from "./devServerModel";
@@ -139,5 +140,32 @@ describe("lines", () => {
     const due = lease("l1", "Ada", { needsExtension: true });
     expect(extensionsDue({ leases: [lease("l0", "Ada"), due], queued: [] })).toEqual([due]);
     expect(extensionsDue(null)).toEqual([]);
+  });
+});
+
+describe("restoreStage", () => {
+  const started = Date.parse("2026-12-09T10:00:00Z");
+  const later = (minutes: number) => started + minutes * 60_000;
+
+  it("follows the panel's restoring flag, then the power state", () => {
+    expect(restoreStage({ state: "offline", restoring: true }, false, started, later(1))).toBe(
+      "restoring",
+    );
+    expect(restoreStage({ state: "offline", restoring: false }, false, started, later(2))).toBe(
+      "stopped",
+    );
+    expect(restoreStage({ state: "running", restoring: false }, false, started, later(3))).toBe(
+      "started",
+    );
+  });
+
+  it("says unknown when the panel can't be read, the data is old or the restore runs too long", () => {
+    expect(restoreStage({}, false, started, later(1))).toBe("unknown");
+    expect(restoreStage({ state: "offline", restoring: false }, true, started, later(1))).toBe(
+      "unknown",
+    );
+    expect(restoreStage({ state: "offline", restoring: true }, false, started, later(16))).toBe(
+      "unknown",
+    );
   });
 });

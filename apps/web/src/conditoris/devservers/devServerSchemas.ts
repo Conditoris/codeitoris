@@ -162,6 +162,8 @@ export const StatusView = Schema.Struct({
   note: optional(Schema.String),
   reports: list(StateReport),
   now: optional(SnapshotView),
+  /** The panel is writing a backup over the files. Missing when the panel could not be read. */
+  restoring: optional(Schema.Boolean),
 });
 export type StatusView = typeof StatusView.Type;
 

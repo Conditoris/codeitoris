@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { TriangleAlertIcon } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import type { ReactNode } from "react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -18,6 +18,7 @@ import { StatusPill } from "../StatusPill";
 import { useAction } from "../useAction";
 import { useBackendData } from "../useBackendData";
 import { DevServerDetail } from "./DevServerDetail";
+import { useVisibleInterval } from "./useVisibleInterval";
 import {
   clockOf,
   extensionsDue,
@@ -289,21 +290,14 @@ export function DevServersPage() {
   const loadMine = useMyLeasesStore((store) => store.load);
   useMyLeasesPolling(signedIn);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the backend, which has no dev server stream.
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      void reload();
-      void loadMine();
-    }, REFRESH_MS);
-    return () => window.clearInterval(interval);
-  }, [reload, loadMine]);
-
-  const select = (server: string | null) =>
-    void navigate({ to: "/dev-servers", search: server === null ? {} : { server } });
   const refresh = () => {
     void reload();
     void loadMine();
   };
+  useVisibleInterval(refresh, REFRESH_MS);
+
+  const select = (server: string | null) =>
+    void navigate({ to: "/dev-servers", search: server === null ? {} : { server } });
 
   return (
     <ConditorisPageShell area="dev-servers" title="Dev servers">

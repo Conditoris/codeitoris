@@ -31,6 +31,7 @@ export function Backups({
   holding,
   now,
   onDone,
+  onRestoreStarted,
 }: {
   readonly server: string;
   /** Null when the panel could not be read. */
@@ -39,6 +40,8 @@ export function Backups({
   readonly holding: boolean;
   readonly now: number;
   readonly onDone: (message: string) => void;
+  /** The panel took the restore. Its progress is followed from the server's state. */
+  readonly onRestoreStarted: (backup: string) => void;
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const action = useAction<"confirm">();
@@ -64,7 +67,8 @@ export function Backups({
       .then((done) => {
         if (done === null) return;
         setPending(null);
-        onDone(done.message);
+        if (target.kind === "restore") onRestoreStarted(target.backup.name);
+        else onDone(done.message);
       });
 
   return (
@@ -125,7 +129,7 @@ export function Backups({
             <AlertDialogDescription>
               {pending?.kind === "delete"
                 ? "The panel removes it for good."
-                : `The panel stops ${server} and overwrites its files with the backup. Databases aren't touched. Start the server again once it's done.`}
+                : `The panel stops ${server} and overwrites its files with the backup. Only files are restored. Databases aren't touched.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {action.errorFor("confirm") === null ? null : (

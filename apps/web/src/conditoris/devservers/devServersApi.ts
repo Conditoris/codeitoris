@@ -42,4 +42,5 @@ export const devServersApi = {
     callBackend("POST", `${backup(name, uuid)}/restore`, decodeMessage, confirmed),
   deleteBackup: (name: string, uuid: string) =>
     callBackend("POST", `${backup(name, uuid)}/delete`, decodeMessage, confirmed),
+  start: (name: string) => callBackend("POST", `${server(name)}/start`, decodeMessage),
 };

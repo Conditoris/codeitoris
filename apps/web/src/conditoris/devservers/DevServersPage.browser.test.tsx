@@ -52,11 +52,17 @@ vi.mock(import("./devServersApi"), () => ({
     },
     restoreBackup: async (name: string, uuid: string) => {
       api.backups.push(`restore ${name} ${uuid}`);
+      api.status[name] = { ...api.status[name]!, state: "offline", restoring: true };
       return { message: `Restoring on ${name}.` };
     },
     deleteBackup: async (name: string, uuid: string) => {
       api.backups.push(`delete ${name} ${uuid}`);
       return { message: "Deleted." };
+    },
+    start: async (name: string) => {
+      api.backups.push(`start ${name}`);
+      api.status[name] = { ...api.status[name]!, state: "running", restoring: false };
+      return { message: `Starting ${name}.` };
     },
     release: async (id: string, answers: FormAnswers) => {
       api.released.push({ id, answers });
@@ -358,8 +364,16 @@ describe("DevServersPage", () => {
     await expect.element(page.getByText(/overwrites its files with the backup/)).toBeVisible();
     expect(api.backups).toEqual([]);
     await page.getByRole("button", { name: "Restore backup" }).click();
-    await expect.element(page.getByText("Restoring on dev-1.")).toBeVisible();
+    await expect.element(page.getByText(/Restoring "before arena"/)).toBeVisible();
     expect(api.backups).toEqual(["restore dev-1 b1"]);
+
+    api.status["dev-1"] = { ...api.status["dev-1"]!, restoring: false };
+    await expect
+      .element(page.getByText(/Restored "before arena". dev-1 is stopped/), { timeout: 8_000 })
+      .toBeVisible();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect.element(page.getByText("Starting dev-1.")).toBeVisible();
+    expect(api.backups).toEqual(["restore dev-1 b1", "start dev-1"]);
   });
 
   it("offers no restore on a server you don't hold", async () => {
