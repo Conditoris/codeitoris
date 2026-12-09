@@ -55,6 +55,25 @@ export interface DraftComment {
   readonly body: string;
   /** Replacement code for the lines, posted as a suggestion block. */
   readonly suggestion: string | null;
+  /** The head the lines were read at. Null for a draft saved before drafts kept it. */
+  readonly commitId: string | null;
+}
+
+/** A comment as the diff makes it, before the page stamps the commit on it. */
+export type NewDraftComment = Omit<DraftComment, "commitId">;
+
+/**
+ * Why comments written on an older head stop the review, or null. Their lines may have moved, so
+ * they go out only once the member adds them again on the head they are reading.
+ */
+export function outdatedBlocker(
+  drafts: ReadonlyArray<DraftComment>,
+  commitId: string,
+): string | null {
+  const outdated = drafts.filter((draft) => draft.commitId !== commitId).length;
+  if (outdated === 0) return null;
+  const which = outdated === 1 ? "1 comment was" : `${outdated} comments were`;
+  return `${which} written on an older commit. Remove them and add them again on the new lines.`;
 }
 
 export function lineRangeLabel(draft: Pick<DraftComment, "line" | "startLine">) {
@@ -124,6 +143,7 @@ export function fromSavedDraft(saved: ReviewDraftView): WrittenReview {
       startLine: comment.startLine ?? null,
       body: comment.body,
       suggestion: comment.suggestion ?? null,
+      commitId: comment.commitId ?? null,
     })),
   };
 }
@@ -133,7 +153,11 @@ export function toDraftRequest(review: WrittenReview): ReviewDraftRequest {
   return {
     event: review.event,
     body: review.body,
-    comments: review.drafts.map((draft) => ({ ...toRequest(draft), body: draft.body })),
+    comments: review.drafts.map((draft) => ({
+      ...toRequest(draft),
+      body: draft.body,
+      commitId: draft.commitId,
+    })),
   };
 }
 

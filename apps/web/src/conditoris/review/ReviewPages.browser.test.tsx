@@ -197,6 +197,16 @@ describe("ReviewsPage", () => {
     await expect.element(page.getByText("GitHub isn't set up on this backend")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Check again" })).toBeVisible();
   });
+
+  it("offers no button when only an admin can make linked accounts visible", async () => {
+    reset();
+    state.authorisation = { state: "links-unavailable" };
+    await using _screen = await render(<ReviewsPage />, { router: "/reviews" });
+    await expect.element(page.getByText(/nothing to do on your side/)).toBeVisible();
+    expect(
+      page.getByRole("button", { name: /Check again|Codeitoris page|Link|Authorise/ }).elements(),
+    ).toHaveLength(0);
+  });
 });
 
 const key = { owner: "conditoris", name: "claims", number: 88 };
@@ -229,7 +239,15 @@ describe("PullReviewPage", () => {
     state.saved = {
       event: "request_changes",
       body: "Half done",
-      comments: [{ path: "src/Claims.kt", line: 12, side: "RIGHT", body: "Check the edge" }],
+      comments: [
+        {
+          path: "src/Claims.kt",
+          line: 12,
+          side: "RIGHT",
+          body: "Check the edge",
+          commitId: "a".repeat(40),
+        },
+      ],
     };
     await using _screen = await render(<PullReviewPage pullKey={key} />, {
       router: "/reviews/conditoris/claims/88",
@@ -245,8 +263,34 @@ describe("PullReviewPage", () => {
       .toEqual({
         event: "request_changes",
         body: "All done",
-        comments: [{ path: "src/Claims.kt", line: 12, side: "RIGHT", body: "Check the edge" }],
+        comments: [
+          {
+            path: "src/Claims.kt",
+            line: 12,
+            side: "RIGHT",
+            body: "Check the edge",
+            commitId: "a".repeat(40),
+          },
+        ],
       });
+  });
+
+  it("won't submit comments written on an older commit", async () => {
+    reset();
+    state.saved = {
+      body: "",
+      comments: [
+        { path: "src/Claims.kt", line: 12, side: "RIGHT", body: "Old", commitId: "b".repeat(40) },
+      ],
+    };
+    await using _screen = await render(<PullReviewPage pullKey={key} />, {
+      router: "/reviews/conditoris/claims/88",
+    });
+    await expect.element(page.getByText("line 12, outdated: Old")).toBeVisible();
+    await expect.element(page.getByText(/1 comment was written on an older commit/)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Check what will be posted" }))
+      .toBeDisabled();
   });
 
   it("shows why an approval would be refused and won't send it", async () => {
@@ -303,7 +347,12 @@ describe("PullReviewPage", () => {
           resolved: false,
           outdated: false,
           comments: [
-            { id: 5, author: "ben", body: "Why a new lock?", createdAt: "2026-12-09T09:00:00Z" },
+            {
+              id: 5,
+              author: "ben",
+              body: "Why a new lock? [see](file:///etc/passwd) [docs](https://example.com/lock)",
+              createdAt: "2026-12-09T09:00:00Z",
+            },
           ],
         },
       ],
@@ -311,7 +360,9 @@ describe("PullReviewPage", () => {
     await using _screen = await render(<PullReviewPage pullKey={key} />, {
       router: "/reviews/conditoris/claims/88",
     });
-    await expect.element(page.getByText("Why a new lock?")).toBeVisible();
+    await expect.element(page.getByText(/Why a new lock?/)).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "docs" })).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "see" })).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Resolve" })).toBeEnabled();
     await userEvent.click(page.getByRole("button", { name: "Reply" }));
     await expect.element(page.getByRole("textbox", { name: "Reply" })).toBeVisible();

@@ -1,16 +1,18 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { StatusPill } from "../StatusPill";
 import { useBackendData } from "../useBackendData";
 import type { PullSummaryView } from "./githubSchemas";
+import { isNotFound } from "./gitHubSetup";
 import { reviewApi } from "./reviewApi";
 import { parsePullRef, pullState } from "./reviewModel";
 
 const MAX_SHOWN = 3;
 const REFRESH_MS = 60_000;
 
-/** Each ref's pull request, or null for one the member can't see or the backend can't read. */
+/** Each ref's pull request, or null for one the backend doesn't track or the member can't see. */
 const loadPulls = (refs: string) =>
   Promise.all(
     refs
@@ -20,7 +22,10 @@ const loadPulls = (refs: string) =>
       .map((key) =>
         reviewApi.pull(key).then(
           (view): PullSummaryView | null => view.pull,
-          () => null,
+          (cause: unknown) => {
+            if (isNotFound(cause)) return null;
+            throw cause;
+          },
         ),
       ),
   );
@@ -40,7 +45,14 @@ export function TaskPullRequests({ refs }: { readonly refs: ReadonlyArray<string
     return () => window.clearInterval(interval);
   }, [key, reload]);
 
-  if (key === "" || state.kind !== "loaded") return null;
+  if (key === "" || state.kind === "loading") return null;
+  if (state.kind === "failed") {
+    return (
+      <span className="pt-1 text-muted-foreground text-xs">
+        Couldn't load this task's pull requests: {state.message}
+      </span>
+    );
+  }
   const pulls = state.data.filter((pull) => pull !== null);
   if (pulls.length === 0) return null;
   return (

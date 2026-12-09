@@ -31,7 +31,10 @@ export function ThreadCard({
   const action = useAction<"reply" | "resolve">();
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState("");
-  const [collapsed, setCollapsed] = useState(thread.resolved);
+  // A toggle holds only while the thread stays resolved or open as it was when toggled.
+  const [toggled, setToggled] = useState<{ resolved: boolean; collapsed: boolean } | null>(null);
+  const collapsed =
+    toggled !== null && toggled.resolved === thread.resolved ? toggled.collapsed : thread.resolved;
   const error = action.errorFor("reply") ?? action.errorFor("resolve");
 
   const send = () => {
@@ -55,7 +58,11 @@ export function ThreadCard({
         {thread.resolved ? <Badge variant="success">Resolved</Badge> : null}
         {thread.outdated ? <Badge variant="outline">Outdated</Badge> : null}
         {thread.resolved ? (
-          <Button size="xs" variant="link" onClick={() => setCollapsed((value) => !value)}>
+          <Button
+            size="xs"
+            variant="link"
+            onClick={() => setToggled({ resolved: thread.resolved, collapsed: !collapsed })}
+          >
             {collapsed ? `Show ${thread.comments.length} comments` : "Hide"}
           </Button>
         ) : null}
@@ -91,6 +98,7 @@ export function ThreadCard({
                   cwd={undefined}
                   isStreaming={false}
                   parseRawHtml={false}
+                  untrustedLinks
                 />
               </div>
             </div>

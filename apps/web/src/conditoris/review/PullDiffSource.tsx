@@ -20,6 +20,8 @@ export type DiffState =
   | { readonly kind: "no-checkout" }
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly retry: () => void }
+  /** GitHub sent a patch this page can't split into files. */
+  | { readonly kind: "unreadable" }
   | {
       readonly kind: "loaded";
       readonly files: ReadonlyArray<FileDiffMetadata>;
@@ -46,13 +48,17 @@ export function useLocalCheckout(repo: string): EnvironmentProject | null {
 }
 
 // The atom hands back the same answer object until the diff changes, so each is parsed once.
-const parsedDiffs = new WeakMap<PullRequestDiffResult, ReadonlyArray<FileDiffMetadata>>();
+const parsedDiffs = new WeakMap<PullRequestDiffResult, ReadonlyArray<FileDiffMetadata> | null>();
 
-function filesOf(data: PullRequestDiffResult, cacheScope: string): ReadonlyArray<FileDiffMetadata> {
+/** The diff's files, empty for an empty patch, or null when the patch can't be parsed. */
+function filesOf(
+  data: PullRequestDiffResult,
+  cacheScope: string,
+): ReadonlyArray<FileDiffMetadata> | null {
   const cached = parsedDiffs.get(data);
   if (cached !== undefined) return cached;
   const parsed = getRenderablePatch(data.patch, cacheScope, { compactPartialHunkOffsets: true });
-  const files = parsed?.kind === "files" ? parsed.files : [];
+  const files = parsed === null ? [] : parsed.kind === "files" ? parsed.files : null;
   parsedDiffs.set(data, files);
   return files;
 }
@@ -80,9 +86,7 @@ export function PullDiffSource({
   if (result._tag === "Failure") return children({ kind: "failed", retry });
   const data = AsyncResult.getOrElse(result, () => null);
   if (data === null) return children({ kind: "loading" });
-  return children({
-    kind: "loaded",
-    files: filesOf(data, `codeitoris-review:${repo}#${number}:${commit}`),
-    partial: data.truncated || data.nextCursor !== null,
-  });
+  const files = filesOf(data, `codeitoris-review:${repo}#${number}:${commit}`);
+  if (files === null) return children({ kind: "unreadable" });
+  return children({ kind: "loaded", files, partial: data.truncated || data.nextCursor !== null });
 }

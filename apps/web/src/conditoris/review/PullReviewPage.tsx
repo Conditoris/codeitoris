@@ -20,7 +20,7 @@ import { cn } from "~/lib/utils";
 import { ConditorisPageShell, LoadingRows, LoadProblem } from "../ConditorisPageShell";
 import { holds, loadMemberAccess, type MemberAccess } from "../memberAccess";
 import { StatusPill } from "../StatusPill";
-import { useBackendData } from "../useBackendData";
+import { type BackendData, useBackendData } from "../useBackendData";
 import type { PullView, ReviewSubmission, ThreadView } from "./githubSchemas";
 import { isNotFound, setupStateOfError } from "./gitHubSetup";
 import { GitHubSetupNotice, useGitHubSetup } from "./GitHubSetupNotice";
@@ -28,7 +28,7 @@ import { MergeControl } from "./MergeControl";
 import { type DiffState, PullDiffSource, useLocalCheckout } from "./PullDiffSource";
 import { type PullKey, reviewApi } from "./reviewApi";
 import { fileEntries, FileList, SelectedFile } from "./ReviewFiles";
-import { type DraftComment, latestVerdicts, pullRefLabel, pullState } from "./reviewModel";
+import { latestVerdicts, type NewDraftComment, pullRefLabel, pullState } from "./reviewModel";
 import { useReviewDraft } from "./useReviewDraft";
 import { ReviewPanel } from "./ReviewPanel";
 import { ThreadCard } from "./ThreadCard";
@@ -51,8 +51,11 @@ function repoProjectOf(access: MemberAccess | null, repo: string): string | null
 }
 
 /** Why the member can't act on this repository's pull requests, or null. The backend checks too. */
-function developBlocker(repo: string, access: MemberAccess | null): string | null {
-  if (access === null) return null;
+function developBlocker(repo: string, accessState: BackendData<MemberAccess>): string | null {
+  if (accessState.kind === "loading") return "Checking your permissions.";
+  if (accessState.kind === "failed")
+    return "Your permissions didn't load, so reviewing is off for now.";
+  const access = accessState.data;
   const project = repoProjectOf(access, repo);
   return holds(access, "develop", project)
     ? null
@@ -110,7 +113,7 @@ function ReviewBody({
   readonly reload: () => void;
 }) {
   const setup = useGitHubSetup();
-  const { state: accessState } = useBackendData(null, loadAccess);
+  const { state: accessState, reload: reloadAccess } = useBackendData(null, loadAccess);
   const access = accessState.kind === "loaded" ? accessState.data : null;
   const checkout = useLocalCheckout(view.pull.repo);
   // The commit the diff and every comment are anchored to. It moves only when the person asks.
@@ -119,15 +122,15 @@ function ReviewBody({
 
   const setupView = setup.state.kind === "loaded" ? setup.state.data : null;
   const setupReady = setupView?.state === "ready";
-  const cannotDevelop = developBlocker(view.pull.repo, access);
+  const cannotDevelop = developBlocker(view.pull.repo, accessState);
   const blocker =
     view.pull.state === "open"
       ? cannotDevelop
       : `This pull request is ${view.pull.state}, so it takes no more reviews.`;
   const written = useReviewDraft(pullKey, blocker === null);
   const { review } = written;
-  const addDraft = (draft: DraftComment) =>
-    written.update({ ...review, drafts: [...review.drafts, draft] });
+  const addDraft = (draft: NewDraftComment) =>
+    written.update({ ...review, drafts: [...review.drafts, { ...draft, commitId: reviewedSha }] });
   const removeDraft = (id: string) =>
     written.update({ ...review, drafts: review.drafts.filter((draft) => draft.id !== id) });
   const actBlocked = setupReady ? cannotDevelop : "Set up GitHub first, in the review panel.";
@@ -190,6 +193,8 @@ function ReviewBody({
                 <AlertTitle>New commits were pushed</AlertTitle>
                 <AlertDescription>
                   You're reading {reviewedSha.slice(0, 7)}, and your comments go against it.
+                  Comments you wrote here stay listed as outdated once you switch, and you add them
+                  again on the new lines.
                 </AlertDescription>
                 <AlertAction>
                   <Button
@@ -207,7 +212,7 @@ function ReviewBody({
             diff={diff}
             entry={current}
             view={view}
-            drafts={review.drafts}
+            drafts={review.drafts.filter((draft) => draft.commitId === reviewedSha)}
             canComment={blocker === null && diff.kind === "loaded" && written.ready}
             renderThread={renderThread}
             onAddDraft={addDraft}
@@ -217,6 +222,11 @@ function ReviewBody({
         <aside aria-label="Review" className="flex min-h-0 flex-col border-s">
           <ScrollArea className="min-h-0 flex-1">
             <div className="flex flex-col gap-4 p-4">
+              <LoadProblem
+                state={accessState}
+                what="your permissions"
+                onRetry={() => void reloadAccess()}
+              />
               {setup.state.kind === "loading" ? (
                 <LoadingRows />
               ) : setup.state.kind === "failed" ? (
@@ -239,6 +249,7 @@ function ReviewBody({
                 review={review}
                 ready={written.ready}
                 saveProblem={written.problem}
+                onRetrySave={written.retrySave}
                 blocked={setupReady ? blocker : "Set up GitHub first, above."}
                 onChange={written.update}
                 onJump={(draft) => setSelected(draft.path)}

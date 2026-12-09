@@ -14,12 +14,12 @@ describe("setupProblem", () => {
   it("gives every state one fix", () => {
     const fixes = Object.fromEntries(
       ["off", "links-unavailable", "not-linked", "not-authorised", "expired", "link-changed"].map(
-        (state) => [state, setupProblem({ state })?.fix],
+        (state) => [state, setupProblem({ state })?.fix?.kind ?? null],
       ),
     );
     expect(fixes).toEqual({
       off: "recheck",
-      "links-unavailable": "sign-in",
+      "links-unavailable": null,
       "not-linked": "link",
       "not-authorised": "authorise",
       expired: "authorise",
@@ -38,7 +38,7 @@ describe("setupProblem", () => {
   });
 
   it("still offers a fix for a state this version doesn't know", () => {
-    expect(setupProblem({ state: "suspended" })?.fix).toBe("recheck");
+    expect(setupProblem({ state: "suspended" })?.fix?.kind).toBe("recheck");
   });
 });
 

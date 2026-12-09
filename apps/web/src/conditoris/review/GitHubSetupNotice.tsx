@@ -1,5 +1,4 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import { useNavigate } from "@tanstack/react-router";
 import { GithubIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -18,7 +17,7 @@ import { ensureLocalApi } from "~/localApi";
 import { useAction } from "../useAction";
 import { useBackendData } from "../useBackendData";
 import type { AuthorisationView } from "./githubSchemas";
-import { ACCOUNT_LINKS_URL, type SetupProblem, setupProblem } from "./gitHubSetup";
+import { ACCOUNT_LINKS_URL, type SetupFix, setupProblem } from "./gitHubSetup";
 import { reviewApi } from "./reviewApi";
 
 // GitHub and the dashboard hand control back within seconds of the person finishing there.
@@ -86,13 +85,12 @@ export function GitHubSetupNotice({
   readonly onWatch: () => void;
   readonly onRecheck: () => void;
 }) {
-  const navigate = useNavigate();
   const action = useAction<"fix">();
   const problem = setupProblem(view);
   if (problem === null) return null;
 
-  const fix = (chosen: SetupProblem) => {
-    switch (chosen.fix) {
+  const fix = (chosen: SetupFix) => {
+    switch (chosen) {
       case "authorise":
         void action.run("fix", async () => {
           const { authorizeUrl } = await reviewApi.startAuthorisation();
@@ -106,14 +104,12 @@ export function GitHubSetupNotice({
           onWatch();
         });
         return;
-      case "sign-in":
-        void navigate({ to: "/codeitoris" });
-        return;
       case "recheck":
         onRecheck();
     }
   };
   const error = action.errorFor("fix");
+  const offered = problem.fix;
 
   return (
     <Empty>
@@ -125,14 +121,16 @@ export function GitHubSetupNotice({
         <EmptyDescription>{problem.description}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button
-          variant={problem.fix === "authorise" || problem.fix === "link" ? "default" : "outline"}
-          disabled={action.pending !== null}
-          onClick={() => fix(problem)}
-        >
-          {action.pending === null ? null : <Spinner />}
-          {problem.fixLabel}
-        </Button>
+        {offered === null ? null : (
+          <Button
+            variant={offered.kind === "recheck" ? "outline" : "default"}
+            disabled={action.pending !== null}
+            onClick={() => fix(offered.kind)}
+          >
+            {action.pending === null ? null : <Spinner />}
+            {offered.label}
+          </Button>
+        )}
         {watching ? (
           <p role="status" className="text-muted-foreground text-xs">
             Waiting for you to finish in the browser. This updates by itself.

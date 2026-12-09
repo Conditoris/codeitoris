@@ -14,6 +14,7 @@ import {
   parsePullRef,
   pullKeyOf,
   pullState,
+  outdatedBlocker,
   submissionBlocker,
   threadsByPath,
   toSubmission,
@@ -27,6 +28,7 @@ const draft = (overrides: Partial<DraftComment> = {}): DraftComment => ({
   startLine: null,
   body: "  Use the region's own lock  ",
   suggestion: null,
+  commitId: "a".repeat(40),
   ...overrides,
 });
 
@@ -109,6 +111,19 @@ describe("toSubmission", () => {
   });
 });
 
+describe("outdatedBlocker", () => {
+  it("stops a review with comments from an older head", () => {
+    const head = "a".repeat(40);
+    expect(outdatedBlocker([draft()], head)).toBeNull();
+    expect(outdatedBlocker([draft({ commitId: "b".repeat(40) })], head)).toContain(
+      "1 comment was written on an older commit",
+    );
+    expect(outdatedBlocker([draft({ commitId: null }), draft({ commitId: null })], head)).toContain(
+      "2 comments were",
+    );
+  });
+});
+
 describe("submissionBlocker", () => {
   it("lets an approval go out empty, and asks the others for something to say", () => {
     expect(submissionBlocker("approve", "", [])).toBeNull();
@@ -179,8 +194,22 @@ describe("saved drafts", () => {
       event: "request_changes",
       body: "  Nearly ",
       comments: [
-        { path: "src/A.kt", line: 4, side: "LEFT", body: " why? ", startLine: 2 },
-        { path: "src/B.kt", line: 9, side: "RIGHT", body: "", suggestion: "val b = 1" },
+        {
+          path: "src/A.kt",
+          line: 4,
+          side: "LEFT",
+          body: " why? ",
+          startLine: 2,
+          commitId: "abc1234",
+        },
+        {
+          path: "src/B.kt",
+          line: 9,
+          side: "RIGHT",
+          body: "",
+          suggestion: "val b = 1",
+          commitId: null,
+        },
       ],
     };
     const review = fromSavedDraft(saved);

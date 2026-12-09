@@ -3,7 +3,7 @@ import { XIcon } from "lucide-react";
 import { useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { Spinner } from "~/components/ui/spinner";
@@ -17,6 +17,7 @@ import {
   EVENT_LABEL,
   eventLabelOf,
   lineRangeLabel,
+  outdatedBlocker,
   submissionBlocker,
   toSubmission,
   type WrittenReview,
@@ -44,6 +45,7 @@ function PreviewView({ preview }: { readonly preview: ReviewPreview }) {
           cwd={undefined}
           isStreaming={false}
           parseRawHtml={false}
+          untrustedLinks
         />
       )}
       {preview.comments.length === 0 ? null : (
@@ -65,6 +67,7 @@ function PreviewView({ preview }: { readonly preview: ReviewPreview }) {
                 cwd={undefined}
                 isStreaming={false}
                 parseRawHtml={false}
+                untrustedLinks
               />
             </li>
           ))}
@@ -83,6 +86,7 @@ export function ReviewPanel({
   review,
   ready,
   saveProblem,
+  onRetrySave,
   blocked,
   onChange,
   onJump,
@@ -96,6 +100,7 @@ export function ReviewPanel({
   /** False until the saved draft has loaded. */
   readonly ready: boolean;
   readonly saveProblem: string | null;
+  readonly onRetrySave: (() => void) | null;
   readonly blocked: string | null;
   readonly onChange: (review: WrittenReview) => void;
   readonly onJump: (draft: DraftComment) => void;
@@ -107,7 +112,8 @@ export function ReviewPanel({
   const { event, body, drafts } = review;
   const [shown, setShown] = useState<ReviewPreview | null>(null);
   const action = useAction<"preview" | "submit">();
-  const blocker = blocked ?? submissionBlocker(event, body, drafts);
+  const blocker =
+    blocked ?? outdatedBlocker(drafts, commitId) ?? submissionBlocker(event, body, drafts);
   const submission = toSubmission(event, commitId, body, drafts);
   const error = action.errorFor("preview") ?? action.errorFor("submit");
 
@@ -163,9 +169,17 @@ export function ReviewPanel({
         Your review
       </h3>
       {saveProblem === null ? null : (
-        <p role="alert" className="text-warning-foreground text-xs">
-          {saveProblem}
-        </p>
+        <Alert variant="warning">
+          <AlertTitle>Not saved</AlertTitle>
+          <AlertDescription>{saveProblem}</AlertDescription>
+          {onRetrySave === null ? null : (
+            <AlertAction>
+              <Button size="compact" variant="outline" onClick={onRetrySave}>
+                Save again
+              </Button>
+            </AlertAction>
+          )}
+        </Alert>
       )}
       {drafts.length === 0 ? (
         <p className="text-muted-foreground text-xs">
@@ -183,6 +197,7 @@ export function ReviewPanel({
                 <span className="truncate font-mono text-xs">{draft.path}</span>
                 <span className="truncate text-muted-foreground text-xs">
                   {lineRangeLabel(draft)}
+                  {draft.commitId === commitId ? "" : ", outdated"}
                   {draft.suggestion === null ? "" : ", with a suggestion"}
                   {draft.body.trim() === "" ? "" : `: ${draft.body.trim()}`}
                 </span>

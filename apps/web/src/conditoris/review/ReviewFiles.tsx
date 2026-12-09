@@ -22,7 +22,14 @@ import { LoadingRows } from "../ConditorisPageShell";
 import type { PullView, ThreadView } from "./githubSchemas";
 import type { DiffState } from "./PullDiffSource";
 import { ReviewDiff } from "./ReviewDiff";
-import { type DraftComment, fileStat, isPlaced, splitPath, threadsByPath } from "./reviewModel";
+import {
+  type DraftComment,
+  fileStat,
+  isPlaced,
+  type NewDraftComment,
+  splitPath,
+  threadsByPath,
+} from "./reviewModel";
 
 /** A file of the pull request: changed in the diff, or only carrying review threads. */
 export interface FileEntry {
@@ -181,7 +188,7 @@ export function SelectedFile({
   readonly drafts: ReadonlyArray<DraftComment>;
   readonly canComment: boolean;
   readonly renderThread: (thread: ThreadView) => ReactNode;
-  readonly onAddDraft: (draft: DraftComment) => void;
+  readonly onAddDraft: (draft: NewDraftComment) => void;
   readonly onRemoveDraft: (id: string) => void;
 }) {
   if (diff.kind === "loading") return <LoadingRows />;
@@ -197,6 +204,17 @@ export function SelectedFile({
             Try again
           </Button>
         </AlertAction>
+      </Alert>
+    ) : diff.kind === "unreadable" ? (
+      <Alert variant="warning">
+        <AlertTitle>Couldn't read the diff</AlertTitle>
+        <AlertDescription>
+          GitHub sent changes in a form this page can't split into files. Read them on{" "}
+          <a className="underline" href={`${view.pull.url}/files`} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+          . Threads below still work.
+        </AlertDescription>
       </Alert>
     ) : null;
   if (entry === null) {

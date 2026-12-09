@@ -13,7 +13,12 @@ import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
 import type { ThreadView } from "./githubSchemas";
-import { type DraftComment, lineRangeLabel, newSideText } from "./reviewModel";
+import {
+  type DraftComment,
+  lineRangeLabel,
+  newSideText,
+  type NewDraftComment,
+} from "./reviewModel";
 
 type Side = DraftComment["side"];
 
@@ -192,7 +197,7 @@ export function ReviewDiff({
   readonly drafts: ReadonlyArray<DraftComment>;
   readonly canComment: boolean;
   readonly renderThread: (thread: ThreadView) => ReactNode;
-  readonly onAddDraft: (draft: DraftComment) => void;
+  readonly onAddDraft: (draft: NewDraftComment) => void;
   readonly onRemoveDraft: (id: string) => void;
 }) {
   const appearance = useRenderedAppearance();

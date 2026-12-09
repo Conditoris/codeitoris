@@ -118,6 +118,7 @@ export const ReviewDraftView = Schema.Struct({
       side: Schema.String,
       startLine: Schema.optionalKey(Schema.NullOr(Schema.Number)),
       suggestion: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      commitId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     }),
   ),
   updatedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -137,7 +138,8 @@ export interface ReviewCommentRequest {
 export interface ReviewDraftRequest {
   readonly event: ReviewEvent;
   readonly body: string;
-  readonly comments: ReadonlyArray<ReviewCommentRequest>;
+  /** `commitId` is the head each comment was written against. */
+  readonly comments: ReadonlyArray<ReviewCommentRequest & { readonly commitId: string | null }>;
 }
 
 export interface ReviewSubmission {
