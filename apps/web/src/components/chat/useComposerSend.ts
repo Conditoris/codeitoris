@@ -142,6 +142,7 @@ import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
+import { ticketWorktreeBranch } from "../../conditoris/tickets/ticketBranches";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -1629,6 +1630,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       baseBranch: baseBranchForWorktree,
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
+                      ...ticketWorktreeBranch(isLocalDraftThread ? draftId : null),
                     },
                     runSetupScript: true,
                   }

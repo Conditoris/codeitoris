@@ -21,6 +21,9 @@ import { codeitorisApi } from "./codeitorisApi";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { connectionPresentation, describeAge } from "./connectionPresentation";
 import { cancelCodeitorisSignIn, startCodeitorisSignIn } from "./desktopSignIn";
+import { SetupRows } from "./setup/SetupRows";
+import { setupRows } from "./setup/setupModel";
+import { useSetupStore } from "./setup/setupStore";
 import { StatusPill } from "./StatusPill";
 
 function openInBrowser(url: string) {
@@ -344,7 +347,18 @@ function LoadingSections() {
   );
 }
 
-/** The Codeitoris page: the backend address, sign-in and this account's machines. */
+function LinkedAccountsSection() {
+  const rows = setupRows(useSetupStore((state) => state.progress));
+  return (
+    <SettingsSection title="Linked accounts">
+      <div className="px-3 sm:px-4">
+        <SetupRows rows={rows} />
+      </div>
+    </SettingsSection>
+  );
+}
+
+/** The Codeitoris page: the backend address, sign-in, linked accounts and this account's machines. */
 export function CodeitorisPage() {
   const status = useCodeitorisStatusStore((state) => state.status);
   const loadError = useCodeitorisStatusStore((state) => state.loadError);
@@ -393,10 +407,13 @@ export function CodeitorisPage() {
               <AccountSection status={status} />
             ) : null}
             {status?.account.state === "signed-in" && status.reachability?.reachable !== false ? (
-              <MachinesSection
-                key={status.account.session?.id ?? "session"}
-                currentSessionId={status.account.session?.id ?? null}
-              />
+              <>
+                <LinkedAccountsSection />
+                <MachinesSection
+                  key={status.account.session?.id ?? "session"}
+                  currentSessionId={status.account.session?.id ?? null}
+                />
+              </>
             ) : null}
           </WorkspacePageContainer>
         </ScrollArea>
