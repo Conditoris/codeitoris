@@ -10,7 +10,7 @@ import { rewriteBrand } from "./vitePlugin.ts";
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../..");
 // The mobile app is not part of Codeitoris, so its catalogues are left out.
 const CATALOGUE_DIRS = ["apps/web/src/i18n/translations", "apps/desktop/src/i18n/translations"];
-const LEFT_AS_T3 = /(?<![\p{L}\p{N}_])T3(?![\p{L}\p{N}_])(?![ -](?:Chat|Connect)\b)/gu;
+const LEFT_AS_T3 = /(?<![\p{L}\p{N}_])T3(?![\p{L}\p{N}_])(?![ -](?:Chat|Connect)\b)(?! Tools\b)/gu;
 
 function stringsIn(value: unknown): ReadonlyArray<string> {
   if (typeof value === "string") return [value];
@@ -76,6 +76,8 @@ describe("app name phrases", () => {
     expect(renameAppPhrases("读取 T3 会话")).toBe("读取 Codeitoris 会话");
     const untouched = "Send it to the T3 team, link T3 Chat and turn on T3 Connect.";
     expect(renameAppPhrases(untouched)).toBe(untouched);
+    const liability = "Die Haftung von T3 Tools ist beschränkt.";
+    expect(renameAppPhrases(liability)).toBe(liability);
   });
 
   it("leaves code that only looks like the name alone", () => {

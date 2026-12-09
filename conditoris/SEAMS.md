@@ -32,8 +32,8 @@ server are built. It also renames the HTML titles and the web manifest.
 
 Upstream also calls the app plain "T3": a T3 thread, the T3 server, this T3 home, T3-Threads,
 fil T3, T3 会话. `conditoris/brand/appNamePhrases.ts` lists those phrases for every language the
-app ships, and the plugin renames them too. T3 Chat, T3 Connect and "the T3 team" (who receives
-agent feedback) keep their names. `appNamePhrases.test.ts` reads every web and desktop translation
+app ships, and the plugin renames them too. T3 Chat, T3 Connect, T3 Tools (the company in the
+desktop app's liability notice) and "the T3 team" (who receives agent feedback) keep their names. `appNamePhrases.test.ts` reads every web and desktop translation
 file and fails on a "T3" that no phrase covers, so a new upstream string has to be sorted into
 `rename` or `keep` before it ships.
 
