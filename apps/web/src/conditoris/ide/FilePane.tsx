@@ -2,7 +2,7 @@
 import { linesOf } from "@conditoris/client/corrections";
 import type { ChangeKind } from "@conditoris/client/worktree";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { FileCodeIcon } from "lucide-react";
+import { FileCodeIcon, FileDiffIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
 import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";
@@ -18,11 +18,13 @@ import { Kbd } from "~/components/ui/kbd";
 import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 
+import type { CodeIntelHandlers } from "../codeIntel/codeIntelExtension";
 import type { LineRange } from "../code/CodeView";
 import { isLangFile } from "../code/languages";
 import { langStringOn } from "../code/minimessage";
 import { CorrectionComposer } from "../corrections/CorrectionComposer";
 import type { CorrectionChange, Corrections } from "../corrections/useCorrections";
+import { useOriginal } from "./useOriginal";
 
 // CodeMirror and its language modes load only when a file is first opened.
 const CodeView = lazy(() => import("../code/CodeView"));
@@ -75,6 +77,7 @@ export function FilePane({
   path,
   change,
   corrections,
+  intel,
   reveal,
   onSelection,
   onText,
@@ -84,6 +87,7 @@ export function FilePane({
   readonly path: string;
   readonly change: ChangeKind | undefined;
   readonly corrections: Corrections;
+  readonly intel: CodeIntelHandlers;
   readonly reveal: Reveal | null;
   readonly onSelection: (path: string, range: LineRange) => void;
   readonly onText: (path: string, text: string | null) => void;
@@ -92,6 +96,8 @@ export function FilePane({
   const [composing, setComposing] = useState<Composing | null>(null);
   const [selection, setSelection] = useState<LineRange>({ startLine: 1, endLine: 1 });
   const [langString, setLangString] = useState<string | null>(null);
+  const [showChanges, setShowChanges] = useState(false);
+  const original = useOriginal(folder, path, showChanges && change === "M");
 
   if (file.readError?.failure === "binary_file") {
     return <FileNotice title="Binary file">Codeitoris shows text files only.</FileNotice>;
@@ -173,6 +179,18 @@ export function FilePane({
         <span className="min-w-0 flex-1 truncate">
           {truncated ? "Showing the start of a large file, so it can't take corrections." : path}
         </span>
+        {original.kind === "failed" ? <span>{original.message}</span> : null}
+        {change === "M" && !truncated ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-pressed={showChanges}
+            onClick={() => setShowChanges((shown) => !shown)}
+          >
+            <FileDiffIcon />
+            {original.kind === "loading" ? "Loading changes" : "Changes"}
+          </Button>
+        ) : null}
         {canCorrect ? (
           <Button
             size="xs"
@@ -213,6 +231,8 @@ export function FilePane({
             onText(path, text);
           }}
           onCursorLine={(line) => setLangString(lang ? langStringOn(line) : null)}
+          original={original.kind === "loaded" ? original.text : null}
+          intel={intel}
         />
         {langString === null ? null : (
           <div className="shrink-0 border-t px-3 py-2">

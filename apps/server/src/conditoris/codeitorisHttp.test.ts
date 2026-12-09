@@ -22,6 +22,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { CodeitorisConnection } from "./CodeitorisConnection.ts";
 import { routes } from "./codeitorisHttp.ts";
+import { CodeIntelService } from "./codeIntel/codeIntel.ts";
 import { ReviewCacheService } from "./reviewOriginals.ts";
 
 const BACKEND = new URL("https://backend.example.com/prefix");
@@ -93,6 +94,7 @@ function fixture(
       ),
       Layer.provideMerge(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
       Layer.provideMerge(Layer.succeed(ReviewCacheService, { cache: null })),
+      Layer.provideMerge(Layer.succeed(CodeIntelService, { codeIntel: null })),
     ),
     { disableLogger: true },
   );

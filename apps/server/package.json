@@ -82,6 +82,7 @@
     "tldts": "catalog:",
     "transcribe-cpp": "0.4.1",
     "undici": "catalog:",
+    "web-tree-sitter": "0.27.2",
     "yaml": "catalog:",
     "yauzl": "^3.4.0",
     "zod": "^4.6.5"

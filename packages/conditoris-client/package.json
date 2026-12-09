@@ -19,6 +19,10 @@
       "types": "./src/client.ts",
       "import": "./src/client.ts"
     },
+    "./codeIntel": {
+      "types": "./src/codeIntel.ts",
+      "import": "./src/codeIntel.ts"
+    },
     "./corrections": {
       "types": "./src/corrections.ts",
       "import": "./src/corrections.ts"

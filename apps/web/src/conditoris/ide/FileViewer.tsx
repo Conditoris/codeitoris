@@ -11,7 +11,9 @@ import { cn } from "~/lib/utils";
 import type { LineRange } from "../code/CodeView";
 import { ReviewPopover } from "../corrections/ReviewPopover";
 import type { Corrections } from "../corrections/useCorrections";
+import { CodeIntelResults } from "../codeIntel/CodeIntelResults";
 import { FileNotice, fileName, FilePane, type Reveal } from "./FilePane";
+import { useCodeIntel } from "../codeIntel/useCodeIntel";
 
 function Tabs({
   label,
@@ -97,6 +99,7 @@ export function FileViewer({
   readonly onOpenAt: (path: string, line: number) => void;
 }) {
   const [split, setSplit] = useState<string | null>(null);
+  const intel = useCodeIntel(folder, onOpenAt);
   // The last selection and text in each shown file, so an unplaced correction can be placed again.
   const selections = useRef(new Map<string, LineRange>());
   const texts = useRef(new Map<string, string>());
@@ -133,6 +136,7 @@ export function FileViewer({
         path={path}
         change={changes.get(path)}
         corrections={corrections}
+        intel={intel.handlersFor(path)}
         reveal={reveal}
         onSelection={onSelection}
         onText={onText}
@@ -188,6 +192,13 @@ export function FileViewer({
             {pane(shown)}
           </div>
         </div>
+      )}
+      {intel.results === null ? null : (
+        <CodeIntelResults
+          results={intel.results}
+          onOpenAt={onOpenAt}
+          onClose={intel.closeResults}
+        />
       )}
     </section>
   );

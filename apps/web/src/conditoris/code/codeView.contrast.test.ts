@@ -62,6 +62,20 @@ function pairs(tokens: Record<string, string>) {
     ["moved mark", token("--cv-moved-fg"), token("--cv-moved-bg"), TEXT_CONTRAST],
     ["correction border", token("--cv-correction-border"), token("--cv-bg"), INTERFACE_CONTRAST],
     ["selected text", token("--cv-fg"), token("--cv-selection"), TEXT_CONTRAST],
+    ["approximate marker", token("--cv-approx-fg"), token("--cv-approx-bg"), TEXT_CONTRAST],
+    ["hover card text", token("--cv-fg"), token("--cv-tooltip-bg"), TEXT_CONTRAST],
+    ["hover card border", token("--cv-tooltip-border"), token("--cv-bg"), INTERFACE_CONTRAST],
+    ["link to a definition", token("--cv-link"), token("--cv-bg"), TEXT_CONTRAST],
+    ...TEXT_ON_CODE.map(
+      (name) =>
+        [
+          `${name} on an added line`,
+          token(name),
+          token("--cv-inserted-bg"),
+          TEXT_CONTRAST,
+        ] as const,
+    ),
+    ["removed lines", token("--cv-deleted-fg"), token("--cv-deleted-bg"), TEXT_CONTRAST],
   ] as const;
 }
 
