@@ -1,7 +1,8 @@
 const APP_NAME = "Codeitoris";
 
-// "T3" as a word of its own, and not one of T3's services, which keep their names.
-const T3 = String.raw`(?<![\p{L}\p{N}_])T3(?![\p{L}\p{N}_])(?![ -](?:Chat|Connect|Code)\b)`;
+// "T3" as a word of its own, and not one of T3's services or T3 Tools, the company named in the
+// desktop app's liability notice. Those keep their names.
+const T3 = String.raw`(?<![\p{L}\p{N}_])T3(?![\p{L}\p{N}_])(?![ -](?:Chat|Connect|Code)\b)(?! Tools\b)`;
 
 const after = (words: string) => new RegExp(`${T3}(?=${words})`, "gu");
 const before = (words: string) => new RegExp(`(?<=${words})${T3}`, "gu");
