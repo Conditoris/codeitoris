@@ -347,23 +347,23 @@ and popover, writes it to `--ring` on the root, and falls back to the theme's te
 step does.
 
 `look/contrast.test.ts` fails the build when a pair drops below WCAG 2 AA, and
-`look.browser.test.ts` applies three of upstream's themes in both modes. Measured ratios against
+`look.browser.test.ts` applies every built-in theme in both modes and checks teal text and the markers on its own surfaces. Measured ratios against
 upstream's default surfaces:
 
-| Pair                          | Light            | Dark               |
-| ----------------------------- | ---------------- | ------------------ |
-| Primary text on primary       | 5.47             | 7.68               |
-| Button text on hover          | 7.58             | 9.37               |
-| Sidebar text                  | 15.08            | 13.62              |
-| Sidebar muted text            | 5.66             | 7.04               |
-| Sidebar text on active row    | 16.91            | 10.55              |
-| Sidebar text on hovered row   | 14.15            | 12.09              |
-| Focus ring on sidebar         | 4.88             | 7.58               |
-| Focus ring on background      | 5.35             | 9.44               |
-| Focus ring on card            | 5.47             | 8.48               |
-| Teal text on background       | 7.46             | 12.39              |
-| M, A, D markers on background | 5.79, 5.22, 6.43 | 10.77, 10.81, 8.64 |
-| M, A, D markers on card       | 5.93, 5.35, 6.57 | 9.68, 9.72, 7.77   |
+| Pair                          | Light            | Dark                |
+| ----------------------------- | ---------------- | ------------------- |
+| Primary text on primary       | 5.47             | 7.68                |
+| Button text on hover          | 7.58             | 9.37                |
+| Sidebar text                  | 15.08            | 13.62               |
+| Sidebar muted text            | 5.66             | 7.04                |
+| Sidebar text on active row    | 16.91            | 10.55               |
+| Sidebar text on hovered row   | 14.15            | 12.09               |
+| Focus ring on sidebar         | 4.88             | 7.58                |
+| Focus ring on background      | 5.35             | 9.44                |
+| Focus ring on card            | 5.47             | 8.48                |
+| Teal text on background       | 7.46             | 12.39               |
+| M, A, D markers on background | 5.79, 6.66, 6.43 | 12.31, 12.49, 11.84 |
+| M, A, D markers on card       | 5.93, 6.82, 6.57 | 11.07, 11.23, 10.64 |
 
 Indigo that upstream writes as a class rather than a token stays indigo, and is not patched: a
 thread status in `Sidebar.logic.ts` (`colorClass` and `dotClass` near line 1023) and its icon in
