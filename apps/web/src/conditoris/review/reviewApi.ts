@@ -1,0 +1,58 @@
+import * as Schema from "effect/Schema";
+
+import { callBackend, decodeWith } from "../codeitorisApi";
+import {
+  AuthorisationStart,
+  AuthorisationView,
+  CommentView,
+  MergeView,
+  PullSummaryView,
+  PullView,
+  ReviewPreview,
+  type ReviewSubmission,
+  ReviewView,
+  ThreadView,
+} from "./githubSchemas";
+
+/** A pull request as the backend's routes name it. */
+export interface PullKey {
+  readonly owner: string;
+  readonly name: string;
+  readonly number: number;
+}
+
+const decodeAuthorisation = decodeWith(Schema.decodeUnknownSync(AuthorisationView));
+const decodeStart = decodeWith(Schema.decodeUnknownSync(AuthorisationStart));
+const decodeSummaries = decodeWith(Schema.decodeUnknownSync(Schema.Array(PullSummaryView)));
+const decodePull = decodeWith(Schema.decodeUnknownSync(PullView));
+const decodePreview = decodeWith(Schema.decodeUnknownSync(ReviewPreview));
+const decodeReview = decodeWith(Schema.decodeUnknownSync(ReviewView));
+const decodeComment = decodeWith(Schema.decodeUnknownSync(CommentView));
+const decodeThread = decodeWith(Schema.decodeUnknownSync(ThreadView));
+const decodeMerge = decodeWith(Schema.decodeUnknownSync(MergeView));
+
+const pullPath = ({ owner, name, number }: PullKey) =>
+  `/github/pulls/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${number}`;
+
+export const reviewApi = {
+  authorisation: () => callBackend("GET", "/github/authorization", decodeAuthorisation),
+  startAuthorisation: () => callBackend("POST", "/github/authorization", decodeStart),
+  waiting: () => callBackend("GET", "/github/reviews/waiting", decodeSummaries),
+  pull: (key: PullKey) => callBackend("GET", pullPath(key), decodePull),
+  preview: (key: PullKey, submission: ReviewSubmission) =>
+    callBackend("POST", `${pullPath(key)}/reviews/preview`, decodePreview, { body: submission }),
+  submit: (key: PullKey, submission: ReviewSubmission) =>
+    callBackend("POST", `${pullPath(key)}/reviews`, decodeReview, { body: submission }),
+  reply: (key: PullKey, commentId: number, body: string) =>
+    callBackend("POST", `${pullPath(key)}/comments/${commentId}/replies`, decodeComment, {
+      body: { body },
+    }),
+  setResolved: (key: PullKey, rootCommentId: number, resolved: boolean) =>
+    callBackend(
+      "POST",
+      `${pullPath(key)}/threads/${rootCommentId}/${resolved ? "resolve" : "unresolve"}`,
+      decodeThread,
+    ),
+  merge: (key: PullKey, expectedHeadSha: string) =>
+    callBackend("POST", `${pullPath(key)}/merge`, decodeMerge, { body: { expectedHeadSha } }),
+};

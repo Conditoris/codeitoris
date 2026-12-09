@@ -1,0 +1,387 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
+import { Link } from "@tanstack/react-router";
+import { ExternalLinkIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Button } from "~/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/components/ui/empty";
+import { ScrollArea } from "~/components/ui/scroll-area";
+import { cn } from "~/lib/utils";
+
+import { ConditorisPageShell, LoadingRows, LoadProblem } from "../ConditorisPageShell";
+import { holds, loadMemberAccess, type MemberAccess } from "../memberAccess";
+import { StatusPill } from "../StatusPill";
+import { useBackendData } from "../useBackendData";
+import type { PullView, ReviewSubmission, ThreadView } from "./githubSchemas";
+import { isNotFound, setupStateOfError } from "./gitHubSetup";
+import { GitHubSetupNotice, useGitHubSetup } from "./GitHubSetupNotice";
+import { MergeControl } from "./MergeControl";
+import { type DiffState, PullDiffSource, useLocalCheckout } from "./PullDiffSource";
+import { type PullKey, reviewApi } from "./reviewApi";
+import { fileEntries, FileList, SelectedFile } from "./ReviewFiles";
+import { type DraftComment, latestVerdicts, pullRefLabel, pullState } from "./reviewModel";
+import { ReviewPanel } from "./ReviewPanel";
+import { ThreadCard } from "./ThreadCard";
+
+// A reply written on GitHub reaches the backend by webhook; this keeps it within 30 seconds here.
+const REFRESH_MS = 20_000;
+
+// Unsent comments per pull request, kept for this run of the app so leaving the page loses none.
+const draftsByPull = new Map<string, ReadonlyArray<DraftComment>>();
+
+/** Null for a pull request the backend doesn't track or the member can't see. */
+const loadPull = (ref: string): Promise<PullView | null> => {
+  const [owner = "", name = "", number = ""] = ref.split("/");
+  return reviewApi.pull({ owner, name, number: Number(number) }).catch((cause: unknown) => {
+    if (isNotFound(cause)) return null;
+    throw cause;
+  });
+};
+const loadAccess = () => loadMemberAccess().then((member) => member.access);
+
+function useDrafts(ref: string) {
+  const [drafts, setDrafts] = useState(() => draftsByPull.get(ref) ?? []);
+  const update = (next: ReadonlyArray<DraftComment>) => {
+    if (next.length === 0) draftsByPull.delete(ref);
+    else draftsByPull.set(ref, next);
+    setDrafts(next);
+  };
+  return {
+    drafts,
+    add: (draft: DraftComment) => update([...drafts, draft]),
+    remove: (id: string) => update(drafts.filter((draft) => draft.id !== id)),
+    clear: () => update([]),
+  };
+}
+
+function repoProjectOf(access: MemberAccess | null, repo: string): string | null {
+  return access?.repoProjects.get(repo.toLowerCase()) ?? null;
+}
+
+/** Why the member can't act on this repository's pull requests, or null. The backend checks too. */
+function developBlocker(repo: string, access: MemberAccess | null): string | null {
+  if (access === null) return null;
+  const project = repoProjectOf(access, repo);
+  return holds(access, "develop", project)
+    ? null
+    : `Reviewing needs the develop permission on ${project ?? "this repository's network"}.`;
+}
+
+function PullHeader({ view }: { readonly view: PullView }) {
+  const { pull } = view;
+  const state = pullState(pull);
+  const verdicts = latestVerdicts(view.reviews);
+  const dependsOn = pull.dependsOn ?? [];
+  return (
+    <div className="flex flex-col gap-1 border-b px-5 py-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <StatusPill tone={state.tone} glyph={state.glyph} label={state.label} />
+        <h2 className="min-w-0 truncate font-semibold text-base">{pull.title}</h2>
+      </div>
+      <p className="truncate text-muted-foreground text-xs">
+        by @{pull.author} · {pull.headRef} into {pull.baseRef} · head{" "}
+        <span className="font-mono">{pull.headSha.slice(0, 7)}</span>
+        {dependsOn.length === 0 ? "" : ` · needs ${dependsOn.join(", ")}`}
+      </p>
+      {verdicts.length === 0 ? null : (
+        <p className="truncate text-xs">
+          {verdicts.map((verdict, index) => (
+            <span key={verdict.author}>
+              {index === 0 ? "" : ", "}
+              <span className="font-medium">@{verdict.author}</span>{" "}
+              <span
+                className={cn(
+                  verdict.state === "APPROVED" && "text-success-foreground",
+                  verdict.state === "CHANGES_REQUESTED" && "text-warning-foreground",
+                  verdict.state !== "APPROVED" &&
+                    verdict.state !== "CHANGES_REQUESTED" &&
+                    "text-muted-foreground",
+                )}
+              >
+                {verdict.label}
+              </span>
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ReviewBody({
+  pullKey,
+  view,
+  reload,
+}: {
+  readonly pullKey: PullKey;
+  readonly view: PullView;
+  readonly reload: () => void;
+}) {
+  const ref = pullRefLabel(pullKey);
+  const setup = useGitHubSetup();
+  const { state: accessState } = useBackendData(null, loadAccess);
+  const access = accessState.kind === "loaded" ? accessState.data : null;
+  const drafts = useDrafts(ref);
+  const checkout = useLocalCheckout(view.pull.repo);
+  // The commit the diff and every comment are anchored to. It moves only when the person asks.
+  const [reviewedSha, setReviewedSha] = useState(view.pull.headSha);
+  const [selected, setSelected] = useState<string | null>(null);
+
+  const setupView = setup.state.kind === "loaded" ? setup.state.data : null;
+  const setupReady = setupView?.state === "ready";
+  const cannotDevelop = developBlocker(view.pull.repo, access);
+  const blocker =
+    view.pull.state === "open"
+      ? cannotDevelop
+      : `This pull request is ${view.pull.state}, so it takes no more reviews.`;
+  const actBlocked = setupReady ? cannotDevelop : "Set up GitHub first, in the review panel.";
+  const project = repoProjectOf(access, view.pull.repo);
+  const canMerge =
+    view.pull.state === "open" && access !== null && holds(access, "deploy", project);
+
+  // A refused call that names a setup problem, such as an expired token, shows that problem's fix.
+  const guarded = <A,>(call: Promise<A>): Promise<A> =>
+    call.catch((cause: unknown) => {
+      if (setupStateOfError(cause) !== null) void setup.reload();
+      throw cause;
+    });
+  const afterChange = <A,>(call: Promise<A>) =>
+    guarded(call).then((result) => {
+      reload();
+      return result;
+    });
+
+  const renderThread = (thread: ThreadView) => (
+    <ThreadCard
+      thread={thread}
+      actBlocked={actBlocked}
+      reply={(rootCommentId, body) => afterChange(reviewApi.reply(pullKey, rootCommentId, body))}
+      setResolved={(rootCommentId, resolved) =>
+        afterChange(reviewApi.setResolved(pullKey, rootCommentId, resolved))
+      }
+    />
+  );
+
+  const render = (diff: DiffState) => {
+    const entries = fileEntries(diff, view.threads);
+    const current = entries.find((entry) => entry.path === selected) ?? entries[0] ?? null;
+    return (
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[15rem_minmax(0,1fr)_21rem]">
+        <FileList
+          entries={entries}
+          selected={current?.path ?? null}
+          onSelect={setSelected}
+          loading={diff.kind === "loading"}
+        />
+        <ScrollArea className="min-h-0 flex-1">
+          {diff.kind === "loaded" && diff.partial ? (
+            <p className="border-b px-4 py-2 text-muted-foreground text-xs">
+              GitHub sent part of this diff. The rest is on{" "}
+              <a
+                className="underline"
+                href={`${view.pull.url}/files`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                GitHub
+              </a>
+              .
+            </p>
+          ) : null}
+          {reviewedSha === view.pull.headSha ? null : (
+            <div className="border-b p-3">
+              <Alert variant="info">
+                <AlertTitle>New commits were pushed</AlertTitle>
+                <AlertDescription>
+                  You're reading {reviewedSha.slice(0, 7)}, and your comments go against it.
+                </AlertDescription>
+                <AlertAction>
+                  <Button
+                    size="compact"
+                    variant="outline"
+                    onClick={() => setReviewedSha(view.pull.headSha)}
+                  >
+                    Show the new commits
+                  </Button>
+                </AlertAction>
+              </Alert>
+            </div>
+          )}
+          <SelectedFile
+            diff={diff}
+            entry={current}
+            view={view}
+            drafts={drafts.drafts}
+            canComment={blocker === null && diff.kind === "loaded"}
+            renderThread={renderThread}
+            onAddDraft={drafts.add}
+            onRemoveDraft={drafts.remove}
+          />
+        </ScrollArea>
+        <aside aria-label="Review" className="flex min-h-0 flex-col border-s">
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="flex flex-col gap-4 p-4">
+              {setup.state.kind === "loading" ? (
+                <LoadingRows />
+              ) : setup.state.kind === "failed" ? (
+                <LoadProblem
+                  state={setup.state}
+                  what="your GitHub setup"
+                  onRetry={() => void setup.reload()}
+                />
+              ) : setupReady ? null : (
+                <GitHubSetupNotice
+                  view={setup.state.data}
+                  watching={setup.watching}
+                  onWatch={setup.watch}
+                  onRecheck={() => void setup.reload()}
+                />
+              )}
+              {/* Stays mounted through a setup problem, so fixing it keeps what the member wrote. */}
+              <ReviewPanel
+                commitId={reviewedSha}
+                drafts={drafts.drafts}
+                blocked={setupReady ? blocker : "Set up GitHub first, above."}
+                onJump={(draft) => setSelected(draft.path)}
+                onRemoveDraft={drafts.remove}
+                preview={(submission: ReviewSubmission) =>
+                  guarded(reviewApi.preview(pullKey, submission))
+                }
+                submit={(submission: ReviewSubmission) =>
+                  afterChange(reviewApi.submit(pullKey, submission))
+                }
+                onSubmitted={drafts.clear}
+              />
+              {canMerge ? (
+                <section
+                  aria-labelledby="review-merge"
+                  className="flex flex-col gap-2 border-t pt-4"
+                >
+                  <h3 id="review-merge" className="font-semibold text-sm">
+                    Merge
+                  </h3>
+                  <p className="text-muted-foreground text-xs">
+                    Goes through branch protection with no bypass: required reviews and checks
+                    apply.
+                  </p>
+                  <div>
+                    <MergeControl
+                      pull={view.pull}
+                      merge={(sha) => afterChange(reviewApi.merge(pullKey, sha))}
+                    />
+                  </div>
+                </section>
+              ) : null}
+            </div>
+          </ScrollArea>
+        </aside>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PullHeader view={view} />
+      {checkout === null ? (
+        render({ kind: "no-checkout" })
+      ) : (
+        <PullDiffSource
+          project={checkout}
+          repo={view.pull.repo}
+          number={view.pull.number}
+          commit={reviewedSha}
+        >
+          {render}
+        </PullDiffSource>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The review session for one pull request: its changed files, the diff with GitHub's threads on
+ * their lines, and the member's review, posted to GitHub as them. See plan 7.6.
+ */
+export function PullReviewPage({ pullKey }: { readonly pullKey: PullKey | null }) {
+  const ref = pullKey === null ? "" : `${pullKey.owner}/${pullKey.name}/${pullKey.number}`;
+  const { state, reload } = useBackendData(ref, loadPull);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the backend, which has no review stream yet.
+  useEffect(() => {
+    if (pullKey === null) return;
+    const interval = window.setInterval(() => void reload(), REFRESH_MS);
+    return () => window.clearInterval(interval);
+  }, [pullKey, reload]);
+
+  const title = pullKey === null ? "Review" : pullRefLabel(pullKey);
+  const view = state.kind === "loaded" ? state.data : null;
+  return (
+    <ConditorisPageShell
+      area="review"
+      title={title}
+      actions={
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="ghost" render={<Link to="/reviews" />}>
+            All reviews
+          </Button>
+          {view === null ? null : (
+            <Button
+              size="sm"
+              variant="ghost"
+              render={<a href={view.pull.url} target="_blank" rel="noreferrer" />}
+            >
+              <ExternalLinkIcon />
+              GitHub
+            </Button>
+          )}
+        </div>
+      }
+    >
+      {pullKey === null || (state.kind === "loaded" && state.data === null) ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <PullRequestGlyph.pullRequest />
+            </EmptyMedia>
+            <EmptyTitle>No such pull request</EmptyTitle>
+            <EmptyDescription>
+              It isn't in a repository Codeitoris tracks, or you can't see that repository's
+              network.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="outline" render={<Link to="/reviews" />}>
+              Back to reviews
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : state.kind === "loading" ? (
+        <div className="p-6">
+          <LoadingRows />
+        </div>
+      ) : view === null ? (
+        <div className="p-6">
+          <LoadProblem state={state} what="the pull request" onRetry={() => void reload()} />
+        </div>
+      ) : (
+        <>
+          {state.kind !== "loaded" || state.staleBecause === null ? null : (
+            <div className="px-5 pt-3">
+              <LoadProblem state={state} what="the pull request" onRetry={() => void reload()} />
+            </div>
+          )}
+          <ReviewBody key={ref} pullKey={pullKey} view={view} reload={() => void reload()} />
+        </>
+      )}
+    </ConditorisPageShell>
+  );
+}

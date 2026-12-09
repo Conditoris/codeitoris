@@ -11,6 +11,7 @@ import { Button } from "~/components/ui/button";
 import { useProject, useThreadShell } from "~/state/entities";
 
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+import { TaskPullRequests } from "../review/TaskPullRequests";
 import { boardApi } from "./boardApi";
 import { findTask, taskIdForThread, titleForUntitledTask, whereLine } from "./boardModel";
 import { useBoardStore } from "./boardStore";
@@ -173,6 +174,7 @@ export function ThreadTaskBanner({
                 <span className="text-xs text-muted-foreground">
                   {whereLine(task)} · your team sees it on the Board
                 </span>
+                <TaskPullRequests refs={task.pullRequests ?? []} />
               </div>
             )}
           </AlertDescription>
