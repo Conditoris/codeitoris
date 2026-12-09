@@ -270,17 +270,22 @@ accepts one, but the composer never passes it.
 | `apps/web/src/components/ChatView.tsx`            | The plan puts the get-started list on the new-chat screen, and the draft hero has no slot below the composer.            | When the draft hero shows no composer notice, renders `<DraftGetStarted />` (`apps/web/src/conditoris/tickets/DraftGetStarted.tsx`) below the composer, out of flow like the notices. |
 | `apps/web/src/components/chat/useComposerSend.ts` | A thread started from a ticket opens its worktree on Linear's branch, and only the composer's send creates the worktree. | The `prepareWorktree` request spreads `ticketWorktreeBranch(draftId)` (`apps/web/src/conditoris/tickets/ticketBranches.ts`), which is empty for any draft a ticket did not start.     |
 
-## Ask bar
+## Ask bar and inbox
 
 The ask dialog (`apps/web/src/conditoris/ask/`) sends `POST /v1/ask` through the proxy. It is
 mounted once from `ConditorisNav` with its shortcut, `mod+/`, because upstream binds `mod+k` to the
 command palette. The shortcut is not one of upstream's keybinding commands, so the fork patches no
 keybinding files and Settings does not list it. Every page header gets a button that opens it.
 
-| File                                              | Why                                          | Patch                                                                                                    |
-| ------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/WorkspacePageHeader.tsx` | Every page but a chat draws its header here. | Renders `<AskBarButton />` (`apps/web/src/conditoris/ask/AskBarButton.tsx`) after the header's children. |
-| `apps/web/src/components/chat/ChatHeader.tsx`     | A chat draws its own header.                 | Renders `<AskBarButton />` after the guest share indicator.                                              |
+Beside it, every page header shows the inbox: the questions and handoffs waiting on the person,
+from the board's `waiting` list, with questions answerable in place. While something waits, the
+trigger says what, so it is the page's banner too. Pending actions, lease extensions and
+second-confirmer waits join it once the backend has routes for them.
+
+| File                                              | Why                                          | Patch                                                                                                                             |
+| ------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/WorkspacePageHeader.tsx` | Every page but a chat draws its header here. | Renders `<HeaderActions />` (`apps/web/src/conditoris/HeaderActions.tsx`: the inbox and the ask bar) after the header's children. |
+| `apps/web/src/components/chat/ChatHeader.tsx`     | A chat draws its own header.                 | Renders `<HeaderActions />` after the guest share indicator.                                                                      |
 
 ## Reviews
 
