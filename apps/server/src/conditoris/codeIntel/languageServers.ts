@@ -18,7 +18,7 @@ import { createRpcConnection, type RpcConnection } from "./jsonRpc.ts";
  * JetBrains' Kotlin language server, pinned. It also answers for Java. Install steps and the
  * checksum are in `conditoris/notes/code-intelligence.md`; Codeitoris does not download it.
  */
-export const KOTLIN_LSP_VERSION = "271.3588.0";
+const KOTLIN_LSP_VERSION = "271.3588.0";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const INITIALIZE_TIMEOUT_MS = 120_000;
@@ -30,7 +30,7 @@ const RETRY_FAILED_MS = 10 * 60_000;
 const QUIET_READY_MS = 5_000;
 
 /** Where a person installs language servers, shared by every Codeitoris server on the machine. */
-export const languageServersHome = () =>
+const languageServersHome = () =>
   NodePath.join(NodeOS.homedir(), ".codeitoris", "language-servers");
 
 export function kotlinServerExecutable(
@@ -457,7 +457,7 @@ function killTree(child: NodeChildProcess.ChildProcess, platform: NodeJS.Platfor
 }
 
 /** Resident memory of one process in MiB, or null when the system will not say. */
-export function residentMemoryMiB(pid: number, platform: NodeJS.Platform): Promise<number | null> {
+function residentMemoryMiB(pid: number, platform: NodeJS.Platform): Promise<number | null> {
   return new Promise((resolve) => {
     const done = (error: Error | null, stdout: string, toMiB: (value: number) => number) => {
       const value = Number(stdout.trim());

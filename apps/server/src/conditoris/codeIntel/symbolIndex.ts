@@ -100,7 +100,7 @@ function signatureOf(node: Node): string {
 }
 
 /** Every named declaration in a parsed file, in document order. */
-export function declarationsOf(root: Node, grammar: GrammarName): ReadonlyArray<Declaration> {
+function declarationsOf(root: Node, grammar: GrammarName): ReadonlyArray<Declaration> {
   const kinds = grammar === "kotlin" ? KOTLIN_KINDS : JAVA_KINDS;
   const found: Declaration[] = [];
   const visit = (node: Node, container: string | null) => {

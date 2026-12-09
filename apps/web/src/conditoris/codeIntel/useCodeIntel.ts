@@ -15,6 +15,8 @@ export type IntelResults =
     }
   | { readonly kind: "error"; readonly word: string; readonly message: string };
 
+const MAX_CACHED_HOVERS = 500;
+
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : "Codeitoris could not reach this environment's server.";
 
@@ -45,6 +47,7 @@ export function useCodeIntel(folder: string, onOpenAt: (path: string, line: numb
         let answer = cache.get(key);
         if (answer === undefined) {
           answer = describeSymbol(request(spot)).catch(() => null);
+          if (cache.size >= MAX_CACHED_HOVERS) cache.clear();
           cache.set(key, answer);
           void answer.then((value) => {
             if (value?.tier === "approximate") cache.delete(key);

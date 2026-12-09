@@ -18,7 +18,7 @@ interface RpcMessage {
   readonly error?: { readonly code: number; readonly message: string };
 }
 
-export class RpcError extends Error {
+class RpcError extends Error {
   readonly code: number;
   constructor(code: number, message: string) {
     super(message);

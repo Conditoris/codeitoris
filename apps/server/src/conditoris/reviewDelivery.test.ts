@@ -2,9 +2,11 @@ import { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import { describe, expect } from "vite-plus/test";
 
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import { makeReviewDelivery } from "./reviewDelivery.ts";
 
 const view = {
@@ -45,7 +47,7 @@ describe("makeReviewDelivery", () => {
       });
 
       yield* deliver({ baseUrl: new URL("https://backend.example.com"), fetch }, view).pipe(
-        Effect.provide(NodeServices.layer),
+        Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
       );
 
       expect(sent).toBe(0);

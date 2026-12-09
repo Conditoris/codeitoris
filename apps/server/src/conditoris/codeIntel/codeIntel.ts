@@ -141,7 +141,7 @@ function tier1Hover(found: ReadonlyArray<Tier1Definition>): string | null {
   return `\`\`\`${language}\n${first.signature}\n\`\`\`\n\n${first.path}, line ${first.line}.${others}`;
 }
 
-export function createCodeIntel(options: {
+function createCodeIntel(options: {
   readonly stateDir: string;
   readonly languageServersHome?: string;
   readonly platform: NodeJS.Platform;

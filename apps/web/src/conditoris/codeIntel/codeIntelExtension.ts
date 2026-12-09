@@ -27,7 +27,7 @@ export function spotAt(state: EditorState, pos: number): CodeSpot | null {
 }
 
 /** The pill that marks an answer found by name only. */
-export function approximateMarker(reason: string | null): HTMLElement {
+function approximateMarker(reason: string | null): HTMLElement {
   const marker = document.createElement("span");
   marker.className = "cv-approx";
   marker.textContent = "Approximate";
@@ -46,7 +46,7 @@ export const plainText = (markdown: string) =>
  * Hover text as plain DOM: fenced blocks become `pre`, the rest paragraphs. Never HTML, since a
  * language server's markdown can carry anything a source comment holds.
  */
-export function renderDoc(answer: HoverAnswer): HTMLElement {
+function renderDoc(answer: HoverAnswer): HTMLElement {
   const box = document.createElement("div");
   box.className = "cv-doc";
   if (answer.tier === "approximate") {
