@@ -103,6 +103,8 @@ export const StateView = Schema.Struct({
   production: Schema.Array(LiveGroupView),
   staging: Schema.Array(LiveGroupView),
   problems: Schema.Array(Schema.String),
+  /** Who holds which dev server, one line each. Only for members who develop on the network. */
+  heldDevServers: Schema.optionalKey(Schema.Array(Schema.String)),
   recent: Schema.Array(StateEventView),
   pullRequestsConnected: Schema.Boolean,
   merged: Schema.Array(MergedPull),

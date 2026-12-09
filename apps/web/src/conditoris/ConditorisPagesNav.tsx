@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { BookOpenIcon, TicketIcon, ZapIcon } from "lucide-react";
+import { BookOpenIcon, ServerIcon, TicketIcon, ZapIcon } from "lucide-react";
 
 import {
   SidebarGroup,
@@ -16,6 +16,7 @@ const PAGES = [
   { to: "/tickets", label: "Tickets", Icon: TicketIcon },
   { to: "/learnings", label: "Learnings", Icon: BookOpenIcon },
   { to: "/skills", label: "Skills", Icon: ZapIcon },
+  { to: "/dev-servers", label: "Dev servers", Icon: ServerIcon },
 ] as const;
 
 /** The team pages that read the backend. Hidden until this machine is signed in. */

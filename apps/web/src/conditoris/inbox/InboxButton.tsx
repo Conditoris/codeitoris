@@ -11,6 +11,9 @@ import { useBoardStore } from "../board/boardStore";
 import { QuestionRow } from "../board/QuestionRow";
 import { useNow } from "../board/useNow";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+import { extensionsDue } from "../devservers/devServerModel";
+import { ExtensionRow } from "../devservers/ExtensionRow";
+import { useMyLeasesPolling, useMyLeasesStore } from "../devservers/myLeasesStore";
 import { inboxOrder, inboxState, waitingLine } from "./inboxModel";
 
 /**
@@ -26,12 +29,15 @@ export function InboxButton() {
   const reachable = useCodeitorisStatusStore(
     (state) => state.status?.reachability?.reachable !== false,
   );
+  const mine = useMyLeasesStore((state) => state.mine);
   const now = useNow();
   const [open, setOpen] = useState(false);
+  useMyLeasesPolling(signedIn);
   if (!signedIn) return null;
   const inbox = inboxState({ waiting: board?.waiting ?? null, loadError, feed, reachable });
   const waiting = inbox.kind === "loaded" ? inbox.waiting : [];
-  const line = waitingLine(waiting);
+  const extensions = extensionsDue(mine);
+  const line = waitingLine(waiting, extensions.length);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -51,13 +57,22 @@ export function InboxButton() {
           <>
             <span className="max-lg:hidden">{line}</span>
             <Badge variant="warning" className="lg:hidden">
-              {waiting.length}
+              {waiting.length + extensions.length}
             </Badge>
           </>
         )}
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-[min(28rem,calc(100vw-2rem))]">
         <PopoverTitle>Waiting on you</PopoverTitle>
+        {extensions.length === 0 ? null : (
+          <ul aria-label="Lease extensions" className="mt-2 flex flex-col border-b">
+            {extensions.map((lease) => (
+              <li key={lease.id} className="border-t py-3 first:border-t-0">
+                <ExtensionRow lease={lease} />
+              </li>
+            ))}
+          </ul>
+        )}
         {inbox.kind === "loading" ? (
           <p role="status" className="mt-2 text-sm text-muted-foreground">
             Loading what waits on you.
@@ -67,9 +82,12 @@ export function InboxButton() {
             {inbox.reason} Questions and handoffs show here once it's back.
           </p>
         ) : waiting.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">
-            {inbox.staleBecause ?? "Nothing right now. Agents' questions and handoffs land here."}
-          </p>
+          extensions.length === 0 ? (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {inbox.staleBecause ??
+                "Nothing right now. Agents' questions, handoffs and lease extensions land here."}
+            </p>
+          ) : null
         ) : (
           <>
             {inbox.staleBecause === null ? null : (

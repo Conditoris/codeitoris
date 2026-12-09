@@ -177,6 +177,19 @@ describe("StatePage", () => {
       .toBeVisible();
   });
 
+  it("lists dev servers in use with a link to them", async () => {
+    await using _screen = await renderWith({
+      north: {
+        ...base,
+        heldDevServers: ["dev-1 (survival) held by Ada since 12-09 14:02: claims test"],
+      },
+    });
+    await expect
+      .element(page.getByRole("list", { name: "Dev servers in use" }).getByText(/held by Ada/))
+      .toBeVisible();
+    await expect.element(page.getByRole("link", { name: "Open dev servers" })).toBeVisible();
+  });
+
   it("switches to shared code from the picker", async () => {
     const shared: StateView = {
       ...base,

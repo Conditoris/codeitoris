@@ -25,6 +25,13 @@ describe("inbox", () => {
     ).toBe("2 questions and 1 handoff waiting on you");
   });
 
+  it("counts lease extensions with the rest", () => {
+    expect(waitingLine([], 1)).toBe("1 lease extension waiting on you");
+    expect(waitingLine([item("q1", "question"), item("h1", "handoff")], 2)).toBe(
+      "1 question, 1 handoff and 2 lease extensions waiting on you",
+    );
+  });
+
   it("puts the newest first and undated items last", () => {
     const ordered = inboxOrder([
       item("a", "question"),
