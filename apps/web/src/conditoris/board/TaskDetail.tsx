@@ -17,7 +17,6 @@ import { describeAge } from "../connectionPresentation";
 import { summaryIdFromLink } from "../summaries/summaryModel";
 import { boardApi } from "./boardApi";
 import {
-  besideOrigins,
   claimedPaths,
   handoffCandidates,
   joinCandidates,
@@ -292,7 +291,7 @@ export function TaskDetail({
             No session is open on it. It picks up when someone starts one.
           </p>
         ) : (
-          besideOrigins(task.sessions, (session) => [session]).map((session) => (
+          task.sessions.map((session) => (
             <SessionLine key={session.id} session={session} viewerId={viewerId} now={now} />
           ))
         )}

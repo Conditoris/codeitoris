@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   expiryFromDateInput,
   expiryLine,
+  pickStartRepos,
   pinTargetProblem,
   refStatePill,
   shownRefs,
@@ -101,10 +102,10 @@ describe("startPrompt", () => {
   };
   const link = "https://backend.example.com/s/7Kq2xV";
 
-  it("opens the session from the summary, with the branches it points at", () => {
+  it("opens the session from the summary with ids only, never branch names", () => {
     const prompt = startPrompt(plan, link, false);
     expect(prompt).toContain("`fromSummary` set to `7Kq2xV`");
-    expect(prompt).toContain("acme/core on fix-borders");
+    expect(prompt).not.toContain("fix-borders");
     expect(prompt).not.toContain("taskId");
   });
 
@@ -112,5 +113,32 @@ describe("startPrompt", () => {
     const prompt = startPrompt(plan, link, true);
     expect(prompt).toContain("`taskId` set to `t-1`");
     expect(prompt).not.toContain("Borders");
+  });
+});
+
+describe("pickStartRepos", () => {
+  const onMachine = new Set(["acme/claims"]);
+  const canOpen = (repos: ReadonlyArray<string>) => repos.every((repo) => onMachine.has(repo));
+
+  it("opens every repository when one project holds them all", () => {
+    expect(pickStartRepos(["acme/claims"], canOpen)).toEqual({
+      kind: "all",
+      repos: ["acme/claims"],
+    });
+  });
+
+  it("names the repositories it leaves out", () => {
+    expect(pickStartRepos(["acme/core", "acme/claims"], canOpen)).toEqual({
+      kind: "some",
+      repos: ["acme/claims"],
+      leftOut: ["acme/core"],
+    });
+  });
+
+  it("refuses, naming them, when none can open", () => {
+    const picked = pickStartRepos(["acme/core"], canOpen);
+    expect(picked.kind).toBe("none");
+    expect(picked.kind === "none" && picked.message).toContain("acme/core");
+    expect(pickStartRepos([], canOpen).kind).toBe("none");
   });
 });

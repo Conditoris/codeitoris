@@ -1,10 +1,11 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { AgentSessionView } from "@conditoris/client/board";
 import type { SummaryView } from "@conditoris/client/summaries";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
+import { useStableCallback } from "~/hooks/useStableCallback";
 
 import { boardApi } from "../board/boardApi";
 import { sessionLabel } from "../board/boardModel";
@@ -12,36 +13,54 @@ import { SessionAction } from "../board/SessionAction";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { useOpenSessionDraft } from "../ide/useOpenSessionDraft";
 import { useAction } from "../useAction";
+import { messageOf } from "../useBackendData";
 import { summariesApi } from "./summariesApi";
-import { startPrompt } from "./summaryModel";
+import { pickStartRepos, startPrompt } from "./summaryModel";
 
-/** The viewer's own live sessions on this machine, which "Continue in a session" offers. */
-function useOwnSessionsHere(): ReadonlyArray<AgentSessionView> {
+/**
+ * The viewer's own live sessions on this machine, which "Continue in a session" offers. Read when
+ * the page opens and again each time the menu opens, since chats come and go.
+ */
+function useOwnSessionsHere() {
   const deviceLabel = useCodeitorisStatusStore((state) =>
     state.status?.account.state === "signed-in"
       ? (state.status.account.session?.deviceLabel ?? null)
       : null,
   );
   const [sessions, setSessions] = useState<ReadonlyArray<AgentSessionView>>([]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the viewer's sessions once, so "Continue in a session" can list them.
-  useEffect(() => {
-    if (deviceLabel === null) return;
-    let active = true;
+  const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
+
+  const load = useStableCallback((device: string) => {
+    const current = ++generation.current;
     boardApi.sessions().then(
-      (all) =>
-        active &&
+      (all) => {
+        if (current !== generation.current) return;
+        setError(null);
         setSessions(
           all
-            .filter((s) => s.mine && s.device === deviceLabel && s.status !== "ended")
+            .filter((s) => s.mine && s.device === device && s.status !== "ended")
             .toSorted((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt)),
-        ),
-      () => undefined,
+        );
+      },
+      (cause: unknown) => {
+        if (current === generation.current) setError(messageOf(cause));
+      },
     );
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the viewer's sessions when the page opens, so "Continue in a session" can list them.
+  useEffect(() => {
+    if (deviceLabel !== null) load(deviceLabel);
     return () => {
-      active = false;
+      generation.current++;
     };
-  }, [deviceLabel]);
-  return sessions;
+  }, [deviceLabel, load]);
+
+  const reload = () => {
+    if (deviceLabel !== null) load(deviceLabel);
+  };
+  return { sessions, error, reload };
 }
 
 /**
@@ -50,33 +69,44 @@ function useOwnSessionsHere(): ReadonlyArray<AgentSessionView> {
  */
 export function SummaryStartActions({ view }: { readonly view: SummaryView }) {
   const { canOpen, open } = useOpenSessionDraft();
-  const ownSessions = useOwnSessionsHere();
-  const action = useAction<"start">();
-  const [continued, setContinued] = useState<string | null>(null);
+  const own = useOwnSessionsHere();
+  const action = useAction<"start" | "continue">();
+  const [notice, setNotice] = useState<string | null>(null);
   const join = view.joinTask != null;
 
-  const start = () =>
+  const start = () => {
+    if (action.pending !== null) return;
+    setNotice(null);
     void action.run("start", async () => {
       const plan = await summariesApi.startPlan(view.id);
-      const names = plan.repos.map((repo) => repo.name);
-      if (names.length === 0) {
-        throw new Error(
-          "This summary names no repository. Open a chat in the project you want and paste the link into it.",
+      const picked = pickStartRepos(
+        plan.repos.map((repo) => repo.name),
+        canOpen,
+      );
+      if (picked.kind === "none") throw new Error(picked.message);
+      const problem = await open(picked.repos, startPrompt(plan, view.link, join));
+      if (problem !== null)
+        throw new Error(`${problem} Add it as a project, then start from here.`);
+      if (picked.kind === "some") {
+        setNotice(
+          `Opened a chat on ${picked.repos.join(", ")}. It leaves out ${picked.leftOut.join(", ")}, because no project on this machine holds them together. Add a project folder that tracks them all to work on every one in one chat.`,
         );
       }
-      const single = names.find((name) => canOpen([name]));
-      const repos = canOpen(names) || single === undefined ? names : [single];
-      const problem = await open(repos, startPrompt(plan, view.link, join));
-      if (problem !== null) {
-        throw new Error(`${problem} Add it as a project, then start from here.`);
-      }
     });
+  };
 
   const continueIn = async (sessionId: string) => {
-    await summariesApi.continueIn(view.id, sessionId);
-    const session = ownSessions.find((candidate) => candidate.id === sessionId);
-    setContinued(session === undefined ? "your session" : sessionLabel(session));
+    if (action.pending !== null) return;
+    setNotice(null);
+    const seeded = await action.run("continue", () => summariesApi.continueIn(view.id, sessionId));
+    if (seeded === null) return;
+    const session = own.sessions.find((candidate) => candidate.id === sessionId);
+    setNotice(
+      `Added to ${session === undefined ? "your session" : sessionLabel(session)}. Its agent gets the summary as a message.`,
+    );
   };
+
+  const error = action.errorFor("start") ?? action.errorFor("continue");
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -85,12 +115,13 @@ export function SummaryStartActions({ view }: { readonly view: SummaryView }) {
           {action.pending === "start" ? <Spinner /> : null}
           {join ? "Join task" : "Start a session"}
         </Button>
-        {ownSessions.length === 0 ? null : (
+        {own.sessions.length === 0 ? null : (
           <SessionAction
-            label="Continue in a session"
-            candidates={ownSessions}
+            label={action.pending === "continue" ? "Adding the summary" : "Continue in a session"}
+            candidates={own.sessions}
             whenNone=""
             act={continueIn}
+            onOpen={own.reload}
           />
         )}
       </div>
@@ -100,14 +131,22 @@ export function SummaryStartActions({ view }: { readonly view: SummaryView }) {
           summary.
         </p>
       ) : null}
-      {action.errorFor("start") === null ? null : (
-        <p role="alert" className="text-destructive-foreground text-sm">
-          {action.errorFor("start")}
+      {own.error === null ? null : (
+        <p role="alert" className="text-muted-foreground text-xs">
+          Couldn't read your chats for "Continue in a session": {own.error}{" "}
+          <Button size="xs" variant="link" onClick={own.reload}>
+            Try again
+          </Button>
         </p>
       )}
-      {continued === null ? null : (
+      {error === null ? null : (
+        <p role="alert" className="text-destructive-foreground text-sm">
+          {error}
+        </p>
+      )}
+      {notice === null ? null : (
         <p role="status" className="text-muted-foreground text-sm">
-          Added to {continued}. Its agent gets the summary as a message.
+          {notice}
         </p>
       )}
     </div>

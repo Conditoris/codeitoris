@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { PinKind, SummaryView } from "@conditoris/client/summaries";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -32,6 +32,7 @@ function PinForm({ id, onDone }: { readonly id: string; readonly onDone: () => v
   const problem = pinTargetProblem(kind, target);
 
   const pin = () => {
+    if (action.pending !== null) return;
     setTouched(true);
     if (problem !== null) return;
     const value = target.trim();
@@ -110,7 +111,8 @@ function ExpiryForm({
   const action = useAction<"save" | "clear">();
   const expiresAt = expiryFromDateInput(value);
 
-  const save = (next: string | null, name: "save" | "clear") =>
+  const save = (next: string | null, name: "save" | "clear") => {
+    if (action.pending !== null) return;
     void action
       .run(name, () => summariesApi.setExpiry(view.id, next))
       .then((result) => {
@@ -118,6 +120,7 @@ function ExpiryForm({
         onChanged();
         onDone();
       });
+  };
 
   return (
     <form
@@ -183,12 +186,17 @@ export function SummaryAuthorTools({
 }) {
   const [open, setOpen] = useState<Open>(null);
   const action = useAction<"delete">();
+  // The confirm dialog is open before the delete starts, so pending alone can't stop a second one.
+  const confirming = useRef(false);
 
   const remove = async () => {
+    if (action.pending !== null || confirming.current) return;
+    confirming.current = true;
     const confirmed =
       (await requestConfirmDialog(
         `Delete "${view.topic}"? Its link stops working for everyone you sent it to.`,
       )) ?? false;
+    confirming.current = false;
     if (!confirmed) return;
     const result = await action.run("delete", () => summariesApi.delete(view.id));
     if (result !== null) onDeleted();

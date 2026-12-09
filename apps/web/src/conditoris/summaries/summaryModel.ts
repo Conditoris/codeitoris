@@ -161,17 +161,48 @@ export function pinTargetProblem(kind: "pr" | "ticket", target: string): string 
  */
 export function startPrompt(plan: StartPlanView, link: string, join: boolean): string {
   const task = join && plan.joinTask != null ? plan.joinTask : null;
-  const branches = plan.repos
-    .filter((repo) => repo.branch != null && repo.branch !== "")
-    .map((repo) => `${repo.name} on ${repo.branch}`);
+  // Ids only: branch names and titles are teammates' text, and the session gets the summary's
+  // references as quoted material from session_open anyway.
   return [
     `Pick up from the smart summary ${link}.`,
     task === null
       ? `Call \`session_open\` with \`fromSummary\` set to \`${plan.summary}\`.`
       : `Call \`session_open\` with \`fromSummary\` set to \`${plan.summary}\` and \`taskId\` set to \`${task.taskId}\`, which puts this session on the task it came from.`,
-    branches.length === 0 ? null : `The summary points at ${branches.join(", ")}.`,
     "Then tell me in a few lines where things stand and what you would do first.",
-  ]
-    .filter((line) => line !== null)
-    .join(" ");
+  ].join(" ");
+}
+
+export type StartRepos =
+  | { readonly kind: "all"; readonly repos: ReadonlyArray<string> }
+  | {
+      readonly kind: "some";
+      readonly repos: ReadonlyArray<string>;
+      readonly leftOut: ReadonlyArray<string>;
+    }
+  | { readonly kind: "none"; readonly message: string };
+
+/**
+ * Which of the summary's repositories a new chat opens on: all of them when one project on this
+ * machine holds them all, else the first one a project holds, naming the rest it leaves out.
+ */
+export function pickStartRepos(
+  names: ReadonlyArray<string>,
+  canOpen: (repos: ReadonlyArray<string>) => boolean,
+): StartRepos {
+  if (names.length === 0) {
+    return {
+      kind: "none",
+      message:
+        "This summary names no repository. Open a chat in the project you want and paste the link into it.",
+    };
+  }
+  if (canOpen(names)) return { kind: "all", repos: names };
+  const single = names.find((name) => canOpen([name]));
+  if (single === undefined) {
+    return {
+      kind: "none",
+      message: `No project on this machine holds ${names.join(", ")}. Add one as a project, then start from here.`,
+    };
+  }
+  return { kind: "some", repos: [single], leftOut: names.filter((name) => name !== single) };
 }

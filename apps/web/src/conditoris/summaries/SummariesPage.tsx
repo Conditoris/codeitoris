@@ -10,11 +10,15 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { useNow } from "../board/useNow";
 import { ConditorisPageShell, LoadingRows } from "../ConditorisPageShell";
 import { describeAge } from "../connectionPresentation";
+import { useVisibleInterval } from "../devservers/useVisibleInterval";
 import { useBackendData } from "../useBackendData";
 import { CopyLinkButton } from "./CopyLinkButton";
 import { SummariesProblem } from "./SummariesProblem";
 import { summariesApi } from "./summariesApi";
 import { expiryLine, isSummaryList, LIST_EMPTY, LIST_LABELS } from "./summaryModel";
+
+// Reads the list again so new summaries show up and an unreachable backend recovers on its own.
+const LIST_POLL_MS = 30_000;
 
 const LISTS: ReadonlyArray<SummaryList> = ["recent", "mine", "shared"];
 
@@ -41,6 +45,7 @@ function SummaryRow({ row, now }: { readonly row: SummaryRowView; readonly now: 
 function SummaryRows({ list }: { readonly list: SummaryList }) {
   const now = useNow();
   const { state, reload } = useBackendData(list, summariesApi.list);
+  useVisibleInterval(() => void reload(), LIST_POLL_MS);
   if (state.kind === "loading") return <LoadingRows />;
   if (state.kind === "failed") {
     return <SummariesProblem state={state} what="summaries" onRetry={() => void reload()} />;

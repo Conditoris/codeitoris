@@ -16,11 +16,14 @@ export function SessionAction({
   candidates,
   whenNone,
   act,
+  onOpen,
 }: {
   readonly label: string;
   readonly candidates: ReadonlyArray<AgentSessionView>;
   readonly whenNone: string;
   readonly act: (sessionId: string) => Promise<void>;
+  /** Called as the menu opens, to read the candidates again. */
+  readonly onOpen?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +46,7 @@ export function SessionAction({
 
   return (
     <span className="flex flex-col items-start gap-1">
-      <Menu>
+      <Menu onOpenChange={(open) => (open ? onOpen?.() : undefined)}>
         <MenuTrigger render={<Button variant="outline" size="xs" disabled={busy} />}>
           {label}
           <ChevronDownIcon />
