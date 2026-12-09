@@ -5,6 +5,7 @@ import { Columns2Icon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import type { LineRange } from "../code/CodeView";
@@ -107,9 +108,12 @@ export function FileViewer({
   const placeAgain = (path: string, id: string) => {
     const range = selections.current.get(path);
     const text = texts.current.get(path);
-    if (range !== undefined && text !== undefined) {
-      void corrections.placeAgain(path, text, id, range);
-    }
+    if (range === undefined || text === undefined) return;
+    void corrections.placeAgain(path, text, id, range).then((refused) => {
+      if (refused !== null) {
+        toastManager.add({ type: "warning", title: "Correction not placed", description: refused });
+      }
+    });
   };
 
   const pane = (path: string | null) =>

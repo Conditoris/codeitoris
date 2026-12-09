@@ -1,7 +1,13 @@
 import type { Correction, DraftFile } from "@conditoris/client/corrections";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
-import { gitHubReview, isWritten, putCorrection, removeCorrection } from "./draftModel";
+import {
+  gitHubReview,
+  isWritten,
+  placeByHand,
+  putCorrection,
+  removeCorrection,
+} from "./draftModel";
 
 const correction = (id: string, startLine: number, endLine = startLine): Correction => ({
   id,
@@ -37,10 +43,11 @@ describe("putCorrection", () => {
       anchor("src/Arena.kt", "hash-2"),
       [
         { id: "a", status: "moved", startLine: 14, endLine: 16, original: null },
-        { id: "b", status: "unplaced", startLine: 40, endLine: 40, original: null },
+        { id: "b", status: "placed", startLine: 40, endLine: 40, original: null },
       ],
       correction("c", 2),
     );
+    if (typeof next === "string") throw new Error(next);
     expect(next[0]?.contentHash).toBe("hash-2");
     expect(next[0]?.corrections.map((entry) => [entry.id, entry.startLine])).toEqual([
       ["c", 2],
@@ -49,10 +56,32 @@ describe("putCorrection", () => {
     ]);
   });
 
+  it("refuses to move a file's corrections while one is unplaced or placements load", () => {
+    const files = [file("src/Arena.kt", [correction("a", 10, 12)])];
+    const unplaced = [
+      { id: "a", status: "unplaced" as const, startLine: 10, endLine: 12, original: null },
+    ];
+    expect(
+      putCorrection(files, anchor("src/Arena.kt", "hash-2"), unplaced, correction("c", 2)),
+    ).toBe("unplaced");
+    expect(putCorrection(files, anchor("src/Arena.kt", "hash-2"), null, correction("c", 2))).toBe(
+      "placing",
+    );
+    expect(
+      placeByHand(files, anchor("src/Arena.kt", "hash-2"), unplaced, "a", {
+        startLine: 3,
+        endLine: 4,
+      }),
+    ).toEqual([
+      { ...files[0], contentHash: "hash-2", corrections: [{ ...correction("a", 3, 4) }] },
+    ]);
+  });
+
   it("starts a new file entry for a file without corrections", () => {
     const next = putCorrection([], anchor("src/Kit.kt", "hash-1"), [], correction("a", 3));
-    expect(next).toHaveLength(1);
-    expect(next[0]?.corrections).toHaveLength(1);
+    expect(next).toEqual([
+      { ...anchor("src/Kit.kt", "hash-1"), corrections: [correction("a", 3)] },
+    ]);
   });
 });
 
@@ -95,6 +124,6 @@ describe("gitHubReview", () => {
     expect(plan.inBody).toEqual([
       { path: "src/Kit.kt", reason: "it was written on uncommitted changes" },
     ]);
-    expect(plan.submission.body).toBe("**src/Kit.kt**, line 9: Change. note b");
+    expect(plan.submission.body).toBe("**src/Kit.kt**, line 9: Change.\n\n```text\nnote b\n```");
   });
 });

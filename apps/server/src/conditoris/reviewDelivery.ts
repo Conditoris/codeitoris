@@ -52,6 +52,19 @@ export const makeReviewDelivery = (deps: {
       });
       return;
     }
+    // Once claimed, the author can no longer take the review back while it is being sent.
+    const claimed = yield* sendToBackend(
+      backend,
+      `${reviewPath(view.sessionId)}/claim?submission=${encodeURIComponent(view.submissionId)}`,
+      { method: "POST" },
+    );
+    if (claimed.status === 409) return;
+    if (!claimed.ok) {
+      yield* Effect.logWarning("Codeitoris could not pick up a submitted review.", {
+        status: claimed.status,
+      });
+      return;
+    }
     const cached = deps.cache === null ? new Map() : yield* deps.cache.originals(view.sessionId);
     const placed = yield* Effect.forEach(draft.files, (file) =>
       placeFile(view.workingDirectory, file, cached),

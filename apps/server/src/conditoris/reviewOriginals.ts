@@ -10,6 +10,7 @@ import {
   placeCorrection,
 } from "@conditoris/client/corrections";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,16 +24,21 @@ import * as ServerConfig from "../config.ts";
 import { git } from "./backendSessionOpen.ts";
 
 const CACHE_FILE = "codeitoris-review-cache.json";
-// Originals of corrections whose review never went out stop growing the file past this.
-const MAX_CACHED_SESSIONS = 200;
+// A draft nobody wrote to for 30 days expires on the backend. A sent one waits for its machine, so
+// a session's originals stay three times as long, then go unless a write touched them since.
+const STALE_AFTER_MS = 90 * 24 * 60 * 60 * 1000;
+// Placing reads the whole file. Past this, its corrections stay where they were written.
+const MAX_PLACED_BYTES = 4 * 1024 * 1024;
 
-const CacheFile = Schema.fromJsonString(
-  Schema.Record(Schema.String, Schema.Array(CachedOriginalSchema)),
-);
+const CachedSession = Schema.Struct({
+  touchedAt: Schema.Number,
+  originals: Schema.Array(CachedOriginalSchema),
+});
+const CacheFile = Schema.fromJsonString(Schema.Record(Schema.String, CachedSession));
 const decodeCache = Schema.decodeUnknownEffect(CacheFile);
 const encodeCache = Schema.encodeEffect(CacheFile);
 
-type Cache = Readonly<Record<string, ReadonlyArray<CachedOriginal>>>;
+type Cache = Readonly<Record<string, typeof CachedSession.Type>>;
 
 /**
  * The original code and context of corrections written on this machine, by session. It never
@@ -68,23 +74,32 @@ export const makeReviewCache = Effect.fn("Codeitoris.makeReviewCache")(function*
     originals: (sessionId: string) =>
       Effect.map(
         read,
-        (cache) => new Map((cache[sessionId] ?? []).map((entry) => [entry.id, entry])),
+        (cache) => new Map((cache[sessionId]?.originals ?? []).map((entry) => [entry.id, entry])),
       ),
-    /** Keeps the originals of `keep` and adds `add`, dropping the rest for this session. */
+    /**
+     * Keeps the originals of `keep` and adds `add`, dropping the rest for this session. Sessions
+     * nobody wrote to for 90 days go too. Count never evicts, so a sent review keeps its originals.
+     */
     put: (sessionId: string, keep: ReadonlyArray<string>, add: ReadonlyArray<CachedOriginal>) =>
-      update((cache) => {
-        const kept = new Set(keep);
-        const added = new Set(add.map((entry) => entry.id));
-        const entries = [
-          ...(cache[sessionId] ?? []).filter((entry) => kept.has(entry.id) && !added.has(entry.id)),
-          ...add,
-        ];
-        const { [sessionId]: _dropped, ...others } = cache;
-        const sessions = Object.entries(others).slice(-(MAX_CACHED_SESSIONS - 1));
-        return Object.fromEntries(
-          entries.length === 0 ? sessions : [...sessions, [sessionId, entries]],
-        );
-      }),
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        update((cache) => {
+          const kept = new Set(keep);
+          const added = new Set(add.map((entry) => entry.id));
+          const originals = [
+            ...(cache[sessionId]?.originals ?? []).filter(
+              (entry) => kept.has(entry.id) && !added.has(entry.id),
+            ),
+            ...add,
+          ];
+          const { [sessionId]: _dropped, ...others } = cache;
+          const fresh = Object.entries(others).filter(
+            ([, session]) => now - session.touchedAt < STALE_AFTER_MS,
+          );
+          return Object.fromEntries(
+            originals.length === 0 ? fresh : [...fresh, [sessionId, { touchedAt: now, originals }]],
+          );
+        }),
+      ),
     forget: (sessionId: string) =>
       update((cache) => {
         const { [sessionId]: _dropped, ...others } = cache;
@@ -121,10 +136,30 @@ export const placeFile = Effect.fn("Codeitoris.placeFile")(function* (
   const path = yield* Path.Path;
   const absolute = path.resolve(folder, file.path);
   const inside = path.relative(path.resolve(folder), absolute);
-  const text =
+  const size =
     inside.startsWith("..") || path.isAbsolute(inside)
       ? null
-      : yield* fileSystem.readFileString(absolute).pipe(Effect.orElseSucceed(() => null));
+      : yield* fileSystem.stat(absolute).pipe(
+          Effect.map((info) => (info.type === "File" ? Number(info.size) : null)),
+          Effect.orElseSucceed(() => null),
+        );
+  if (size === null) {
+    return { path: file.path, available: false, corrections: [] } satisfies PlacedFileView;
+  }
+  if (size > MAX_PLACED_BYTES) {
+    return {
+      path: file.path,
+      available: true,
+      corrections: file.corrections.map((correction) => ({
+        id: correction.id,
+        status: "unplaced" as const,
+        startLine: correction.startLine,
+        endLine: correction.endLine,
+        original: cached.get(correction.id)?.code ?? null,
+      })),
+    } satisfies PlacedFileView;
+  }
+  const text = yield* fileSystem.readFileString(absolute).pipe(Effect.orElseSucceed(() => null));
   if (text === null) {
     return { path: file.path, available: false, corrections: [] } satisfies PlacedFileView;
   }

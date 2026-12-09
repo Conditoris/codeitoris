@@ -42,7 +42,7 @@ describe("placeFile", () => {
       expect(placed.corrections).toEqual([
         {
           id: "c1",
-          status: "placed",
+          status: "moved",
           startLine: 6,
           endLine: 8,
           original: "fun close() {\n  despawn()\n}",

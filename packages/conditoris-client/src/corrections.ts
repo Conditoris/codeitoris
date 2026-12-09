@@ -130,7 +130,8 @@ export type Placement =
 
 /**
  * The four steps of plan section 7.4, in order: same content hash, original with context found
- * once, original alone found once or nearest the old line, and otherwise unplaced.
+ * once, a distinctive original alone found once, and otherwise unplaced. Found anywhere but its old
+ * lines, a correction is `moved`.
  *
  * @param original from the local cache or from Git, null when neither has it
  */
@@ -162,19 +163,18 @@ export function placeCorrection(input: {
   if (exact.length === 1) {
     const startLine = exact[0]! + before.length + 1;
     return {
-      status: "placed",
+      status: startLine === correction.startLine ? "placed" : "moved",
       startLine,
       endLine: startLine + length - 1,
       original: original.code,
     };
   }
-  const alone = occurrences(lines, code);
-  const nearest = nearestTo(alone, correction.startLine - 1);
-  if (nearest !== null) {
+  const alone = isDistinctive(code) ? occurrences(lines, code) : [];
+  if (alone.length === 1) {
     return {
       status: "moved",
-      startLine: nearest + 1,
-      endLine: nearest + code.length,
+      startLine: alone[0]! + 1,
+      endLine: alone[0]! + code.length,
       original: original.code,
     };
   }
@@ -186,20 +186,11 @@ const rangeOf = (correction: Pick<Correction, "startLine" | "endLine">) => ({
   endLine: correction.endLine,
 });
 
-/** The one index closest to `target`, or null when there is none or two tie. */
-function nearestTo(indexes: ReadonlyArray<number>, target: number): number | null {
-  let best: number | null = null;
-  let tied = false;
-  for (const index of indexes) {
-    if (best === null || Math.abs(index - target) < Math.abs(best - target)) {
-      best = index;
-      tied = false;
-    } else if (Math.abs(index - target) === Math.abs(best - target)) {
-      tied = true;
-    }
-  }
-  return tied ? null : best;
-}
+// Code with few letters or digits, such as a blank line or a closing brace, matches all over a file.
+const MIN_DISTINCTIVE_CHARS = 8;
+
+const isDistinctive = (code: ReadonlyArray<string>) =>
+  code.join("").replace(/[^\p{L}\p{N}]/gu, "").length >= MIN_DISTINCTIVE_CHARS;
 
 /** SHA-256 of `text` as lowercase hex. */
 export async function contentHashOf(text: string): Promise<string> {
@@ -237,7 +228,7 @@ function itemText(item: ReviewItem, index: number): string {
     parts.push("The file changed since this was written. The range is where the code is now.");
   }
   if (placement.original !== null) parts.push("Original code:", fenced(placement.original));
-  if (correction.note.trim() !== "") parts.push(`Note: ${correction.note.trim()}`);
+  if (correction.note.trim() !== "") parts.push("Note:", fenced(correction.note.trim(), "text"));
   if (correction.mockup !== null && correction.mockup.trim() !== "") {
     parts.push("Replace it with code like this:", fenced(correction.mockup));
   }

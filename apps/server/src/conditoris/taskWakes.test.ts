@@ -222,6 +222,8 @@ data: ${JSON.stringify(wakeEvent)}
         if (request.url.endsWith("/v1/board/events")) {
           return eventStream(`event: review\ndata: ${JSON.stringify(review)}\n\n`);
         }
+        if (request.url.includes("/claim?submission=sub-1"))
+          return new Response(null, { status: 204 });
         if (request.method === "DELETE") {
           Deferred.doneUnsafe(cleared, Effect.succeed(request));
           return new Response(null, { status: 204 });

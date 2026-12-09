@@ -1,4 +1,9 @@
-import type { Correction, DraftFile, PlacementView } from "@conditoris/client/corrections";
+import {
+  type Correction,
+  type DraftFile,
+  fenced,
+  type PlacementView,
+} from "@conditoris/client/corrections";
 
 import type { ReviewCommentRequest, ReviewSubmission } from "../review/githubSchemas";
 
@@ -14,38 +19,45 @@ export interface FileAnchor {
 export const countCorrections = (files: ReadonlyArray<DraftFile>) =>
   files.reduce((sum, file) => sum + file.corrections.length, 0);
 
-/**
- * Moves a file's corrections onto its current content, so a new correction and the old ones share
- * one anchor. A placed or moved correction takes its new lines; an unplaced one keeps its old ones.
- */
+/** Why a correction can't be written on a file now. */
+export type PutRefusal = "placing" | "unplaced";
+
+// A file's corrections share one hash, so moving them to new content while one is unplaced would
+// read that one as placed on its old lines.
+/** Moves a file's corrections onto its current content, each to the lines it was placed on here. */
 function rebased(
   file: DraftFile,
   anchor: FileAnchor,
-  placements: ReadonlyArray<PlacementView>,
-): DraftFile {
+  placements: ReadonlyArray<PlacementView> | null,
+  except: string | null,
+): DraftFile | PutRefusal {
   if (file.contentHash === anchor.contentHash) return file;
+  if (placements === null) return "placing";
   const byId = new Map(placements.map((placement) => [placement.id, placement]));
-  return {
-    ...anchor,
-    corrections: file.corrections.map((correction) => {
-      const placed = byId.get(correction.id);
-      return placed === undefined || placed.status === "unplaced"
-        ? correction
-        : { ...correction, startLine: placed.startLine, endLine: placed.endLine };
-    }),
-  };
+  const corrections: Correction[] = [];
+  for (const correction of file.corrections) {
+    if (correction.id === except) {
+      corrections.push(correction);
+      continue;
+    }
+    const placed = byId.get(correction.id);
+    if (placed === undefined || placed.status === "unplaced") return "unplaced";
+    corrections.push({ ...correction, startLine: placed.startLine, endLine: placed.endLine });
+  }
+  return { ...anchor, corrections };
 }
 
 /** Adds `correction`, or replaces the one with its id, on the file `anchor` names. */
 export function putCorrection(
   files: ReadonlyArray<DraftFile>,
   anchor: FileAnchor,
-  placements: ReadonlyArray<PlacementView>,
+  placements: ReadonlyArray<PlacementView> | null,
   correction: Correction,
-): ReadonlyArray<DraftFile> {
+): ReadonlyArray<DraftFile> | PutRefusal {
   const existing = files.find((file) => file.path === anchor.path);
   if (existing === undefined) return [...files, { ...anchor, corrections: [correction] }];
-  const file = rebased(existing, anchor, placements);
+  const file = rebased(existing, anchor, placements, correction.id);
+  if (typeof file === "string") return file;
   const others = file.corrections.filter((entry) => entry.id !== correction.id);
   const corrections = [...others, correction].toSorted((a, b) => a.startLine - b.startLine);
   return files.map((entry) => (entry === existing ? { ...file, corrections } : entry));
@@ -88,10 +100,10 @@ export function removeCorrection(
 export function placeByHand(
   files: ReadonlyArray<DraftFile>,
   anchor: FileAnchor,
-  placements: ReadonlyArray<PlacementView>,
+  placements: ReadonlyArray<PlacementView> | null,
   id: string,
   lines: { readonly startLine: number; readonly endLine: number },
-): ReadonlyArray<DraftFile> {
+): ReadonlyArray<DraftFile> | PutRefusal {
   const file = files.find((entry) => entry.path === anchor.path);
   const correction = file?.corrections.find((entry) => entry.id === id);
   if (correction === undefined) return files;
@@ -155,12 +167,13 @@ export function gitHubReview(
         continue;
       }
       inBody.push({ path: file.path, reason: reason ?? "" });
-      const code =
-        correction.kind === "replace" && correction.mockup !== null
-          ? `\n\n\`\`\`\n${correction.mockup.replace(/\n+$/, "")}\n\`\`\``
-          : "";
       const action = correction.kind === "delete" ? "Delete" : "Change";
-      body.push(`**${file.path}**, ${rangeText(correction)}: ${action}. ${note}${code}`.trim());
+      const parts = [`**${file.path}**, ${rangeText(correction)}: ${action}.`];
+      if (note !== "") parts.push(fenced(note, "text"));
+      if (correction.kind === "replace" && correction.mockup !== null) {
+        parts.push(fenced(correction.mockup));
+      }
+      body.push(parts.join("\n\n"));
     }
   }
   return {

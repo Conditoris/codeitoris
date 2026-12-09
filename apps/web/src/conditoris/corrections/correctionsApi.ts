@@ -25,6 +25,9 @@ export const correctionsApi = {
   discard: (sessionId: string) => callBackend("DELETE", reviewPath(sessionId), () => undefined),
   submit: (sessionId: string) =>
     callBackend("POST", `${reviewPath(sessionId)}/submit`, decodeDraft),
+  /** Opens a sent draft again, refused with `review.delivering` once its machine picked it up. */
+  withdraw: (sessionId: string) =>
+    callBackend("POST", `${reviewPath(sessionId)}/withdraw`, decodeDraft),
   /** Where each correction sits in `folder` on this machine. */
   place: (request: PlaceRequest) =>
     send("POST", `${LOCAL_API_PREFIX}/review/place`, request).then(decodePlaced),

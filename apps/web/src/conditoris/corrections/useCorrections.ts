@@ -18,6 +18,7 @@ import {
   editCorrection,
   type FileAnchor,
   placeByHand,
+  type PutRefusal,
   putCorrection,
   removeCorrection,
 } from "./draftModel";
@@ -29,6 +30,18 @@ export interface CorrectionChange {
   readonly note: string;
   readonly mockup: string | null;
 }
+
+const REFUSALS: Record<PutRefusal, string> = {
+  placing:
+    "Still finding where this file's corrections sit after the agent's edits. Try again in a moment.",
+  unplaced:
+    "This file has a correction that lost its place. Place it on a selection or drop it under Send review first.",
+};
+
+export type WriteResult =
+  | { readonly kind: "saved" }
+  | { readonly kind: "savedWithoutOriginal"; readonly message: string }
+  | { readonly kind: "refused"; readonly message: string };
 
 const allIds = (files: ReadonlyArray<DraftFile>) =>
   files.flatMap((file) => file.corrections.map((correction) => correction.id));
@@ -49,6 +62,9 @@ export function useCorrections(input: {
   const placedFile = (path: string): PlacedFileView | undefined =>
     placements.kind === "loaded" ? placements.files.get(path) : undefined;
   const placementsOf = (path: string) => placedFile(path)?.corrections ?? [];
+  // Null while placements load, so a file's corrections are never moved onto lines nobody checked.
+  const checkedPlacementsOf = (path: string) =>
+    placements.kind === "loaded" ? (placements.files.get(path)?.corrections ?? []) : null;
 
   const anchorFor = async (path: string, text: string): Promise<FileAnchor> => {
     const repo = repoOf(input.worktree, path);
@@ -57,7 +73,8 @@ export function useCorrections(input: {
       path,
       commit: repo?.head ?? null,
       contentHash: await contentHashOf(text),
-      clean: !input.changes.has(path),
+      // A capped change list can't tell an unchanged file from one past the cap.
+      clean: repo !== null && !repo.changesOmitted && !input.changes.has(path),
     };
   };
 
@@ -69,25 +86,25 @@ export function useCorrections(input: {
       ? Promise.resolve()
       : correctionsApi.keepOriginals({ sessionId: input.sessionId, keep: allIds(files), add });
 
-  /** @returns why the original code could not be kept here, or null */
   const write = async (
     path: string,
     text: string,
     range: LineRange,
     change: CorrectionChange,
-  ): Promise<string | null> => {
+  ): Promise<WriteResult> => {
     const anchor = await anchorFor(path, text);
     const id = randomUUID();
-    const next = putCorrection(draft.files, anchor, placementsOf(path), {
+    const next = putCorrection(draft.files, anchor, checkedPlacementsOf(path), {
       id,
       ...range,
       ...change,
     });
+    if (typeof next === "string") return { kind: "refused", message: REFUSALS[next] };
     draft.update(next);
     const original = originalAt(linesOf(text), range.startLine, range.endLine);
     return keepOriginals(next, [{ id, ...original }]).then(
-      () => null,
-      (cause: unknown) => messageOf(cause),
+      () => ({ kind: "saved" }) as const,
+      (cause: unknown) => ({ kind: "savedWithoutOriginal", message: messageOf(cause) }) as const,
     );
   };
 
@@ -102,10 +119,12 @@ export function useCorrections(input: {
 
   const placeAgain = async (path: string, text: string, id: string, range: LineRange) => {
     const anchor = await anchorFor(path, text);
-    const next = placeByHand(draft.files, anchor, placementsOf(path), id, range);
+    const next = placeByHand(draft.files, anchor, checkedPlacementsOf(path), id, range);
+    if (typeof next === "string") return REFUSALS[next];
     draft.update(next);
     const original = originalAt(linesOf(text), range.startLine, range.endLine);
     void keepOriginals(next, [{ id, ...original }]).catch(() => undefined);
+    return null;
   };
 
   /** The corrections of `path` that sit on lines here, for the viewer to draw. */

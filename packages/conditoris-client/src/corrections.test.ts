@@ -50,7 +50,19 @@ describe("placeCorrection", () => {
       correction,
       original,
     });
-    expect(placed).toMatchObject({ status: "placed", startLine: 8, endLine: 10 });
+    expect(placed).toMatchObject({ status: "moved", startLine: 8, endLine: 10 });
+  });
+
+  it("stays placed when the original and its context are still on the same lines", () => {
+    const edited = [...FILE, "// footer"];
+    const placed = placeCorrection({
+      lines: edited,
+      contentHash: "new",
+      file: { contentHash: "old" },
+      correction,
+      original,
+    });
+    expect(placed).toMatchObject({ status: "placed", startLine: 6, endLine: 8 });
   });
 
   it("marks the correction moved when only the original itself still matches", () => {
@@ -67,7 +79,7 @@ describe("placeCorrection", () => {
     expect(edited.slice(placed.startLine - 1, placed.endLine)).toEqual(FILE.slice(5, 8));
   });
 
-  it("picks the copy nearest the old line when the original appears twice", () => {
+  it("is unplaced when the original alone appears twice", () => {
     const edited = [...FILE.slice(5, 8), "", ...FILE];
     const placed = placeCorrection({
       lines: edited,
@@ -76,7 +88,18 @@ describe("placeCorrection", () => {
       correction,
       original: { code: original.code, before: "", after: "gone" },
     });
-    expect(placed).toMatchObject({ status: "moved", startLine: 10, endLine: 12 });
+    expect(placed.status).toBe("unplaced");
+  });
+
+  it("never matches a closing brace or a blank line by itself", () => {
+    const placed = placeCorrection({
+      lines: ["// moved", ...FILE],
+      contentHash: "new",
+      file: { contentHash: "old" },
+      correction: { startLine: 9, endLine: 9 },
+      original: { code: "}", before: "gone", after: "" },
+    });
+    expect(placed.status).toBe("unplaced");
   });
 
   it("is unplaced without the original, keeping the old range as a hint", () => {
@@ -159,6 +182,7 @@ describe("reviewPrompt", () => {
     expect(prompt).toContain("### 1. Replace in src/Portal.kt, lines 6 to 8");
     expect(prompt).toContain("```\n  fun close() {\n    despawn()\n  }\n```");
     expect(prompt).toContain("Replace it with code like this:\n\n```\nfun close() = Unit\n```");
+    expect(prompt).toContain("Note:\n\n```text\nClose it quietly.\n```");
     expect(prompt).toContain("### 2. Delete in config.yml, line 2");
     expect(prompt).toContain("Not located");
   });

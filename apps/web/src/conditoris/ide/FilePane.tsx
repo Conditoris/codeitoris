@@ -55,6 +55,7 @@ export function FileNotice({
 interface Composing {
   readonly range: LineRange;
   readonly editing: { readonly id: string; readonly change: CorrectionChange } | null;
+  readonly unsaved?: CorrectionChange;
 }
 
 /** A line to scroll to and select, once per request. */
@@ -133,12 +134,20 @@ export function FilePane({
       corrections.edit(path, current.editing.id, next);
       return;
     }
-    void corrections.write(path, text, current.range, next).then((failed) => {
-      if (failed !== null) {
+    void corrections.write(path, text, current.range, next).then((result) => {
+      if (result.kind === "refused") {
+        // Reopened with what the person wrote, so a refusal loses nothing.
+        setComposing({ range: current.range, editing: null, unsaved: next });
+        toastManager.add({
+          type: "warning",
+          title: "Correction not saved",
+          description: result.message,
+        });
+      } else if (result.kind === "savedWithoutOriginal") {
         toastManager.add({
           type: "warning",
           title: "Correction saved without its original code",
-          description: `This machine couldn't keep a copy, so if the agent edits these lines the correction may not find its place: ${failed}`,
+          description: `This machine couldn't keep a copy, so if the agent edits these lines the correction may not find its place: ${result.message}`,
         });
       }
     });
@@ -217,7 +226,7 @@ export function FilePane({
           fileName={fileName(path)}
           range={composing.range}
           original={lines.slice(composing.range.startLine - 1, composing.range.endLine).join("\n")}
-          initial={composing.editing?.change ?? null}
+          initial={composing.editing?.change ?? composing.unsaved ?? null}
           onSave={save}
           onCancel={() => setComposing(null)}
         />

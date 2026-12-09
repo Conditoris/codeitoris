@@ -150,9 +150,7 @@ export function useCorrectionDraft(sessionId: string | null) {
   const withdraw = async (): Promise<string | null> => {
     if (sessionId === null || draft === null) return null;
     try {
-      const kept = draft.files;
-      await correctionsApi.discard(sessionId);
-      if (kept.length > 0) await correctionsApi.save(sessionId, kept);
+      await correctionsApi.withdraw(sessionId);
       await reload();
       return null;
     } catch (cause) {
