@@ -237,7 +237,7 @@ session is marked idle when a turn ends.
 
 | File                                              | Why                                                                                          | Patch                                                                                                                |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/chat/ChatBannerLane.tsx` | A chat shows the task it belongs to, and the banners above a chat are rendered in one place. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) after the thread error banner. |
+| `apps/web/src/components/ChatView.tsx` | A chat shows the task it belongs to. Inside the banner lane the task banner floated over the first message, so it sits in the chat column on its own row. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) between `ChatBannerLane` and the conversation area. |
 
 ## Ask bar
 
