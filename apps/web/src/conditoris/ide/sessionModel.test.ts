@@ -47,8 +47,8 @@ const member = (id: string, name: string) => ({ id, name });
 const task = (id: string, extra: Partial<TaskRowView> = {}): TaskRowView => ({
   id,
   title: `Task ${id}`,
-  project: "sunny",
-  network: "SunnySMP",
+  project: "alpha",
+  network: "Alpha",
   status: "active",
   owner: member("me", "Ada"),
   members: [member("me", "Ada")],
@@ -166,7 +166,7 @@ describe("session list", () => {
       board,
     );
     const groups = groupSessions(sessionRows(shared), shared, "network", "me");
-    expect(groups.map((group) => group.label)).toEqual(["SunnySMP", "Local project"]);
+    expect(groups.map((group) => group.label)).toEqual(["Alpha", "Local project"]);
     expect(groups[0]!.blocks[0]!.task?.id).toBe("k1");
     expect(groups[0]!.blocks[0]!.teammateSessions).toBe(1);
   });
