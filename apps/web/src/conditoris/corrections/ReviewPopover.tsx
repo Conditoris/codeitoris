@@ -153,6 +153,7 @@ export function ReviewPopover({
   const machine = draft?.machine ?? "its machine";
 
   const send = async () => {
+    if (count === 0) return;
     setProblem(null);
     setDelivered(false);
     if (toGitHub) {
@@ -172,11 +173,17 @@ export function ReviewPopover({
       if (destination === "github") {
         corrections.update([]);
         setDelivered(true);
+        setOpen(false);
         return;
       }
     }
     const failed = await corrections.submit();
-    if (failed !== null) setProblem(failed);
+    if (failed !== null) {
+      setProblem(failed);
+      return;
+    }
+    // The trigger now reads "Review sent", and opens again for its state.
+    setOpen(false);
   };
 
   const status =
@@ -192,12 +199,15 @@ export function ReviewPopover({
       <StatusPill tone="success" glyph="done" label="Sent" />
     ) : null;
 
+  // Nothing written and nothing on its way: no review to send or follow.
+  if (count === 0 && !corrections.sent && !delivered) return null;
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <Button size="xs" disabled={count === 0 && !corrections.sent}>
-            {corrections.sent ? "Review sent" : `Send review (${count})`}
+          <Button size="xs" variant={corrections.sent || count === 0 ? "outline" : "default"}>
+            {corrections.sent || count === 0 ? "Review sent" : `Send review (${count})`}
           </Button>
         }
       />
