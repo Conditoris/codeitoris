@@ -5,8 +5,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "../../index.css";
 import { render } from "../../../test/render";
+import type { AuthorisationView } from "@conditoris/client/setup";
 import type {
-  AuthorisationView,
   PullSummaryView,
   PullView,
   ReviewDraftRequest,
@@ -66,7 +66,10 @@ vi.mock(import("./reviewApi"), async (original) => ({
     authorisation: async () => state.authorisation,
     startAuthorisation: async () => {
       state.started++;
-      return { authorizeUrl: "https://github.com/login/oauth/authorize?state=x" };
+      return "https://github.com/login/oauth/authorize?state=x";
+    },
+    openGitHubLinks: async () => {
+      state.opened.push("account links");
     },
     waiting: async () => state.waiting,
     pull: async () => state.pull!,
@@ -174,7 +177,7 @@ describe("ReviewsPage", () => {
     state.authorisation = { state: "not-linked" };
     await using _screen = await render(<ReviewsPage />, { router: "/reviews" });
     await userEvent.click(page.getByRole("button", { name: "Link GitHub" }));
-    expect(state.opened).toEqual(["https://my.conditor.is/account/links"]);
+    await expect.poll(() => state.opened).toEqual(["account links"]);
     await expect.element(page.getByText(/Waiting for you to finish in the browser/)).toBeVisible();
   });
 

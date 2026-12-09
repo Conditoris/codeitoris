@@ -11,11 +11,18 @@ describe("setupProblem", () => {
     expect(setupProblem({ state: "ready" })).toBeNull();
   });
 
-  it("gives every state one fix", () => {
+  it("gives every state its fix, or none", () => {
     const fixes = Object.fromEntries(
-      ["off", "links-unavailable", "not-linked", "not-authorised", "expired", "link-changed"].map(
-        (state) => [state, setupProblem({ state })?.fix?.kind ?? null],
-      ),
+      (
+        [
+          "off",
+          "links-unavailable",
+          "not-linked",
+          "not-authorised",
+          "expired",
+          "link-changed",
+        ] as const
+      ).map((state) => [state, setupProblem({ state })?.fix?.kind ?? null]),
     );
     expect(fixes).toEqual({
       off: "recheck",
@@ -35,10 +42,6 @@ describe("setupProblem", () => {
     });
     expect(problem?.description).toContain("@ana-old");
     expect(problem?.description).toContain("(@ana)");
-  });
-
-  it("still offers a fix for a state this version doesn't know", () => {
-    expect(setupProblem({ state: "suspended" })?.fix?.kind).toBe("recheck");
   });
 });
 

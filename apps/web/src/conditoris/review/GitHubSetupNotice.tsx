@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
+import type { AuthorisationView } from "@conditoris/client/setup";
 import { GithubIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -16,8 +17,7 @@ import { ensureLocalApi } from "~/localApi";
 
 import { useAction } from "../useAction";
 import { useBackendData } from "../useBackendData";
-import type { AuthorisationView } from "./githubSchemas";
-import { ACCOUNT_LINKS_URL, type SetupFix, setupProblem } from "./gitHubSetup";
+import { type SetupFix, setupProblem } from "./gitHubSetup";
 import { reviewApi } from "./reviewApi";
 
 // GitHub and the dashboard hand control back within seconds of the person finishing there.
@@ -93,14 +93,13 @@ export function GitHubSetupNotice({
     switch (chosen) {
       case "authorise":
         void action.run("fix", async () => {
-          const { authorizeUrl } = await reviewApi.startAuthorisation();
-          await openInBrowser(authorizeUrl);
+          await openInBrowser(await reviewApi.startAuthorisation());
           onWatch();
         });
         return;
       case "link":
         void action.run("fix", async () => {
-          await openInBrowser(ACCOUNT_LINKS_URL);
+          await reviewApi.openGitHubLinks();
           onWatch();
         });
         return;

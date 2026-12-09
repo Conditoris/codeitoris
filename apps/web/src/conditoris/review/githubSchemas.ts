@@ -7,19 +7,6 @@ import * as Schema from "effect/Schema";
 
 const optional = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.NullOr(schema));
 
-/**
- * `state` is `off`, `links-unavailable`, `not-linked`, `not-authorised`, `expired`, `link-changed`
- * or `ready`. Kept a plain string so a state a newer backend adds still decodes.
- */
-export const AuthorisationView = Schema.Struct({
-  state: Schema.String,
-  linkedLogin: optional(Schema.String),
-  authorisedLogin: optional(Schema.String),
-});
-export type AuthorisationView = typeof AuthorisationView.Type;
-
-export const AuthorisationStart = Schema.Struct({ authorizeUrl: Schema.String });
-
 /** `state` is `open`, `closed` or `merged`. `dependsOn` holds `owner/repo#123` refs. */
 export const PullSummaryView = Schema.Struct({
   repo: Schema.String,

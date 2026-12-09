@@ -1,9 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import { callBackend, decodeWith } from "../codeitorisApi";
+import { setupApi } from "../setup/setupApi";
 import {
-  AuthorisationStart,
-  AuthorisationView,
   CommentView,
   MergeView,
   PullSummaryView,
@@ -23,8 +22,6 @@ export interface PullKey {
   readonly number: number;
 }
 
-const decodeAuthorisation = decodeWith(Schema.decodeUnknownSync(AuthorisationView));
-const decodeStart = decodeWith(Schema.decodeUnknownSync(AuthorisationStart));
 const decodeSummaries = decodeWith(Schema.decodeUnknownSync(Schema.Array(PullSummaryView)));
 const decodePull = decodeWith(Schema.decodeUnknownSync(PullView));
 const decodePreview = decodeWith(Schema.decodeUnknownSync(ReviewPreview));
@@ -39,8 +36,10 @@ const pullPath = ({ owner, name, number }: PullKey) =>
   `/github/pulls/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${number}`;
 
 export const reviewApi = {
-  authorisation: () => callBackend("GET", "/github/authorization", decodeAuthorisation),
-  startAuthorisation: () => callBackend("POST", "/github/authorization", decodeStart),
+  authorisation: setupApi.gitHub,
+  /** The GitHub page that authorises the App. */
+  startAuthorisation: setupApi.startAppAuthorisation,
+  openGitHubLinks: () => setupApi.openAccountLinks("github"),
   waiting: () => callBackend("GET", "/github/reviews/waiting", decodeSummaries),
   pull: (key: PullKey) => callBackend("GET", pullPath(key), decodePull),
   preview: (key: PullKey, submission: ReviewSubmission) =>
@@ -64,3 +63,12 @@ export const reviewApi = {
   merge: (key: PullKey, expectedHeadSha: string) =>
     callBackend("POST", `${pullPath(key)}/merge`, decodeMerge, { body: { expectedHeadSha } }),
 };
+
+/**
+ * Starts an agent session in the `review` role on a pull request, at the head the member is
+ * reading. Phase 6 builds it.
+ */
+export type StartReviewSession = (pull: PullKey, headSha: string) => Promise<void>;
+
+/** Null until phase 6, which sets it and adds the action that calls it to the review page header. */
+export const startReviewSession: StartReviewSession | null = null;

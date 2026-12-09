@@ -2,10 +2,7 @@
 import * as Schema from "effect/Schema";
 
 import { CodeitorisApiError } from "../codeitorisApi";
-import type { AuthorisationView } from "./githubSchemas";
-
-/** The dashboard page where a member links GitHub and Linear to their Conditoris account. */
-export const ACCOUNT_LINKS_URL = "https://my.conditor.is/account/links";
+import type { AuthorisationState, AuthorisationView } from "@conditoris/client/setup";
 
 /**
  * The one button a problem gets. `authorise` opens GitHub's authorise page, `link` opens the
@@ -66,16 +63,10 @@ export function setupProblem(view: AuthorisationView): SetupProblem | null {
         description: `You authorised as @${view.authorisedLogin ?? "another account"}, but your Conditoris account now links${at(view.linkedLogin) || " a different account"}. Authorise again as the linked account.`,
         fix: { kind: "authorise", label: "Authorise again" },
       };
-    default:
-      return {
-        title: "GitHub isn't ready",
-        description: `The backend reports the GitHub setup as "${view.state}", which this version of Codeitoris doesn't know.`,
-        fix: { kind: "recheck", label: "Check again" },
-      };
   }
 }
 
-const STATE_BY_CODE: Record<string, string> = {
+const STATE_BY_CODE: Record<string, AuthorisationState> = {
   "github.off": "off",
   "github.links-unavailable": "links-unavailable",
   "github.not-linked": "not-linked",
@@ -87,7 +78,7 @@ const STATE_BY_CODE: Record<string, string> = {
 const isApiError = Schema.is(CodeitorisApiError);
 
 /** The setup state a refused call names by its problem code, or null for any other failure. */
-export function setupStateOfError(cause: unknown): string | null {
+export function setupStateOfError(cause: unknown): AuthorisationState | null {
   if (!isApiError(cause) || cause.code === null) return null;
   return STATE_BY_CODE[cause.code] ?? null;
 }
