@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import { Link } from "@tanstack/react-router";
-import { ExternalLinkIcon } from "lucide-react";
+import { BotIcon, ExternalLinkIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -15,6 +15,7 @@ import {
   EmptyTitle,
 } from "~/components/ui/empty";
 import { ScrollArea } from "~/components/ui/scroll-area";
+import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import { ConditorisPageShell, LoadingRows, LoadProblem } from "../ConditorisPageShell";
@@ -30,6 +31,7 @@ import { type PullKey, reviewApi } from "./reviewApi";
 import { fileEntries, FileList, SelectedFile } from "./ReviewFiles";
 import { latestVerdicts, type NewDraftComment, pullRefLabel, pullState } from "./reviewModel";
 import { useReviewDraft } from "./useReviewDraft";
+import { useStartReviewSession } from "./useStartReviewSession";
 import { ReviewPanel } from "./ReviewPanel";
 import { ThreadCard } from "./ThreadCard";
 
@@ -308,6 +310,37 @@ function ReviewBody({
   );
 }
 
+/** Opens an agent in the review role on the head the member is reading. */
+function StartReviewButton({
+  pullKey,
+  headSha,
+}: {
+  readonly pullKey: PullKey;
+  readonly headSha: string;
+}) {
+  const start = useStartReviewSession(pullKey);
+  const [busy, setBusy] = useState(false);
+  if (start === null) return null;
+  const onClick = () => {
+    setBusy(true);
+    start(pullKey, headSha)
+      .catch((cause: unknown) =>
+        toastManager.add({
+          type: "error",
+          title: "Could not start a review session",
+          description: cause instanceof Error ? cause.message : String(cause),
+        }),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Button size="sm" variant="outline" disabled={busy} onClick={onClick}>
+      <BotIcon />
+      Review with an agent
+    </Button>
+  );
+}
+
 /**
  * The review session for one pull request: its changed files, the diff with GitHub's threads on
  * their lines, and the member's review, posted to GitHub as them. See plan 7.6.
@@ -334,6 +367,9 @@ export function PullReviewPage({ pullKey }: { readonly pullKey: PullKey | null }
           <Button size="sm" variant="ghost" render={<Link to="/reviews" />}>
             All reviews
           </Button>
+          {view === null || pullKey === null || view.pull.state !== "open" ? null : (
+            <StartReviewButton pullKey={pullKey} headSha={view.pull.headSha} />
+          )}
           {view === null ? null : (
             <Button
               size="sm"
