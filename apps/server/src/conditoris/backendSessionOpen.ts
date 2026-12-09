@@ -84,9 +84,11 @@ export function toolCallFailure(status: number, body: string, tool: string): str
   return null;
 }
 
+/** Git's output, trimmed unless `raw`, or null when git fails or prints nothing. */
 export const git = Effect.fn("Codeitoris.git")(function* (
   directory: string,
   args: ReadonlyArray<string>,
+  raw = false,
 ) {
   const runner = yield* ProcessRunner.ProcessRunner;
   const env = unsetInheritedRepositoryEnv(
@@ -103,8 +105,8 @@ export const git = Effect.fn("Codeitoris.git")(function* (
     })
     .pipe(Effect.option);
   if (Option.isNone(result) || result.value.timedOut || result.value.code !== 0) return null;
-  const output = result.value.stdout.trim();
-  return output === "" ? null : output;
+  const output = raw ? result.value.stdout : result.value.stdout.trim();
+  return output.trim() === "" ? null : output;
 });
 
 const describeRepo = Effect.fn("Codeitoris.describeRepo")(function* (root: string) {
@@ -119,7 +121,7 @@ const describeRepo = Effect.fn("Codeitoris.describeRepo")(function* (root: strin
   } satisfies SessionRepo;
 });
 
-const childRepoRoots = Effect.fn("Codeitoris.childRepoRoots")(function* (folder: string) {
+export const childRepoRoots = Effect.fn("Codeitoris.childRepoRoots")(function* (folder: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const names = yield* fileSystem.readDirectory(folder).pipe(Effect.orElseSucceed(() => []));

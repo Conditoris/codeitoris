@@ -1,0 +1,66 @@
+import type { ChangeKind, FileChangeView, WorktreeView } from "@conditoris/client/worktree";
+import type { GitStatus } from "@pierre/trees";
+
+const STATUS: Record<ChangeKind, GitStatus> = { M: "modified", A: "added", D: "deleted" };
+
+/** Every change in the worktree, by path relative to the session's folder. */
+export function changesByPath(view: WorktreeView | null): ReadonlyMap<string, ChangeKind> {
+  return new Map(
+    (view?.repos ?? []).flatMap((repo) =>
+      repo.changes.map((change) => [change.path, change.kind] as const),
+    ),
+  );
+}
+
+export function gitStatusEntries(changes: ReadonlyMap<string, ChangeKind>) {
+  return [...changes].map(([path, kind]) => ({ path, status: STATUS[kind] }));
+}
+
+/** Each folder's path with a trailing slash, as the tree names folders. */
+function ancestorFolders(path: string): ReadonlyArray<string> {
+  const parts = path.split("/");
+  return parts.slice(0, -1).map((_, index) => `${parts.slice(0, index + 1).join("/")}/`);
+}
+
+/**
+ * The tree's paths: what the listing has loaded, plus every changed file so a deleted one still
+ * shows. With `changedOnly`, only changed files and their folders.
+ */
+export function treePaths(
+  listed: ReadonlyArray<{ readonly path: string; readonly kind: "file" | "directory" }>,
+  changes: ReadonlyArray<FileChangeView>,
+  changedOnly: boolean,
+): ReadonlyArray<string> {
+  const paths = new Set<string>();
+  if (!changedOnly) {
+    for (const entry of listed) {
+      paths.add(entry.kind === "directory" ? `${entry.path}/` : entry.path);
+    }
+  }
+  for (const change of changes) {
+    for (const folder of ancestorFolders(change.path)) paths.add(folder);
+    paths.add(change.path);
+  }
+  return [...paths].toSorted();
+}
+
+/** How many changes sit under each folder, so a collapsed repository still shows them. */
+export function changeCounts(
+  changes: ReadonlyMap<string, ChangeKind>,
+): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const path of changes.keys()) {
+    for (const folder of ancestorFolders(path)) counts.set(folder, (counts.get(folder) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** The repository a path is in, for the context header's repo and branch segments. */
+export function repoOf(view: WorktreeView | null, path: string | null) {
+  if (view === null) return null;
+  const repos = view.repos.toSorted((a, b) => b.path.length - a.path.length);
+  return (
+    repos.find((repo) => path !== null && (repo.path === "" || path.startsWith(`${repo.path}/`))) ??
+    (repos.length === 1 ? repos[0]! : null)
+  );
+}

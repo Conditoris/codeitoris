@@ -59,6 +59,10 @@
       "types": "./src/state.ts",
       "import": "./src/state.ts"
     },
+    "./worktree": {
+      "types": "./src/worktree.ts",
+      "import": "./src/worktree.ts"
+    },
     "./tickets": {
       "types": "./src/tickets.ts",
       "import": "./src/tickets.ts"
