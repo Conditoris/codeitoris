@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { LearningView } from "@conditoris/client/memory";
+import type { LearningView, SuggestionKind, SuggestionsView } from "@conditoris/client/memory";
 
 export const PRIORITY_LABEL: Record<number, string> = {
   1: "Always, in every session's brief",
@@ -79,9 +79,31 @@ export function suggestionsOffLine(failure: {
   switch (failure.code) {
     case "learning.suggestions-off":
       return "Tidy-up suggestions are off because no API key is set on the backend.";
-    case "learning.suggestions-not-available":
-      return "Tidy-up suggestions are off: this backend version has the API key but does not make suggestions yet.";
     default:
       return `Tidy-up suggestions are off. ${failure.detail}`;
   }
+}
+
+export const SUGGESTION_KIND_LABEL: Record<SuggestionKind, string> = {
+  merge: "Say the same thing",
+  contradiction: "Disagree",
+  stale: "May be stale",
+};
+
+const usd = (amount: number) =>
+  amount.toLocaleString(undefined, { style: "currency", currency: "USD" });
+
+/** Where the runs stand: held by the spend cap, looking now, or when they last looked. */
+export function suggestionsStatusLine(view: SuggestionsView): string {
+  if (view.state === "cap-reached") {
+    return `Today's ${usd(view.dailyCapUsd)} spend cap is used up, so the rest are looked for after midnight UTC.`;
+  }
+  if (view.running) return "Looking for suggestions now.";
+  if (view.lastRunAt == null)
+    return "The model has not looked yet. It looks after learnings are recorded, and weekly.";
+  const when = new Date(view.lastRunAt).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  return `Last looked ${when}. It looks again after learnings are recorded, and weekly.`;
 }

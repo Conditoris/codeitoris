@@ -3,6 +3,9 @@ import {
   LearningView,
   ProjectUsageView,
   RecordedView,
+  SuggestionRunView,
+  SuggestionsView,
+  SuggestionView,
 } from "@conditoris/client/memory";
 import * as Schema from "effect/Schema";
 
@@ -14,6 +17,9 @@ const decodeOne = decodeWith(Schema.decodeUnknownSync(LearningView));
 const decodeDetail = decodeWith(Schema.decodeUnknownSync(LearningDetailView));
 const decodeRecorded = decodeWith(Schema.decodeUnknownSync(RecordedView));
 const decodeUsage = decodeWith(Schema.decodeUnknownSync(Schema.Array(ProjectUsageView)));
+const decodeSuggestions = decodeWith(Schema.decodeUnknownSync(SuggestionsView));
+const decodeSuggestion = decodeWith(Schema.decodeUnknownSync(SuggestionView));
+const decodeRun = decodeWith(Schema.decodeUnknownSync(SuggestionRunView));
 const nothing = () => undefined;
 const isApiError = Schema.is(CodeitorisApiError);
 
@@ -43,8 +49,15 @@ const path = (id: string, rest = "") => `/learnings/${encodeURIComponent(id)}${r
 
 /** Off when the backend answers 503, or 404 from a version without the route. */
 export type SuggestionsState =
-  | { readonly on: true }
+  | { readonly on: true; readonly view: SuggestionsView }
   | { readonly on: false; readonly reason: string };
+
+/** How a person accepts a suggestion: an edited merge text, the learning a contradiction keeps, or a veto reason. */
+export interface SuggestionDecision {
+  readonly text?: string | undefined;
+  readonly keep?: string | undefined;
+  readonly reason?: string | undefined;
+}
 
 export const learningsApi = {
   list: (status: LearningStatusFilter) =>
@@ -53,13 +66,29 @@ export const learningsApi = {
   secondLook: () => callBackend("GET", "/learnings/second-look", decodeList),
   usage: () => callBackend("GET", "/learnings/usage", decodeUsage),
   suggestions: (): Promise<SuggestionsState> =>
-    callBackend("GET", "/learnings/suggestions", nothing).then(
-      () => ({ on: true }) as const,
+    callBackend("GET", "/learnings/suggestions", decodeSuggestions).then(
+      (view) => ({ on: true, view }) as const,
       (error: unknown) => {
         const reason = isApiError(error) ? suggestionsOffLine(error) : null;
         if (reason === null) throw error;
         return { on: false, reason } as const;
       },
+    ),
+  findSuggestions: () => callBackend("POST", "/learnings/suggestions/run", decodeRun),
+  acceptSuggestion: (id: string, decision: SuggestionDecision) =>
+    callBackend(
+      "POST",
+      `/learnings/suggestions/${encodeURIComponent(id)}/accept`,
+      decodeSuggestion,
+      {
+        body: decision,
+      },
+    ),
+  dismissSuggestion: (id: string) =>
+    callBackend(
+      "POST",
+      `/learnings/suggestions/${encodeURIComponent(id)}/dismiss`,
+      decodeSuggestion,
     ),
   record: (request: RecordRequest, dryRun: boolean) =>
     callBackend("POST", "/learnings", decodeRecorded, { body: { ...request, dryRun } }),

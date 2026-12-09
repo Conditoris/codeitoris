@@ -75,6 +75,7 @@ export const LearningView = Schema.Struct({
     }),
   ),
   lastCutAt: optional(Schema.String),
+  supersededBy: optional(Schema.String),
   mine: Schema.Boolean,
 });
 export type LearningView = typeof LearningView.Type;
@@ -105,6 +106,39 @@ export const ProjectUsageView = Schema.Struct({
   personal: optional(Schema.Number),
 });
 export type ProjectUsageView = typeof ProjectUsageView.Type;
+
+export const SuggestionKind = Schema.Literals(["merge", "contradiction", "stale"]);
+export type SuggestionKind = typeof SuggestionKind.Type;
+
+/** A tidy-up the model proposed. Nothing changes until a person accepts it. */
+export const SuggestionView = Schema.Struct({
+  id: Schema.String,
+  kind: SuggestionKind,
+  learnings: Schema.Array(LearningView),
+  proposedText: optional(Schema.String),
+  reason: Schema.String,
+  state: Schema.Literals(["open", "accepted", "dismissed"]),
+  createdAt: Schema.String,
+  decidedBy: optional(Schema.String),
+  decidedAt: optional(Schema.String),
+});
+export type SuggestionView = typeof SuggestionView.Type;
+
+/** `cap-reached` while today's spend cap holds back the rest until midnight UTC. */
+export const SuggestionsView = Schema.Struct({
+  state: Schema.Literals(["on", "cap-reached"]),
+  running: Schema.Boolean,
+  suggestions: Schema.Array(SuggestionView),
+  lastRunAt: optional(Schema.String),
+  spentTodayUsd: Schema.Number,
+  dailyCapUsd: Schema.Number,
+});
+export type SuggestionsView = typeof SuggestionsView.Type;
+
+export const SuggestionRunView = Schema.Struct({
+  outcome: Schema.Literals(["started", "running"]),
+});
+export type SuggestionRunView = typeof SuggestionRunView.Type;
 
 export const TallyView = Schema.Struct({
   up: Schema.Number,
