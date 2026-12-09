@@ -288,6 +288,42 @@ keybinding files and Settings does not list it. Every page header gets a button 
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `apps/web/src/components/ChatMarkdown.tsx` | The review pages render pull request and comment text that anyone on GitHub wrote. Its local file, editor, sandbox and thread links would act on this machine. | Adds an `untrustedLinks` prop. With it, only `http`, `https` and `mailto` links stay links and any other link renders as text, through a second renderer cache and anchor component. |
 
+## IDE page
+
+The IDE page (`apps/web/src/conditoris/ide/`, route `apps/web/src/routes/_chat.ide.tsx`) patches
+no upstream file. The drawer mounts upstream's `ChatView` with `embedded` inside a
+`data-side-chat-pane` element, as upstream's side chat panel does, and upstream's
+`PersistentThreadTerminalDrawer` with the thread's terminal marked open in its store. The file
+tree is upstream's `@pierre/trees` model with upstream's directory listing, and the viewer is
+upstream's `ReadOnlySourcePreview`. The keymap registers a capture scope with upstream's shortcut
+dispatcher (`registerCommands`), so it runs ahead of upstream's own scopes while the page is open.
+
+The change markers come from the environment server's `GET /api/conditoris/worktree?folder=`
+(`apps/server/src/conditoris/worktreeChanges.ts`), which runs `git status` in every repository in
+the session's folder. Only the primary environment's server answers it, so sessions in WSL or a
+remote environment show their files without markers.
+
+The app opens on the IDE page once per run when it starts on `/`, unless the person turns that off
+on the Codeitoris page. A render failure on the IDE page shows a link to the chat view instead.
+
+IntelliJ's keymap applies inside the IDE page only. Where its keys collide, `IDE_KEYMAP` in
+`ideKeymap.ts` records it and this table follows it.
+
+| Keys           | IntelliJ                 | Collides with                                             | Inside the IDE page                              |
+| -------------- | ------------------------ | --------------------------------------------------------- | ------------------------------------------------ |
+| Shift Shift    | Search Everywhere        | Nothing                                                   | Opens Go to file until the symbol index exists   |
+| Ctrl+Shift+N   | Go to File               | Upstream's new local chat; the browser's incognito window | The page, except a browser still opens incognito |
+| Ctrl+E         | Recent Files             | The browser's address bar search                          | The page                                         |
+| Ctrl+F4        | Close Tab                | The browser closing its tab, which a page cannot block    | The page in the desktop app                      |
+| Alt+Left/Right | Select previous/next tab | The browser's back and forward                            | The page while two or more files are open        |
+| Alt+Home       | Jump to Navigation Bar   | The browser's home page                                   | The page                                         |
+| Escape         | Focus Editor             | Closing menus and dialogs                                 | Upstream, except in the session list and tree    |
+| Ctrl+B         | Go to Declaration        | Upstream's sidebar toggle                                 | Upstream until go-to-definition exists           |
+| Ctrl+N         | Go to Class              | Upstream's new chat                                       | Upstream until the symbol index exists           |
+| Ctrl+Shift+F   | Find in Path             | Upstream's project search, which does the same            | Upstream                                         |
+| Ctrl+K         | Commit                   | Upstream's command palette                                | Upstream; agents commit                          |
+| Ctrl+Tab       | Switcher                 | The browser and the system switching tabs                 | The browser                                      |
+
 ## Workspace
 
 | File                  | Why                                                                                        | Patch                                                                                             |

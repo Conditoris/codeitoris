@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { FolderRepoView, TicketDetailView } from "@conditoris/client/tickets";
+import type { TicketDetailView } from "@conditoris/client/tickets";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { XIcon } from "lucide-react";
@@ -16,7 +16,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useProjects } from "~/state/entities";
 
-import { codeitorisApi } from "../codeitorisApi";
+import { useFolderRepos } from "../folderRepos";
 import { openTrustedLink } from "../openTrustedLink";
 import { messageOf, useBackendData } from "../useBackendData";
 import { useTakenBranches } from "./takenBranches";
@@ -48,14 +48,6 @@ function ErrorLine({ message }: { readonly message: string | null }) {
  * Starts a session on the ticket: the backend moves it to In Progress, then a worktree draft opens
  * in the project that holds the picked repositories, with the ticket as its first message, on Linear's branch.
  */
-const loadFolderRepos = () => codeitorisApi.folderRepos();
-
-/** Which repository each local folder holds; empty until the environment server answers. */
-function useFolderRepos(): ReadonlyArray<FolderRepoView> {
-  const { state } = useBackendData(null, loadFolderRepos);
-  return state.kind === "loaded" ? state.data : [];
-}
-
 function StartForm({
   detail,
   onStarted,
