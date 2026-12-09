@@ -77,6 +77,17 @@ export const TicketStartView = Schema.Struct({
 });
 export type TicketStartView = typeof TicketStartView.Type;
 
+/**
+ * The environment server's `/api/conditoris/repos` answer, one entry per project folder or tracked
+ * folder that is a GitHub checkout: which repository it holds, by its `origin` remote.
+ */
+export const FolderRepoView = Schema.Struct({
+  folder: Schema.String,
+  /** `owner/name` on GitHub. */
+  name: Schema.String,
+});
+export type FolderRepoView = typeof FolderRepoView.Type;
+
 /** Problem codes the start route answers with. */
 export const TICKET_CLOSED = "linear.ticket-closed";
 export const TICKET_NOT_FOUND = "linear.ticket-not-found";

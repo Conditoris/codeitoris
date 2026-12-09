@@ -253,7 +253,10 @@ The Tickets page (`apps/web/src/conditoris/tickets/`, route `/tickets`) lists th
 and every open ticket. Starting one calls `POST /v1/tickets/{key}/start`, then opens a worktree
 draft through upstream's new-thread handler with the ticket as its first message. Picking several
 repositories opens the draft in a project folder that tracks them all and sets the draft's
-`worktreeRepositories`, upstream's own multi-repository worktree choice. The branch name is kept in
+`worktreeRepositories`, upstream's own multi-repository worktree choice. Folders match a
+repository by their `origin` remote, which the fork's `GET /api/conditoris/repos` reads for every
+project folder and tracked folder. The branch name must pass git's ref-name rules and be free in
+every picked repository; git refuses a bad name again when the worktree is made. It is kept in
 local storage per draft, so a reload before the first send keeps it. A new chat shows the first
 assigned tickets under its composer, and Start there opens the ticket on the Tickets page.
 

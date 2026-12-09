@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   description: null as string | null,
   localBranches: [] as string[],
   projects: [] as unknown[],
+  folderRepos: [] as Array<{ folder: string; name: string }>,
+  checkedCwds: [] as ReadonlyArray<string>,
   start: vi.fn<(key: string) => Promise<TicketStartView>>(),
   handleNewThread: vi.fn<(ref: unknown, options: unknown) => Promise<unknown>>(),
   openExternal: vi.fn<(url: string) => Promise<void>>(async () => undefined),
@@ -46,8 +48,8 @@ vi.mock(import("./ticketsApi"), () => ({
 }));
 vi.mock(import("../setup/setupApi"), () => ({
   setupApi: {
-    accountLinksUrl: async (provider: string) =>
-      `https://dash.example.com/account/links?provider=${provider}`,
+    openAccountLinks: async (provider: string) =>
+      state.openExternal(`https://dash.example.com/account/links?provider=${provider}`),
   } as never,
 }));
 vi.mock(import("~/localApi"), async (original) => ({
@@ -58,15 +60,19 @@ vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
   useProjects: () => state.projects as never,
 }));
-vi.mock(import("~/state/query"), async (original) => ({
-  ...(await original()),
-  useEnvironmentQuery: ((atom: unknown) => ({
-    data: atom === null ? null : { refs: state.localBranches.map((name) => ({ name })) },
-  })) as never,
+vi.mock(import("./takenBranches"), () => ({
+  useTakenBranches: (_environment: unknown, cwds: ReadonlyArray<string>) => {
+    state.checkedCwds = cwds;
+    return new Set(state.localBranches);
+  },
 }));
-vi.mock(import("~/state/vcs"), () => ({
-  vcsEnvironment: { listRefs: () => ({}) } as never,
-}));
+vi.mock(import("../codeitorisApi"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    codeitorisApi: { ...actual.codeitorisApi, folderRepos: async () => state.folderRepos },
+  };
+});
 vi.mock(import("~/hooks/useHandleNewThread"), async (original) => ({
   ...(await original()),
   useNewThreadHandler: (() => (ref: unknown, options: unknown) =>
@@ -122,6 +128,8 @@ function resetState() {
   state.description = "Signs forget the owner after a border shrink.";
   state.localBranches = [];
   state.projects = [checkout];
+  state.folderRepos = [];
+  state.checkedCwds = [];
   state.start.mockReset();
   state.handleNewThread.mockReset();
   state.openExternal.mockClear();
@@ -203,6 +211,10 @@ describe("TicketsPage", () => {
   it("opens several picked repositories in a project folder that tracks them", async () => {
     resetState();
     state.projects = [checkout, northFolder];
+    state.folderRepos = [
+      { folder: "/work/north/core", name: "acme/core" },
+      { folder: "/work/north/chestshops", name: "acme/chestshops" },
+    ];
     const prompt = "NOR-415: Chestshop signs lose their owner";
     state.start.mockResolvedValue({ ticket, project: "north", branch: "x", prompt, repos: [] });
     const { useComposerDraftStore } = await import("~/composerDraftStore");
@@ -224,6 +236,8 @@ describe("TicketsPage", () => {
       }),
     );
     expect((state.handleNewThread.mock.calls[0]![0] as { projectId: string }).projectId).toBe("p2");
+    expect(state.checkedCwds).toEqual(["/work/north/chestshops", "/work/north/core"]);
+    await expect.element(page.getByRole("button", { name: "Started" })).toHaveAttribute("disabled");
     useComposerDraftStore.setState({ getComposerDraft, setDraftThreadContext });
   });
 
@@ -283,5 +297,16 @@ describe("TicketsPage", () => {
     await expect.element(page.getByText("Linear isn't answering")).toBeVisible();
     await expect.element(page.getByText(/Last read/)).toBeVisible();
     await expect.element(page.getByText("Chestshop signs lose their owner")).toBeVisible();
+  });
+
+  it("refuses a branch name git would refuse", async () => {
+    resetState();
+    await using _screen = await renderPage();
+    await userEvent.click(page.getByRole("button", { name: "Start a session on NOR-415" }));
+    await userEvent.fill(page.getByLabelText("Branch"), "nor 415");
+    await expect.element(page.getByText(/Git won.t accept this branch name/)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Start session" }))
+      .toHaveAttribute("disabled");
   });
 });

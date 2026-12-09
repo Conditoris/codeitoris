@@ -9,6 +9,7 @@ import {
 } from "@conditoris/client/localApi";
 import { SkillDiskView } from "@conditoris/client/memory";
 import { SessionView } from "@conditoris/client/schemas";
+import { FolderRepoView } from "@conditoris/client/tickets";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -89,6 +90,7 @@ const decodeSessions = decodeWith(Schema.decodeUnknownSync(Schema.Array(SessionV
 const decodeReturnAddress = decodeWith(Schema.decodeUnknownSync(SignInReturnAddress));
 const decodeOutcome = decodeWith(Schema.decodeUnknownSync(CallbackOutcome));
 const decodeSkillDisk = decodeWith(Schema.decodeUnknownSync(Schema.Array(SkillDiskView)));
+const decodeFolderRepos = decodeWith(Schema.decodeUnknownSync(Schema.Array(FolderRepoView)));
 
 const local = (path: string) => `${LOCAL_API_PREFIX}${path}`;
 export const proxied = (path: string) => `${LOCAL_PROXY_PREFIX}${path}`;
@@ -120,6 +122,8 @@ export const codeitorisApi = {
     send("POST", proxied("/auth/sessions/notices/seen"), { through }).then(() => undefined),
   /** Which skills that reach this member's sessions are on this machine's disk. */
   skillDisk: () => send("GET", local("/skills/disk")).then(decodeSkillDisk),
+  /** The GitHub repository each local project folder and tracked folder holds. */
+  folderRepos: () => send("GET", local("/repos")).then(decodeFolderRepos),
 };
 
 export type BackendMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

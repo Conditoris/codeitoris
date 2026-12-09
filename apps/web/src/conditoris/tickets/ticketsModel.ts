@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import {
+  type FolderRepoView,
   type RepoChoiceView,
   type StartListView,
   TICKET_CLOSED,
@@ -112,6 +113,7 @@ export const orderedRepos = (repos: ReadonlyArray<RepoChoiceView>) => [
 ];
 
 interface LocalProject {
+  readonly workspaceRoot: string;
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
   readonly trackedFolders?:
     | ReadonlyArray<{ readonly path: string; readonly name: string }>
@@ -124,41 +126,34 @@ export interface StartTarget<P> {
   readonly repositories: ReadonlyArray<string> | null;
 }
 
-const nameOf = (repo: string) => repo.slice(repo.lastIndexOf("/") + 1).toLowerCase();
-const baseName = (path: string) =>
-  path
-    .replace(/[\\/]+$/, "")
-    .split(/[\\/]/)
-    .pop()!
-    .toLowerCase();
-
 /**
  * Where a session on `repos` opens: a project that is a checkout of the one repository, or a
  * project folder that tracks every picked repository, with the tracked paths its worktree takes.
- * Tracked folders carry no remote, so they match by folder name against the repository's name.
+ * `folderRepos` says which repository each local folder holds, read from its `origin` remote.
  */
 export function startTarget<P extends LocalProject>(
   projects: ReadonlyArray<P>,
   repos: ReadonlyArray<string>,
+  folderRepos: ReadonlyArray<FolderRepoView>,
 ): StartTarget<P> | null {
   if (repos.length === 0) return null;
+  const holds = (folder: string, repo: string) =>
+    folderRepos.some(
+      (entry) => entry.folder === folder && entry.name.toLowerCase() === repo.toLowerCase(),
+    );
   if (repos.length === 1) {
-    const wanted = repos[0]!.toLowerCase();
+    const wanted = repos[0]!;
     const checkout = projects.find(
       (project) =>
-        project.repositoryIdentity != null && repoName(project.repositoryIdentity) === wanted,
+        (project.repositoryIdentity != null &&
+          repoName(project.repositoryIdentity) === wanted.toLowerCase()) ||
+        holds(project.workspaceRoot, wanted),
     );
     if (checkout !== undefined) return { project: checkout, repositories: null };
   }
   for (const project of projects) {
     const folders = project.trackedFolders ?? [];
-    const paths = repos.map(
-      (repo) =>
-        folders.find(
-          (folder) =>
-            folder.name.toLowerCase() === nameOf(repo) || baseName(folder.path) === nameOf(repo),
-        )?.path,
-    );
+    const paths = repos.map((repo) => folders.find((folder) => holds(folder.path, repo))?.path);
     if (paths.every((path) => path !== undefined)) {
       return { project, repositories: paths as ReadonlyArray<string> };
     }
@@ -173,13 +168,36 @@ export function startTarget<P extends LocalProject>(
 export function initialRepos<P extends LocalProject>(
   projects: ReadonlyArray<P>,
   repos: ReadonlyArray<RepoChoiceView>,
+  folderRepos: ReadonlyArray<FolderRepoView>,
 ): ReadonlyArray<string> {
   const preferred = preselectedRepos(repos);
-  if (startTarget(projects, preferred) !== null) return preferred;
-  const onMachine = (name: string) => startTarget(projects, [name]) !== null;
+  if (startTarget(projects, preferred, folderRepos) !== null) return preferred;
+  const onMachine = (name: string) => startTarget(projects, [name], folderRepos) !== null;
   const fallback =
     preferred.find(onMachine) ?? orderedRepos(repos).find((repo) => onMachine(repo.name))?.name;
   return fallback === undefined ? [] : [fallback];
+}
+
+/**
+ * Why git would refuse `branch` as a new branch name, following `git check-ref-format --branch`,
+ * or null when it is fine.
+ */
+export function branchNameProblem(branch: string): string | null {
+  if (branch === "") return "Name the branch.";
+  const invalid =
+    branch === "@" ||
+    branch.startsWith("-") ||
+    branch.startsWith("/") ||
+    branch.endsWith("/") ||
+    branch.endsWith(".") ||
+    branch.includes("..") ||
+    branch.includes("//") ||
+    branch.includes("@{") ||
+    /[\x00-\x20\x7f~^:?*[\\]/.test(branch) ||
+    branch.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"));
+  return invalid
+    ? "Git won't accept this branch name. Leave out spaces, ~ ^ : ? * [ \\ and \"..\", and don't end it with a dot or a slash."
+    : null;
 }
 
 const isApiError = Schema.is(CodeitorisApiError);

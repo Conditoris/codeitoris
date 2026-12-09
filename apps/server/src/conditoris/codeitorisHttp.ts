@@ -34,6 +34,7 @@ import {
 } from "../auth/http.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
+import { makeFolderRepos } from "./folderRepos.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -417,6 +418,43 @@ const skillDiskRoute = (
     }),
   );
 
+/** Every project folder and tracked folder on this machine. */
+const allProjectFolders = (projects: Option.Option<ProjectService.ProjectService["Service"]>) =>
+  Option.match(projects, {
+    onNone: () => Effect.succeed<ReadonlyArray<string>>([]),
+    onSome: (service) =>
+      service.listPage({ cursor: 0, limit: 200 }).pipe(
+        Effect.map((page) =>
+          page.projects.flatMap((project) => [
+            project.workspaceRoot,
+            ...(project.trackedFolders ?? []).map((folder) => folder.path),
+          ]),
+        ),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      ),
+  });
+
+/**
+ * Which GitHub repository each local folder holds, so the Tickets page can find a ticket's
+ * repositories by `owner/name`. It reads only folders this machine's projects already name.
+ */
+const folderReposRoute = (
+  folderRepos: ReturnType<typeof makeFolderRepos>,
+  diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
+  projects: Option.Option<ProjectService.ProjectService["Service"]>,
+) =>
+  route(
+    "GET",
+    "/repos",
+    AuthOrchestrationReadScope,
+    Effect.gen(function* () {
+      const found = yield* folderRepos(yield* allProjectFolders(projects)).pipe(
+        Effect.provide(diskContext),
+      );
+      return HttpServerResponse.jsonUnsafe(found, { headers: NO_STORE });
+    }),
+  );
+
 // Route handlers read request-level services, so the connection is handed to them here.
 export const routes = Layer.unwrap(
   Effect.gen(function* () {
@@ -432,6 +470,7 @@ export const routes = Layer.unwrap(
       cancelSignInRoute,
       signOutRoute,
       skillDiskRoute(makeLocalRepos(), diskContext, projects),
+      folderReposRoute(makeFolderRepos(), diskContext, projects),
       proxyRoute,
     ).pipe(HttpRouter.provideRequest(Layer.succeed(CodeitorisConnection, connection)));
   }),

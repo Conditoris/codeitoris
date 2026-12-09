@@ -1,9 +1,9 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { TicketDetailView } from "@conditoris/client/tickets";
+import type { FolderRepoView, TicketDetailView } from "@conditoris/client/tickets";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { XIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -14,15 +14,16 @@ import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
-import { ensureLocalApi } from "~/localApi";
-import { useEnvironmentQuery } from "~/state/query";
 import { useProjects } from "~/state/entities";
-import { vcsEnvironment } from "~/state/vcs";
 
-import { useBackendData } from "../useBackendData";
+import { codeitorisApi } from "../codeitorisApi";
+import { openTrustedLink } from "../openTrustedLink";
+import { messageOf, useBackendData } from "../useBackendData";
+import { useTakenBranches } from "./takenBranches";
 import { setTicketBranch } from "./ticketBranches";
 import { ticketsApi } from "./ticketsApi";
 import {
+  branchNameProblem,
   freeBranchName,
   isClosed,
   initialRepos,
@@ -44,32 +45,17 @@ function ErrorLine({ message }: { readonly message: string | null }) {
 }
 
 /**
- * Local branches whose name matches `branch` where the worktree would branch from. A project folder
- * that tracks several repositories is checked in its first picked one.
- */
-function useTakenBranches(target: StartTarget<EnvironmentProject> | null, branch: string) {
-  const query = useEnvironmentQuery(
-    target === null || branch === ""
-      ? null
-      : vcsEnvironment.listRefs({
-          environmentId: target.project.environmentId,
-          input: {
-            cwd: target.repositories?.[0] ?? target.project.workspaceRoot,
-            query: branch,
-            limit: 50,
-          },
-        }),
-  );
-  const names = (query.data?.refs ?? [])
-    .filter((ref) => ref.isRemote !== true)
-    .map((ref) => ref.name);
-  return new Set(names);
-}
-
-/**
  * Starts a session on the ticket: the backend moves it to In Progress, then a worktree draft opens
  * in the project that holds the picked repositories, with the ticket as its first message, on Linear's branch.
  */
+const loadFolderRepos = () => codeitorisApi.folderRepos();
+
+/** Which repository each local folder holds; empty until the environment server answers. */
+function useFolderRepos(): ReadonlyArray<FolderRepoView> {
+  const { state } = useBackendData(null, loadFolderRepos);
+  return state.kind === "loaded" ? state.data : [];
+}
+
 function StartForm({
   detail,
   onStarted,
@@ -83,18 +69,26 @@ function StartForm({
   const handleNewThread = useNewThreadHandler();
   const localProjects = useProjects().filter((project) => project.isScratch !== true);
   const repos = orderedRepos(detail.repos);
-  const onMachine = (name: string) => startTarget(localProjects, [name]) !== null;
+  const folderRepos = useFolderRepos();
+  const onMachine = (name: string) => startTarget(localProjects, [name], folderRepos) !== null;
   // Projects load after the panel can open, so the default follows them until the member picks.
   const [picked, setPicked] = useState<ReadonlyArray<string> | null>(null);
-  const chosen = picked ?? initialRepos(localProjects, detail.repos);
+  const chosen = picked ?? initialRepos(localProjects, detail.repos, folderRepos);
   const [branchDraft, setBranch] = useState(() => suggestedBranch(ticket));
   const branch = branchDraft.trim();
-  const [starting, setStarting] = useState(false);
+  // Idle, then starting until the ticket moved and the draft opened, then started for good.
+  const [phase, setPhase] = useState<"idle" | "starting" | "started">("idle");
+  const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
-  const target = startTarget(localProjects, chosen);
-  const taken = useTakenBranches(target, branch);
-  const branchTaken = taken.has(branch);
+  const target = startTarget(localProjects, chosen, folderRepos);
+  const taken = useTakenBranches(
+    target?.project.environmentId ?? null,
+    target === null ? [] : (target.repositories ?? [target.project.workspaceRoot]),
+    branch,
+  );
+  const branchProblem = branchNameProblem(branch);
+  const branchTaken = branchProblem === null && taken.has(branch);
   const alternative = branchTaken ? freeBranchName(branch, taken) : null;
   const noneOnMachine = repos.every((choice) => !onMachine(choice.name));
 
@@ -108,10 +102,13 @@ function StartForm({
     prompt: string,
   ) => {
     const ref = scopeProjectRef(project.environmentId, project.id);
-    const opened = await handleNewThread(ref, { envMode: "worktree", prompt }).catch(() => null);
-    if (opened === null) {
+    const opened = await handleNewThread(ref, { envMode: "worktree", prompt }).catch(
+      (cause: unknown) => messageOf(cause),
+    );
+    if (opened === null || typeof opened === "string") {
+      const why = typeof opened === "string" ? ` ${opened}` : "";
       setError(
-        `${ticket.key} is In Progress, but Codeitoris could not open a chat in ${project.title}.`,
+        `${ticket.key} is In Progress, but Codeitoris could not open a chat in ${project.title}.${why}`,
       );
       return;
     }
@@ -143,9 +140,12 @@ function StartForm({
     });
   };
 
+  // The ticket moves first because the backend writes the first message as it moves it.
   const start = async () => {
-    if (target === null || branch === "" || branchTaken) return;
-    setStarting(true);
+    if (busy.current || phase === "started" || target === null) return;
+    if (branchProblem !== null || branchTaken) return;
+    busy.current = true;
+    setPhase("starting");
     setError(null);
     const started = await ticketsApi.start(ticket.key).catch((cause: unknown) => {
       const failure = startFailure(cause);
@@ -153,10 +153,15 @@ function StartForm({
       if (failure.stale) onStale();
       return null;
     });
-    setStarting(false);
-    if (started === null) return;
+    if (started === null) {
+      busy.current = false;
+      setPhase("idle");
+      return;
+    }
     onStarted();
+    // Once moved, starting again would only open a second draft, so the button stays off.
     await openDraft(target, started.prompt);
+    setPhase("started");
   };
 
   if (repos.length === 0) {
@@ -216,13 +221,15 @@ function StartForm({
           value={branchDraft}
           spellCheck={false}
           autoComplete="off"
-          aria-invalid={branchTaken}
+          aria-invalid={branchProblem !== null || branchTaken}
           onChange={(event) => setBranch(event.target.value)}
         />
-        {branchTaken && alternative !== null && target !== null ? (
+        {branchProblem !== null ? (
+          <p className="text-destructive-foreground text-xs">{branchProblem}</p>
+        ) : branchTaken && alternative !== null && target !== null ? (
           <p className="text-muted-foreground text-xs">
             {branch} already exists in {target.project.title}. A new worktree needs a branch of its
-            own.{" "}
+            own in every repository.{" "}
             <button
               type="button"
               className="font-medium text-foreground underline-offset-4 hover:underline"
@@ -250,11 +257,11 @@ function StartForm({
       <div className="flex flex-col gap-1.5">
         <Button
           className="self-start"
-          disabled={starting || target === null || branch === "" || branchTaken}
+          disabled={phase !== "idle" || target === null || branchProblem !== null || branchTaken}
           onClick={() => void start()}
         >
-          {starting ? <Spinner /> : null}
-          Start session
+          {phase === "starting" ? <Spinner /> : null}
+          {phase === "started" ? "Started" : "Start session"}
         </Button>
         <p className="text-muted-foreground text-xs">
           Moves {ticket.key} to In Progress and opens a chat on a new worktree. Review the first
@@ -296,7 +303,11 @@ function DetailBody({
           <button
             type="button"
             className="self-start text-sm underline-offset-4 hover:underline"
-            onClick={() => void ensureLocalApi().shell.openExternal(url)}
+            onClick={() =>
+              void openTrustedLink(url).catch((cause: unknown) =>
+                toastManager.add({ type: "error", title: messageOf(cause) }),
+              )
+            }
           >
             Open in Linear
           </button>

@@ -4,6 +4,7 @@ import { StartListView } from "@conditoris/client/tickets";
 import * as Schema from "effect/Schema";
 
 import { callBackend, decodeWith } from "../codeitorisApi";
+import { openTrustedLink } from "../openTrustedLink";
 import { accountLinksUrl } from "./setupModel";
 
 const decodeAuthorisation = decodeWith(Schema.decodeUnknownSync(AuthorisationView));
@@ -20,8 +21,12 @@ export const setupApi = {
     callBackend("POST", "/github/authorization", decodeAuthorisationStart).then(
       (start) => start.authorizeUrl,
     ),
-  accountLinksUrl: (provider: "github" | "linear") =>
+  /** Opens the dashboard's account links page at `provider`, on the host the sign-in page uses. */
+  openAccountLinks: (provider: "github" | "linear") =>
     callBackend("GET", "/auth/sign-in", decodeSignIn).then((config) =>
-      accountLinksUrl(config.authorizeUrl, provider),
+      openTrustedLink(
+        accountLinksUrl(config.authorizeUrl, provider),
+        new URL(config.authorizeUrl).host,
+      ),
     ),
 };

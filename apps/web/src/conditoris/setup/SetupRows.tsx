@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
-import { ensureLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 
+import { openTrustedLink } from "../openTrustedLink";
 import { StatusPill } from "../StatusPill";
 import { useAction } from "../useAction";
 import { setupApi } from "./setupApi";
@@ -15,6 +15,7 @@ import {
   type SetupRow,
   type SetupRowId,
   type SetupRowStatus,
+  worthPolling,
 } from "./setupModel";
 import { useSetupStore } from "./setupStore";
 
@@ -35,36 +36,45 @@ const PILL: Record<
 };
 
 function openAction(kind: SetupAction): Promise<void> {
-  const url =
-    kind === "authorise-app"
-      ? setupApi.startAppAuthorisation()
-      : setupApi.accountLinksUrl(kind === "link-github" ? "github" : "linear");
-  return url.then((href) => ensureLocalApi().shell.openExternal(href));
+  return kind === "authorise-app"
+    ? setupApi.startAppAuthorisation().then((href) => openTrustedLink(href))
+    : setupApi.openAccountLinks(kind === "link-github" ? "github" : "linear");
 }
 
 /**
- * Reads the links on a timer and whenever the window gets focus back from the browser. `fast`
- * polls every few seconds, for while the member is finishing a link in the browser.
+ * Reads the links when enabled, again whenever the window gets focus back from the browser, and
+ * every `everyMs` while the document is visible. Null `everyMs` reads only on those events.
  */
-export function useSetupPolling(enabled: boolean, fast: boolean) {
+export function useSetupPolling(enabled: boolean, everyMs: number | null) {
   const refresh = useSetupStore((state) => state.refresh);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the backend for the member's GitHub and Linear links while signed in.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the backend for the member's GitHub and Linear links while a row is left.
   useEffect(() => {
     if (!enabled) return;
     void refresh();
-    const interval = window.setInterval(
-      () => {
-        if (document.visibilityState === "visible") void refresh();
-      },
-      fast ? WAITING_POLL_MS : IDLE_POLL_MS,
-    );
+    let interval: number | undefined;
+    const stopTimer = () => {
+      window.clearInterval(interval);
+      interval = undefined;
+    };
+    const startTimer = () => {
+      if (everyMs === null || interval !== undefined) return;
+      interval = window.setInterval(() => void refresh(), everyMs);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return stopTimer();
+      void refresh();
+      startTimer();
+    };
     const onFocus = () => void refresh();
+    if (document.visibilityState === "visible") startTimer();
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onFocus);
     return () => {
-      window.clearInterval(interval);
+      stopTimer();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onFocus);
     };
-  }, [enabled, fast, refresh]);
+  }, [enabled, everyMs, refresh]);
 }
 
 /**
@@ -81,7 +91,10 @@ export function SetupRows({
 }) {
   const action = useAction<SetupRowId>();
   const [opened, setOpened] = useState<SetupRowId | null>(null);
-  useSetupPolling(true, rowsToDo(rows).length > 0 && (pollFast || opened !== null));
+  useSetupPolling(
+    worthPolling(rows),
+    rowsToDo(rows).length > 0 && (pollFast || opened !== null) ? WAITING_POLL_MS : IDLE_POLL_MS,
+  );
 
   const start = (row: SetupRow) => {
     if (row.action === null) return;

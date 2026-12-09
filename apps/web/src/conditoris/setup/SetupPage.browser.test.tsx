@@ -11,6 +11,7 @@ import { render } from "../../../test/render";
 const state = vi.hoisted(() => ({
   github: { state: "not-linked" } as AuthorisationView,
   linear: "not-linked" as StartListState,
+  githubFails: false,
   openExternal: vi.fn<(url: string) => Promise<void>>(async () => undefined),
 }));
 
@@ -24,11 +25,14 @@ vi.mock(import("~/localApi"), async (original) => ({
 }));
 vi.mock(import("./setupApi"), () => ({
   setupApi: {
-    gitHub: async () => state.github,
+    gitHub: async () => {
+      if (state.githubFails) throw new Error("GitHub check failed");
+      return state.github;
+    },
     linear: async () => state.linear,
     startAppAuthorisation: async () => "https://github.com/login/oauth/authorize?state=s",
-    accountLinksUrl: async (provider: string) =>
-      `https://dash.example.com/account/links?provider=${provider}`,
+    openAccountLinks: async (provider: string) =>
+      state.openExternal(`https://dash.example.com/account/links?provider=${provider}`),
   },
 }));
 
@@ -39,7 +43,16 @@ import { useSetupStore } from "./setupStore";
 
 const signedIn: CodeitorisStatus = {
   backendUrl: "https://backend.example.com",
-  account: { state: "signed-in", session: null },
+  account: {
+    state: "signed-in",
+    session: {
+      id: "s1",
+      deviceLabel: "desk",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      lastUsedAt: "2026-01-01T00:00:00.000Z",
+      member: { id: "m1", accountId: "a1", displayName: "Rosa" },
+    },
+  },
   reachability: { reachable: true, checkedAt: "2026-01-01T00:00:00.000Z" },
   signIn: { phase: "idle" },
 };
@@ -47,6 +60,7 @@ const signedIn: CodeitorisStatus = {
 function resetState() {
   state.github = { state: "not-linked" };
   state.linear = "not-linked";
+  state.githubFails = false;
   state.openExternal.mockClear();
   localStorage.clear();
   useSetupStore.getState().reset();
@@ -81,6 +95,19 @@ describe("SetupPage", () => {
     await using _screen = await render(<SetupPage />, { router: "/setup" });
     await expect.element(page.getByText("Authorised as @rosa")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Skip for now" }));
-    expect(readSetupMemory("https://backend.example.com")).toEqual({ done: ["github", "app"] });
+    expect(readSetupMemory({ backendUrl: "https://backend.example.com", memberId: "m1" })).toEqual({
+      done: ["github", "app"],
+    });
+  });
+
+  it("does not remember a skip while a check failed", async () => {
+    resetState();
+    state.githubFails = true;
+    await using _screen = await render(<SetupPage />, { router: "/setup" });
+    await expect.element(page.getByText("Couldn't check").first()).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Skip for now" }));
+    expect(
+      readSetupMemory({ backendUrl: "https://backend.example.com", memberId: "m1" }),
+    ).toBeNull();
   });
 });

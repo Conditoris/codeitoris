@@ -1,5 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
+import type { StartListState } from "@conditoris/client/tickets";
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 
@@ -10,25 +12,59 @@ import { ticketsApi } from "./ticketsApi";
 const SHOWN = 3;
 const loadMine = () => ticketsApi.mine();
 
+function OneLiner({ children }: { readonly children: ReactNode }) {
+  return <p className="text-muted-foreground text-xs">{children}</p>;
+}
+
+const toTickets = (
+  <Link to="/tickets" className="font-medium text-foreground underline-offset-4 hover:underline">
+    Tickets
+  </Link>
+);
+
+/** One line for a list that cannot show tickets, or that shows ones that may be old. */
+function listLine(listState: StartListState): ReactNode {
+  switch (listState) {
+    case "ready":
+      return null;
+    case "not-linked":
+      return (
+        <>
+          Link Linear to see tickets assigned to you here.{" "}
+          <Link
+            to="/setup"
+            className="font-medium text-foreground underline-offset-4 hover:underline"
+          >
+            Finish setting up
+          </Link>
+        </>
+      );
+    case "not-connected":
+      return "Linear isn't connected to Codeitoris yet, so there are no tickets to start from.";
+    case "links-unavailable":
+      return "Codeitoris can't tell who you are in Linear yet, so it can't list your tickets.";
+    case "not-synced":
+      return "Still reading Linear. Your tickets show up here in a minute.";
+    case "unreachable":
+      return <>Linear isn't answering, so these may be out of date. See {toTickets}.</>;
+  }
+}
+
 function GetStartedList() {
   const { state } = useBackendData(null, loadMine);
-  if (state.kind !== "loaded") return null;
+  if (state.kind === "loading") return null;
+  if (state.kind === "failed") {
+    return <OneLiner>Couldn't load your tickets. See {toTickets}.</OneLiner>;
+  }
   const { state: listState, tickets } = state.data;
-
-  if (listState === "not-linked") {
+  const line = listLine(listState);
+  if (tickets.length === 0) {
     return (
-      <p className="text-muted-foreground text-sm">
-        Link Linear to see tickets assigned to you here.{" "}
-        <Link
-          to="/setup"
-          className="font-medium text-foreground underline-offset-4 hover:underline"
-        >
-          Finish setting up
-        </Link>
-      </p>
+      <OneLiner>
+        {line ?? <>Nothing in Backlog, Todo or Triage is assigned to you. See {toTickets}.</>}
+      </OneLiner>
     );
   }
-  if (tickets.length === 0) return null;
 
   return (
     <section aria-labelledby="draft-get-started" className="flex flex-col gap-1">
@@ -60,6 +96,7 @@ function GetStartedList() {
           </li>
         ))}
       </ul>
+      {line === null ? null : <OneLiner>{line}</OneLiner>}
     </section>
   );
 }

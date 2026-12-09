@@ -7,8 +7,8 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { ConditorisPageShell } from "../ConditorisPageShell";
-import { writeSetupMemory } from "./setupMemory";
-import { rememberRows, rowsToDo, setupRows } from "./setupModel";
+import { setupAccountOf, writeSetupMemory } from "./setupMemory";
+import { bothLoaded, rememberRows, rowsToDo, setupRows } from "./setupModel";
 import { SetupRows } from "./SetupRows";
 import { useSetupStore } from "./setupStore";
 
@@ -18,12 +18,14 @@ import { useSetupStore } from "./setupStore";
  */
 export function SetupPage() {
   const navigate = useNavigate();
-  const backendUrl = useCodeitorisStatusStore((state) => state.status?.backendUrl ?? null);
-  const rows = setupRows(useSetupStore((state) => state.progress));
+  const account = setupAccountOf(useCodeitorisStatusStore((state) => state.status));
+  const progress = useSetupStore((state) => state.progress);
+  const rows = setupRows(progress);
   const left = rowsToDo(rows).length;
 
   const close = () => {
-    if (backendUrl !== null) writeSetupMemory(backendUrl, rememberRows(rows));
+    // A check that failed says nothing about what is done, so it must not become the memory.
+    if (account !== null && bothLoaded(progress)) writeSetupMemory(account, rememberRows(rows));
     void navigate({ to: "/" });
   };
 

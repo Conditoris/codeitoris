@@ -164,8 +164,15 @@ export function setupRows(progress: SetupProgress): ReadonlyArray<SetupRow> {
 export const rowsToDo = (rows: ReadonlyArray<SetupRow>) =>
   rows.filter((row) => row.status === "todo" || row.status === "waiting");
 
-export const isChecking = (rows: ReadonlyArray<SetupRow>) =>
-  rows.some((row) => row.status === "checking");
+const isChecking = (rows: ReadonlyArray<SetupRow>) => rows.some((row) => row.status === "checking");
+
+/** Both links answered, so the rows say what is done and what is not. */
+export const bothLoaded = (progress: SetupProgress) =>
+  progress.github.kind === "loaded" && progress.linear.kind === "loaded";
+
+/** Something a later read can change: a row to finish, or a check that has not answered. */
+export const worthPolling = (rows: ReadonlyArray<SetupRow>) =>
+  rows.some((row) => row.status !== "done" && row.status !== "unavailable");
 
 /** What this machine remembers about the step for one backend. */
 export interface SetupMemory {

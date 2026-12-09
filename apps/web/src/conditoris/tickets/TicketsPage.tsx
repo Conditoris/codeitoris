@@ -11,7 +11,6 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { Spinner } from "~/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
-import { ensureLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 
 import { ConditorisPageShell, LoadingRows, LoadProblem } from "../ConditorisPageShell";
@@ -33,10 +32,7 @@ function Notice({ list, onRetry }: { readonly list: StartListView; readonly onRe
   const notice = startListNotice(list, now);
   if (notice === null) return null;
   const Icon = notice.tone === "warning" ? TriangleAlertIcon : InfoIcon;
-  const linkLinear = () =>
-    void action.run("link", () =>
-      setupApi.accountLinksUrl("linear").then((href) => ensureLocalApi().shell.openExternal(href)),
-    );
+  const linkLinear = () => void action.run("link", () => setupApi.openAccountLinks("linear"));
   return (
     <div className="flex items-start gap-3 border-b pb-4" role="status">
       <Icon
