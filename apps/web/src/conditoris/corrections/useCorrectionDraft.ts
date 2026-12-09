@@ -81,13 +81,13 @@ export function useCorrectionDraft(sessionId: string | null) {
     return queue.current;
   };
 
-  function schedule(id: string, next: ReadonlyArray<DraftFile>, after: number) {
+  const schedule = (id: string, next: ReadonlyArray<DraftFile>, after: number) => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       timer.current = null;
       void persist(id, next);
     }, after);
-  }
+  };
 
   const flush = useStableCallback(() => {
     if (sessionId === null || timer.current === null || latest.current === null) return;
@@ -122,28 +122,32 @@ export function useCorrectionDraft(sessionId: string | null) {
     schedule(sessionId, next, SAVE_AFTER_MS);
   };
 
-  const submit = async (): Promise<string | null> => {
-    if (sessionId === null) return "No session is open.";
-    setSending(true);
+  const saveAndSubmit = async (id: string): Promise<string | null> => {
     try {
       if (timer.current !== null) {
         window.clearTimeout(timer.current);
         timer.current = null;
       }
-      if (latest.current !== null) await persist(sessionId, latest.current);
-      if (latest.current !== null && unsaved.read(sessionId) !== null) {
+      if (latest.current !== null) await persist(id, latest.current);
+      if (latest.current !== null && unsaved.read(id) !== null) {
         return "Your draft isn't saved yet, so it can't be sent. Try again when the backend answers.";
       }
-      await correctionsApi.submit(sessionId);
+      await correctionsApi.submit(id);
       latest.current = null;
       setEdited(null);
       await reload();
       return null;
     } catch (cause) {
       return messageOf(cause);
-    } finally {
-      setSending(false);
     }
+  };
+
+  const submit = async (): Promise<string | null> => {
+    if (sessionId === null) return "No session is open.";
+    setSending(true);
+    const problem = await saveAndSubmit(sessionId);
+    setSending(false);
+    return problem;
   };
 
   /** Takes a sent review back before its machine picks it up, to edit it again. */

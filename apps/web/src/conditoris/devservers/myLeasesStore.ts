@@ -33,14 +33,16 @@ export function useMyLeasesPolling(signedIn: boolean) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the backend, which has no lease stream.
   useEffect(() => {
     if (!signedIn) return;
-    if (watchers++ === 0) {
+    watchers += 1;
+    if (watchers === 1) {
       void useMyLeasesStore.getState().load();
       interval = window.setInterval(() => {
         if (document.visibilityState === "visible") void useMyLeasesStore.getState().load();
       }, POLL_MS);
     }
     return () => {
-      if (--watchers === 0) window.clearInterval(interval);
+      watchers -= 1;
+      if (watchers === 0) window.clearInterval(interval);
     };
   }, [signedIn]);
 }

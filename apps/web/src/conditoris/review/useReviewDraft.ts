@@ -68,13 +68,13 @@ export function useReviewDraft(pullKey: PullKey, canSave: boolean) {
     );
   };
 
-  function flush() {
+  const flush = () => {
     const waiting = pending.current;
     if (waiting === null) return;
     window.clearTimeout(waiting.timer);
     pending.current = null;
     send(waiting.review);
-  }
+  };
 
   const flushOnLeave = useStableCallback(flush);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the page sends the edit still waiting out its pause.
