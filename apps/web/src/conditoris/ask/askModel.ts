@@ -118,7 +118,7 @@ const tailOf = (canonicalKey: string) => {
 };
 
 /** `owner/name` of a repository, lower case, as the catalogue lists it. */
-function repoName(identity: RepositoryIdentity): string | null {
+export function repoName(identity: RepositoryIdentity): string | null {
   if (identity.owner !== undefined && identity.name !== undefined) {
     return `${identity.owner}/${identity.name}`.toLowerCase();
   }

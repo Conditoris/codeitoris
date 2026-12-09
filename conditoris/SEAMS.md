@@ -239,6 +239,37 @@ session is marked idle when a turn ends.
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/web/src/components/ChatView.tsx` | A chat shows the task it belongs to. Inside the banner lane the task banner floated over the first message, so it sits in the chat column on its own row. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) between `ChatBannerLane` and the conversation area. |
 
+## Setup and tickets
+
+After a sign-in, the sidebar opens the "Finish setting up" page
+(`apps/web/src/conditoris/setup/`, route `/setup`) when this machine has not shown it for the
+backend yet, or when a link that was done has gone. It reads `GET /v1/github/authorization` and the
+state of `GET /v1/tickets/mine` every few seconds while a row waits on the browser. Link buttons
+open the dashboard's account links page, found from the origin of the authorize page that
+`GET /v1/auth/sign-in` names. A skipped link stays as a "Finish setting up" entry in the sidebar
+and a "Linked accounts" section on the Codeitoris page.
+
+The Tickets page (`apps/web/src/conditoris/tickets/`, route `/tickets`) lists the get-started list
+and every open ticket. Starting one calls `POST /v1/tickets/{key}/start`, then opens a worktree
+draft through upstream's new-thread handler with the ticket as its first message. Picking several
+repositories opens the draft in a project folder that tracks them all and sets the draft's
+`worktreeRepositories`, upstream's own multi-repository worktree choice. Folders match a
+repository by their `origin` remote, which the fork's `GET /api/conditoris/repos` reads for every
+project folder and tracked folder. The branch name must pass git's ref-name rules and be free in
+every picked repository; git refuses a bad name again when the worktree is made. It is kept in
+local storage per draft, so a reload before the first send keeps it. A new chat shows the first
+assigned tickets under its composer, and Start there opens the ticket on the Tickets page.
+
+Upstream's own issues page lists issues, comments on them and links them to existing threads. It
+does not create a branch or a thread from an issue, and its Linear driver uses each person's own
+key, so nothing there was reused. The one gap was the worktree's branch name: upstream's runtime
+accepts one, but the composer never passes it.
+
+| File                                              | Why                                                                                                                      | Patch                                                                                                                                                                                 |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/ChatView.tsx`            | The plan puts the get-started list on the new-chat screen, and the draft hero has no slot below the composer.            | When the draft hero shows no composer notice, renders `<DraftGetStarted />` (`apps/web/src/conditoris/tickets/DraftGetStarted.tsx`) below the composer, out of flow like the notices. |
+| `apps/web/src/components/chat/useComposerSend.ts` | A thread started from a ticket opens its worktree on Linear's branch, and only the composer's send creates the worktree. | The `prepareWorktree` request spreads `ticketWorktreeBranch(draftId)` (`apps/web/src/conditoris/tickets/ticketBranches.ts`), which is empty for any draft a ticket did not start.     |
+
 ## Ask bar
 
 The ask dialog (`apps/web/src/conditoris/ask/`) sends `POST /v1/ask` through the proxy. It is

@@ -51,9 +51,17 @@
       "types": "./src/serverSentEvents.ts",
       "import": "./src/serverSentEvents.ts"
     },
+    "./setup": {
+      "types": "./src/setup.ts",
+      "import": "./src/setup.ts"
+    },
     "./state": {
       "types": "./src/state.ts",
       "import": "./src/state.ts"
+    },
+    "./tickets": {
+      "types": "./src/tickets.ts",
+      "import": "./src/tickets.ts"
     }
   },
   "scripts": {

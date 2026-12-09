@@ -19,6 +19,7 @@ import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { CodeitorisMark } from "./CodeitorisMark";
 import { connectionPresentation, isSigningIn } from "./connectionPresentation";
 import { latestNoticeTime, noticeToasts, sessionEndedNow } from "./signInNotices";
+import { SetupNavItem } from "./setup/SetupNavItem";
 import { StateNavItem } from "./state/StateNavItem";
 import { StatusPill } from "./StatusPill";
 
@@ -95,8 +96,8 @@ function useSignInNotices(signedIn: boolean, openPage: () => void) {
 }
 
 /**
- * The Conditoris entries in the app sidebar: the Board, and the Codeitoris page with the
- * connection's state. It also tells the person when the backend signs this machine out or when
+ * The Conditoris entries in the app sidebar: the Board, the Codeitoris page with the
+ * connection's state, and the reminder of accounts still to link. It also tells the person when the backend signs this machine out or when
  * their account signs in somewhere else, without leaving the page they are on. The ask dialog
  * and its shortcut live here because the sidebar stays mounted on every page.
  */
@@ -150,6 +151,7 @@ export function ConditorisNav() {
             <StatusPill {...pill} />
           </SidebarMenuButton>
         </SidebarMenuItem>
+        <SetupNavItem />
       </SidebarMenu>
       <AskDialog />
     </SidebarGroup>

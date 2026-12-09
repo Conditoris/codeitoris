@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { BookOpenIcon, ZapIcon } from "lucide-react";
+import { BookOpenIcon, TicketIcon, ZapIcon } from "lucide-react";
 
 import {
   SidebarGroup,
@@ -13,6 +13,7 @@ import {
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 
 const PAGES = [
+  { to: "/tickets", label: "Tickets", Icon: TicketIcon },
   { to: "/learnings", label: "Learnings", Icon: BookOpenIcon },
   { to: "/skills", label: "Skills", Icon: ZapIcon },
 ] as const;
