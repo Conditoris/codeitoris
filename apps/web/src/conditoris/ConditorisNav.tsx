@@ -18,6 +18,7 @@ import { codeitorisApi } from "./codeitorisApi";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { CodeitorisMark } from "./CodeitorisMark";
 import { connectionPresentation, isSigningIn } from "./connectionPresentation";
+import { ReviewsNavItem } from "./review/ReviewsNavItem";
 import { latestNoticeTime, noticeToasts, sessionEndedNow } from "./signInNotices";
 import { SetupNavItem } from "./setup/SetupNavItem";
 import { StateNavItem } from "./state/StateNavItem";
@@ -142,6 +143,7 @@ export function ConditorisNav() {
           <>
             <BoardNavItem />
             <StateNavItem />
+            <ReviewsNavItem />
           </>
         ) : null}
         <SidebarMenuItem>

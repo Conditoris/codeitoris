@@ -282,6 +282,12 @@ keybinding files and Settings does not list it. Every page header gets a button 
 | `apps/web/src/components/WorkspacePageHeader.tsx` | Every page but a chat draws its header here. | Renders `<AskBarButton />` (`apps/web/src/conditoris/ask/AskBarButton.tsx`) after the header's children. |
 | `apps/web/src/components/chat/ChatHeader.tsx`     | A chat draws its own header.                 | Renders `<AskBarButton />` after the guest share indicator.                                              |
 
+## Reviews
+
+| File                                       | Why                                                                                                                                                            | Patch                                                                                                                                                                                |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web/src/components/ChatMarkdown.tsx` | The review pages render pull request and comment text that anyone on GitHub wrote. Its local file, editor, sandbox and thread links would act on this machine. | Adds an `untrustedLinks` prop. With it, only `http`, `https` and `mailto` links stay links and any other link renders as text, through a second renderer cache and anchor component. |
+
 ## Workspace
 
 | File                  | Why                                                                                        | Patch                                                                                             |

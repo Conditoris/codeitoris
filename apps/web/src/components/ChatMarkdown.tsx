@@ -281,6 +281,8 @@ interface ChatMarkdownProps {
   /** The change request's repository, when it can differ from the checkout at `cwd`. */
   sourceControlMediaRepository?: string | undefined;
   headingLevelOffset?: number | undefined;
+  /** Text from outside the app, such as a pull request comment: only web and mail links stay links. */
+  untrustedLinks?: boolean | undefined;
 }
 
 export interface ChatMarkdownContextReference {
@@ -460,6 +462,11 @@ function markdownUrlTransform(href: string) {
   if (isLocalEditorFileHref(href)) return href;
   if (parseMarkdownSandboxFileLink(href)) return href;
   return rewriteMarkdownFileUriHref(href) ?? safeUrl(href);
+}
+
+// Local file, editor, sandbox and thread links would act on this machine for whoever wrote the text.
+function untrustedUrlTransform(href: string) {
+  return /^(?:https?|mailto):/i.test(href) ? href : "";
 }
 
 const NO_MARKDOWN_EDITORS: ReadonlyArray<EditorId> = [];
@@ -2090,16 +2097,29 @@ const markdownRenderers = new WeakMap<
   WordsHastOptions,
   ReturnType<typeof createMarkdownRenderer>
 >();
+// A link the untrusted transform emptied is text, not a link back to this page.
+const UNTRUSTED_MARKDOWN_COMPONENTS = {
+  ...CHAT_MARKDOWN_COMPONENTS,
+  a: function UntrustedMarkdownAnchor(props: Parameters<typeof CHAT_MARKDOWN_COMPONENTS.a>[0]) {
+    const Anchor = CHAT_MARKDOWN_COMPONENTS.a;
+    return props.href ? <Anchor {...props} /> : <span>{props.children}</span>;
+  },
+};
+const untrustedMarkdownRenderers = new WeakMap<
+  WordsHastOptions,
+  ReturnType<typeof createMarkdownRenderer>
+>();
 
-function markdownRenderer(markdown: WordsHastOptions) {
-  let renderer = markdownRenderers.get(markdown);
+function markdownRenderer(markdown: WordsHastOptions, untrustedLinks: boolean) {
+  const renderers = untrustedLinks ? untrustedMarkdownRenderers : markdownRenderers;
+  let renderer = renderers.get(markdown);
   if (!renderer) {
     renderer = createMarkdownRenderer({
       markdown,
-      components: CHAT_MARKDOWN_COMPONENTS,
-      urlTransform: markdownUrlTransform,
+      components: untrustedLinks ? UNTRUSTED_MARKDOWN_COMPONENTS : CHAT_MARKDOWN_COMPONENTS,
+      urlTransform: untrustedLinks ? untrustedUrlTransform : markdownUrlTransform,
     });
-    markdownRenderers.set(markdown, renderer);
+    renderers.set(markdown, renderer);
   }
   return renderer;
 }
@@ -2131,6 +2151,19 @@ const markdownIslandOptionsByState = new WeakMap<
   ChatMarkdownComponentState,
   MarkdownIslandOptions
 >();
+
+const untrustedIslandOptions = new WeakMap<MarkdownIslandOptions, MarkdownIslandOptions>();
+
+function islandOptionsFor(state: ChatMarkdownComponentState, untrustedLinks: boolean) {
+  const options = markdownIslandOptions(state);
+  if (!untrustedLinks) return options;
+  let untrusted = untrustedIslandOptions.get(options);
+  if (!untrusted) {
+    untrusted = { ...options, components: UNTRUSTED_MARKDOWN_COMPONENTS };
+    untrustedIslandOptions.set(options, untrusted);
+  }
+  return untrusted;
+}
 
 /** Which elements need CHAT_MARKDOWN_COMPONENTS, and what the others' components add. */
 function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslandOptions {
@@ -2216,13 +2249,15 @@ const MarkdownSource = memo(function MarkdownSource({
   text,
   markdown,
   cache,
+  untrustedLinks,
 }: {
   text: string;
   markdown: WordsHastOptions;
+  untrustedLinks: boolean;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
 }) {
-  const render = markdownRenderer(markdown);
+  const render = markdownRenderer(markdown, untrustedLinks);
   const entry = render.parse(text);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Caching during render would make React Compiler rebuild the element when `cache` flips.
   useEffect(() => {
@@ -2232,7 +2267,7 @@ const MarkdownSource = memo(function MarkdownSource({
   return (
     <ChatMarkdownTextContext value={text}>
       {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+        ? renderHastWithIslands(entry.tree, islandOptionsFor(islandState, untrustedLinks))
         : render.element(entry)}
     </ChatMarkdownTextContext>
   );
@@ -2246,6 +2281,7 @@ function ChatMarkdown({
   parseRawHtml = true,
   extensions = NO_EXTENSIONS,
   renderInsights = false,
+  untrustedLinks = false,
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
@@ -2300,6 +2336,7 @@ function ChatMarkdown({
             markdown={markdown}
             // Every block before the last is finished, so its parse can be reused.
             cache={!props.isStreaming || index < blocks.length - 1}
+            untrustedLinks={untrustedLinks}
           />
         ))}
       </ChatMarkdownRendererContext>
