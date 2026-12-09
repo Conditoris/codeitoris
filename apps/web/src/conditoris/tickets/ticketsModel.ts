@@ -43,7 +43,8 @@ export function startListNotice(view: StartListView, now: number): ListNotice | 
       return {
         tone: "info",
         title: "Linear isn't connected yet",
-        description: note ?? "An admin sets the Linear credential on the backend.",
+        description:
+          "An admin adds the Linear credential to the backend. Until then no tickets show here.",
         action: null,
       };
     case "links-unavailable":
