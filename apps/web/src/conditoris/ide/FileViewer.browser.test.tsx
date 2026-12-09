@@ -19,6 +19,7 @@ const FILES: Record<string, string> = { "src/Arena.kt": ARENA, "src/Kit.kt": KIT
 const state = vi.hoisted(() => ({
   saved: [] as Array<ReadonlyArray<DraftFile>>,
   stored: [] as ReadonlyArray<DraftFile>,
+  submitted: false,
   place: (request: PlaceRequest): ReadonlyArray<PlacedFileView> =>
     request.files.map((file) => ({
       path: file.path,
@@ -35,7 +36,7 @@ const state = vi.hoisted(() => ({
 
 const viewOf = (files: ReadonlyArray<DraftFile>): CorrectionDraftView => ({
   sessionId: "session-1",
-  state: files.length === 0 ? "none" : "open",
+  state: files.length === 0 ? "none" : state.submitted ? "submitted" : "open",
   files,
   submissionId: null,
   machine: "laptop",
@@ -61,7 +62,10 @@ vi.mock(import("../corrections/correctionsApi"), () => ({
       return viewOf(files);
     },
     discard: async () => undefined,
-    submit: async () => viewOf(state.stored),
+    submit: async () => {
+      state.submitted = true;
+      return viewOf(state.stored);
+    },
     withdraw: async () => viewOf(state.stored),
     place: async (request: PlaceRequest) => ({ files: state.place(request) }),
     keepOriginals: async () => undefined,
@@ -139,6 +143,7 @@ function freshDraft(stored: ReadonlyArray<DraftFile> = []) {
   const placeDefault = state.place;
   localStorage.clear();
   state.saved = [];
+  state.submitted = false;
   state.stored = stored;
   return {
     [Symbol.dispose]: () => {
@@ -236,5 +241,25 @@ describe("FileViewer", () => {
 
     await page.getByRole("button", { name: "Send review (2)" }).click();
     await expect.element(page.getByText("Not placed")).toBeVisible();
+  });
+
+  it("closes the pending review once it is sent, and shows it as sent", async () => {
+    using _draft = freshDraft([arenaWith([correction("a", 3, 3)])]);
+    await using _screen = await render(<Harness />);
+    await page.getByRole("button", { name: "Send review (1)" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Send review", exact: true })
+      .click();
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Review sent" })).toBeVisible();
+  });
+
+  it("offers no review to send before a correction is written", async () => {
+    using _draft = freshDraft();
+    await using _screen = await render(<Harness />);
+    await expect.element(line("    spawnAll()")).toBeVisible();
+    expect(page.getByRole("button", { name: /Send review/ }).query()).toBeNull();
   });
 });
