@@ -1,15 +1,22 @@
 import type { WaitingView } from "@conditoris/client/board";
 
-/** What the header's banner says about the items waiting on the person, or null for none. */
-export function waitingLine(waiting: ReadonlyArray<WaitingView>): string | null {
-  if (waiting.length === 0) return null;
+/**
+ * What the header's banner says about the items waiting on the person, or null for none.
+ * `extensions` counts leases near their cap that need the person's OK.
+ */
+export function waitingLine(waiting: ReadonlyArray<WaitingView>, extensions = 0): string | null {
+  if (waiting.length === 0 && extensions === 0) return null;
   const questions = waiting.filter((item) => item.kind === "question").length;
   const handoffs = waiting.length - questions;
   const parts = [
     questions === 0 ? null : `${questions} ${questions === 1 ? "question" : "questions"}`,
     handoffs === 0 ? null : `${handoffs} ${handoffs === 1 ? "handoff" : "handoffs"}`,
+    extensions === 0
+      ? null
+      : `${extensions} lease ${extensions === 1 ? "extension" : "extensions"}`,
   ].filter((part) => part !== null);
-  return `${parts.join(" and ")} waiting on you`;
+  const last = parts.pop();
+  return `${parts.length === 0 ? last : `${parts.join(", ")} and ${last}`} waiting on you`;
 }
 
 /** Newest first; items without a time go last. */

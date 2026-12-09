@@ -246,6 +246,32 @@ function Running({ view, now }: { readonly view: StateView; readonly now: number
   );
 }
 
+function HeldDevServers({ held }: { readonly held: ReadonlyArray<string> }) {
+  if (held.length === 0) return null;
+  return (
+    <Section
+      id="state-devservers"
+      title={
+        <>
+          Dev servers in use <Badge variant="secondary">{held.length}</Badge>
+        </>
+      }
+    >
+      <ul aria-label="Dev servers in use" className="flex flex-col gap-1 text-sm">
+        {held.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <Link
+        to="/dev-servers"
+        className="self-start text-muted-foreground text-xs underline underline-offset-4 hover:text-foreground"
+      >
+        Open dev servers
+      </Link>
+    </Section>
+  );
+}
+
 function PullLine({ pull }: { readonly pull: MergedPull }) {
   return (
     <span>
@@ -386,6 +412,7 @@ function NetworkState({ view }: { readonly view: StateView }) {
       {shared || !view.listening ? null : <Stats view={view} now={now} />}
       <Problems problems={view.problems} />
       {shared ? null : <Running view={view} now={now} />}
+      {shared ? null : <HeldDevServers held={view.heldDevServers ?? []} />}
       <Recently view={view} now={now} />
       {shared ? null : <NextUp view={view} />}
       <Brief view={view} now={now} />
