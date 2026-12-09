@@ -78,6 +78,7 @@ import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import { ThreadTaskBanner } from "../conditoris/board/ThreadTaskBanner";
+import { DraftGetStarted } from "../conditoris/tickets/DraftGetStarted";
 import * as Schema from "effect/Schema";
 import {
   AuthOrchestrationOperateScope,
@@ -4408,6 +4409,11 @@ export default function ChatView(props: ChatViewProps) {
                         // Short windows keep the notice in flow so it can use the space above.
                         <div className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static">
                           <ComposerBannerStack items={composerBannerItems} detached />
+                        </div>
+                      ) : null}
+                      {isDraftHeroState && composerBannerItems.length === 0 ? (
+                        <div className="absolute inset-x-0 top-full pt-4 [@media(max-height:34rem)]:static">
+                          <DraftGetStarted />
                         </div>
                       ) : null}
                     </div>

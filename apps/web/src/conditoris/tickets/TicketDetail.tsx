@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Radio, RadioGroup } from "~/components/ui/radio-group";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Spinner } from "~/components/ui/spinner";
@@ -25,11 +25,12 @@ import { ticketsApi } from "./ticketsApi";
 import {
   freeBranchName,
   isClosed,
+  initialRepos,
   orderedRepos,
-  preselectedRepo,
   priorityLabel,
-  projectsForRepo,
   startFailure,
+  type StartTarget,
+  startTarget,
   suggestedBranch,
 } from "./ticketsModel";
 
@@ -42,14 +43,21 @@ function ErrorLine({ message }: { readonly message: string | null }) {
   );
 }
 
-/** Local branches whose name matches `branch`, in the project the thread would open in. */
-function useTakenBranches(project: EnvironmentProject | null, branch: string) {
+/**
+ * Local branches whose name matches `branch` where the worktree would branch from. A project folder
+ * that tracks several repositories is checked in its first picked one.
+ */
+function useTakenBranches(target: StartTarget<EnvironmentProject> | null, branch: string) {
   const query = useEnvironmentQuery(
-    project === null || branch === ""
+    target === null || branch === ""
       ? null
       : vcsEnvironment.listRefs({
-          environmentId: project.environmentId,
-          input: { cwd: project.workspaceRoot, query: branch, limit: 50 },
+          environmentId: target.project.environmentId,
+          input: {
+            cwd: target.repositories?.[0] ?? target.project.workspaceRoot,
+            query: branch,
+            limit: 50,
+          },
         }),
   );
   const names = (query.data?.refs ?? [])
@@ -60,7 +68,7 @@ function useTakenBranches(project: EnvironmentProject | null, branch: string) {
 
 /**
  * Starts a session on the ticket: the backend moves it to In Progress, then a worktree draft opens
- * in the picked repository's project with the ticket as its first message, on Linear's branch.
+ * in the project that holds the picked repositories, with the ticket as its first message, on Linear's branch.
  */
 function StartForm({
   detail,
@@ -75,58 +83,68 @@ function StartForm({
   const handleNewThread = useNewThreadHandler();
   const localProjects = useProjects().filter((project) => project.isScratch !== true);
   const repos = orderedRepos(detail.repos);
-  const onMachine = (name: string) => projectsForRepo(localProjects, name).length > 0;
-  const preferred = preselectedRepo(detail.repos);
+  const onMachine = (name: string) => startTarget(localProjects, [name]) !== null;
   // Projects load after the panel can open, so the default follows them until the member picks.
-  const [picked, setRepo] = useState<string | null>(null);
-  const repo =
-    picked ??
-    (preferred !== null && onMachine(preferred)
-      ? preferred
-      : (repos.find((choice) => onMachine(choice.name))?.name ?? null));
+  const [picked, setPicked] = useState<ReadonlyArray<string> | null>(null);
+  const chosen = picked ?? initialRepos(localProjects, detail.repos);
   const [branchDraft, setBranch] = useState(() => suggestedBranch(ticket));
   const branch = branchDraft.trim();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const project = repo === null ? null : (projectsForRepo(localProjects, repo)[0] ?? null);
-  const taken = useTakenBranches(project, branch);
+  const target = startTarget(localProjects, chosen);
+  const taken = useTakenBranches(target, branch);
   const branchTaken = taken.has(branch);
   const alternative = branchTaken ? freeBranchName(branch, taken) : null;
   const noneOnMachine = repos.every((choice) => !onMachine(choice.name));
 
-  const openDraft = async (target: EnvironmentProject, prompt: string) => {
-    const ref = scopeProjectRef(target.environmentId, target.id);
+  const toggle = (name: string, on: boolean) => {
+    const next = on ? [...chosen, name] : chosen.filter((repo) => repo !== name);
+    setPicked(repos.map((repo) => repo.name).filter((repo) => next.includes(repo)));
+  };
+
+  const openDraft = async (
+    { project, repositories }: StartTarget<EnvironmentProject>,
+    prompt: string,
+  ) => {
+    const ref = scopeProjectRef(project.environmentId, project.id);
     const opened = await handleNewThread(ref, { envMode: "worktree", prompt }).catch(() => null);
     if (opened === null) {
       setError(
-        `${ticket.key} is In Progress, but Codeitoris could not open a chat in ${target.title}.`,
+        `${ticket.key} is In Progress, but Codeitoris could not open a chat in ${project.title}.`,
       );
       return;
     }
-    if (useComposerDraftStore.getState().getComposerDraft(opened.draftId)?.prompt === prompt) {
+    const drafts = useComposerDraftStore.getState();
+    const claim = () => {
       setTicketBranch(opened.draftId, branch);
+      if (repositories !== null) {
+        drafts.setDraftThreadContext(opened.draftId, { worktreeRepositories: repositories });
+      }
+    };
+    if (drafts.getComposerDraft(opened.draftId)?.prompt === prompt) {
+      claim();
       return;
     }
     // An existing draft in the project keeps its text, so the ticket waits on a choice.
     const id = toastManager.add({
       type: "info",
       title: "Your draft was kept",
-      description: `The new chat in ${target.title} already had text in it.`,
+      description: `The new chat in ${project.title} already had text in it.`,
       timeout: 0,
       actionProps: {
         children: `Replace it with ${ticket.key}`,
         onClick: () => {
           toastManager.close(id);
           useComposerDraftStore.getState().setPrompt(opened.draftId, prompt);
-          setTicketBranch(opened.draftId, branch);
+          claim();
         },
       },
     });
   };
 
   const start = async () => {
-    if (project === null || branch === "" || branchTaken) return;
+    if (target === null || branch === "" || branchTaken) return;
     setStarting(true);
     setError(null);
     const started = await ticketsApi.start(ticket.key).catch((cause: unknown) => {
@@ -138,7 +156,7 @@ function StartForm({
     setStarting(false);
     if (started === null) return;
     onStarted();
-    await openDraft(project, started.prompt);
+    await openDraft(target, started.prompt);
   };
 
   if (repos.length === 0) {
@@ -152,38 +170,42 @@ function StartForm({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <span id="ticket-repo-label" className="font-medium text-sm">
-          Repository
-        </span>
-        <RadioGroup
-          aria-labelledby="ticket-repo-label"
-          value={repo ?? ""}
-          onValueChange={(value) => setRepo(value as string)}
-        >
-          {repos.map((choice) => {
-            const local = projectsForRepo(localProjects, choice.name).length > 0;
-            return (
-              <label key={choice.name} className="flex items-center gap-2 text-sm">
-                <Radio value={choice.name} disabled={!local} />
-                <span className={local ? undefined : "text-muted-foreground"}>{choice.name}</span>
-                <span className="text-muted-foreground text-xs">
-                  {local
-                    ? choice.mentioned
-                      ? "named in the ticket"
-                      : null
-                    : "not a project on this machine"}
-                </span>
-              </label>
-            );
-          })}
-        </RadioGroup>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 font-medium text-sm">Repositories</legend>
+        {repos.map((choice) => {
+          const local = onMachine(choice.name);
+          return (
+            <label
+              key={choice.name}
+              className="flex items-center gap-2 text-sm has-disabled:cursor-not-allowed"
+            >
+              <Checkbox
+                checked={chosen.includes(choice.name)}
+                disabled={!local}
+                onCheckedChange={(on) => toggle(choice.name, on === true)}
+              />
+              <span className={local ? undefined : "text-muted-foreground"}>{choice.name}</span>
+              <span className="text-muted-foreground text-xs">
+                {local
+                  ? choice.mentioned
+                    ? "named in the ticket"
+                    : null
+                  : "not a project on this machine"}
+              </span>
+            </label>
+          );
+        })}
         {noneOnMachine ? (
           <p className="text-muted-foreground text-xs">
             Add one of these repositories as a project first, then start from here.
           </p>
+        ) : chosen.length > 1 && target === null ? (
+          <p className="text-muted-foreground text-xs">
+            No project on this machine holds all of these. Pick one, or open a project folder that
+            tracks them together.
+          </p>
         ) : null}
-      </div>
+      </fieldset>
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor="ticket-branch" className="font-medium text-sm">
@@ -197,9 +219,10 @@ function StartForm({
           aria-invalid={branchTaken}
           onChange={(event) => setBranch(event.target.value)}
         />
-        {branchTaken && alternative !== null && project !== null ? (
+        {branchTaken && alternative !== null && target !== null ? (
           <p className="text-muted-foreground text-xs">
-            {branch} already exists in {project.title}. A new worktree needs a branch of its own.{" "}
+            {branch} already exists in {target.project.title}. A new worktree needs a branch of its
+            own.{" "}
             <button
               type="button"
               className="font-medium text-foreground underline-offset-4 hover:underline"
@@ -227,7 +250,7 @@ function StartForm({
       <div className="flex flex-col gap-1.5">
         <Button
           className="self-start"
-          disabled={starting || project === null || branch === "" || branchTaken}
+          disabled={starting || target === null || branch === "" || branchTaken}
           onClick={() => void start()}
         >
           {starting ? <Spinner /> : null}

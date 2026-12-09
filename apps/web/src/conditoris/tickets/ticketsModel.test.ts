@@ -5,10 +5,11 @@ import { CodeitorisApiError } from "../codeitorisApi";
 import {
   freeBranchName,
   matchesSearch,
-  preselectedRepo,
-  projectsForRepo,
+  initialRepos,
+  preselectedRepos,
   startFailure,
   startListNotice,
+  startTarget,
   suggestedBranch,
 } from "./ticketsModel";
 
@@ -72,28 +73,56 @@ describe("branches", () => {
 });
 
 describe("repositories", () => {
-  it("preselects the first named repository, else the only one", () => {
+  const checkout = { id: "1", repositoryIdentity: { canonicalKey: "github.com/acme/chestshops" } };
+  const folder = {
+    id: "2",
+    repositoryIdentity: null,
+    trackedFolders: [
+      { path: "/work/north/chestshops", name: "chestshops" },
+      { path: "/work/north/core", name: "core" },
+    ],
+  };
+  const projects = [checkout, folder] as never as ReadonlyArray<typeof folder>;
+
+  it("preselects every named repository, else the only one", () => {
     expect(
-      preselectedRepo([
-        { name: "acme/core", mentioned: false },
+      preselectedRepos([
+        { name: "acme/core", mentioned: true },
         { name: "acme/chestshops", mentioned: true },
+        { name: "acme/maps", mentioned: false },
       ]),
-    ).toBe("acme/chestshops");
-    expect(preselectedRepo([{ name: "acme/core", mentioned: false }])).toBe("acme/core");
+    ).toEqual(["acme/core", "acme/chestshops"]);
+    expect(preselectedRepos([{ name: "acme/core", mentioned: false }])).toEqual(["acme/core"]);
     expect(
-      preselectedRepo([
+      preselectedRepos([
         { name: "a/b", mentioned: false },
         { name: "c/d", mentioned: false },
       ]),
-    ).toBeNull();
+    ).toEqual([]);
   });
 
-  it("matches local projects by owner and name, ignoring case", () => {
-    const projects = [
-      { id: "1", repositoryIdentity: { canonicalKey: "github.com/acme/chestshops" } },
-      { id: "2", repositoryIdentity: null },
-    ];
-    expect(projectsForRepo(projects as never, "acme/Chestshops").map((p) => p.id)).toEqual(["1"]);
+  it("opens one repository in its own checkout, ignoring case", () => {
+    expect(startTarget(projects, ["acme/Chestshops"])).toEqual({
+      project: checkout,
+      repositories: null,
+    });
+  });
+
+  it("opens several in a project folder that tracks them all", () => {
+    expect(startTarget(projects, ["acme/core", "acme/chestshops"])).toEqual({
+      project: folder,
+      repositories: ["/work/north/core", "/work/north/chestshops"],
+    });
+    expect(startTarget(projects, ["acme/core", "acme/maps"])).toBeNull();
+  });
+
+  it("falls back to one named repository when no project holds them all", () => {
+    expect(
+      initialRepos([checkout] as never as ReadonlyArray<typeof folder>, [
+        { name: "acme/core", mentioned: true },
+        { name: "acme/chestshops", mentioned: true },
+      ]),
+    ).toEqual(["acme/chestshops"]);
   });
 });
 

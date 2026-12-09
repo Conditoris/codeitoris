@@ -66,7 +66,7 @@ describe("SetupPage", () => {
     await expect.element(page.getByText(/Finish in your browser/)).toBeVisible();
 
     state.github = { state: "not-authorised", linkedLogin: "rosa" };
-    await expect.element(page.getByText("Linked as @rosa")).toBeVisible({ timeout: 8_000 });
+    await expect.element(page.getByText("Linked as @rosa"), { timeout: 8_000 }).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Authorise" }));
     await vi.waitFor(() =>
       expect(state.openExternal).toHaveBeenLastCalledWith(

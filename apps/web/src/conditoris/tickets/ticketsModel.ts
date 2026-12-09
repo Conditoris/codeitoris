@@ -99,9 +99,10 @@ export function freeBranchName(branch: string, taken: ReadonlySet<string>): stri
   }
 }
 
-/** The repository to preselect: the first one the ticket names, or the only one there is. */
-export function preselectedRepo(repos: ReadonlyArray<RepoChoiceView>): string | null {
-  return repos.find((repo) => repo.mentioned)?.name ?? (repos.length === 1 ? repos[0]!.name : null);
+/** The repositories to preselect: the ones the ticket names, or the only one there is. */
+export function preselectedRepos(repos: ReadonlyArray<RepoChoiceView>): ReadonlyArray<string> {
+  const named = repos.filter((repo) => repo.mentioned).map((repo) => repo.name);
+  return named.length > 0 || repos.length !== 1 ? named : [repos[0]!.name];
 }
 
 /** Named repositories first, then the rest in the backend's order. */
@@ -110,15 +111,75 @@ export const orderedRepos = (repos: ReadonlyArray<RepoChoiceView>) => [
   ...repos.filter((repo) => !repo.mentioned),
 ];
 
-/** The local projects that are checkouts of `repo`, an `owner/name` from the catalogue. */
-export function projectsForRepo<
-  P extends { readonly repositoryIdentity?: RepositoryIdentity | null | undefined },
->(projects: ReadonlyArray<P>, repo: string): ReadonlyArray<P> {
-  const wanted = repo.toLowerCase();
-  return projects.filter(
-    (project) =>
-      project.repositoryIdentity != null && repoName(project.repositoryIdentity) === wanted,
-  );
+interface LocalProject {
+  readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
+  readonly trackedFolders?:
+    | ReadonlyArray<{ readonly path: string; readonly name: string }>
+    | undefined;
+}
+
+export interface StartTarget<P> {
+  readonly project: P;
+  /** Tracked paths for the new worktree, or null for a project that is the repository itself. */
+  readonly repositories: ReadonlyArray<string> | null;
+}
+
+const nameOf = (repo: string) => repo.slice(repo.lastIndexOf("/") + 1).toLowerCase();
+const baseName = (path: string) =>
+  path
+    .replace(/[\\/]+$/, "")
+    .split(/[\\/]/)
+    .pop()!
+    .toLowerCase();
+
+/**
+ * Where a session on `repos` opens: a project that is a checkout of the one repository, or a
+ * project folder that tracks every picked repository, with the tracked paths its worktree takes.
+ * Tracked folders carry no remote, so they match by folder name against the repository's name.
+ */
+export function startTarget<P extends LocalProject>(
+  projects: ReadonlyArray<P>,
+  repos: ReadonlyArray<string>,
+): StartTarget<P> | null {
+  if (repos.length === 0) return null;
+  if (repos.length === 1) {
+    const wanted = repos[0]!.toLowerCase();
+    const checkout = projects.find(
+      (project) =>
+        project.repositoryIdentity != null && repoName(project.repositoryIdentity) === wanted,
+    );
+    if (checkout !== undefined) return { project: checkout, repositories: null };
+  }
+  for (const project of projects) {
+    const folders = project.trackedFolders ?? [];
+    const paths = repos.map(
+      (repo) =>
+        folders.find(
+          (folder) =>
+            folder.name.toLowerCase() === nameOf(repo) || baseName(folder.path) === nameOf(repo),
+        )?.path,
+    );
+    if (paths.every((path) => path !== undefined)) {
+      return { project, repositories: paths as ReadonlyArray<string> };
+    }
+  }
+  return null;
+}
+
+/**
+ * The repositories ticked when the form opens: every named one if one project holds them all,
+ * else the first named one this machine has, else the first it has at all.
+ */
+export function initialRepos<P extends LocalProject>(
+  projects: ReadonlyArray<P>,
+  repos: ReadonlyArray<RepoChoiceView>,
+): ReadonlyArray<string> {
+  const preferred = preselectedRepos(repos);
+  if (startTarget(projects, preferred) !== null) return preferred;
+  const onMachine = (name: string) => startTarget(projects, [name]) !== null;
+  const fallback =
+    preferred.find(onMachine) ?? orderedRepos(repos).find((repo) => onMachine(repo.name))?.name;
+  return fallback === undefined ? [] : [fallback];
 }
 
 const isApiError = Schema.is(CodeitorisApiError);

@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   all: [] as TicketView[],
   description: null as string | null,
   localBranches: [] as string[],
+  projects: [] as unknown[],
   start: vi.fn<(key: string) => Promise<TicketStartView>>(),
   handleNewThread: vi.fn<(ref: unknown, options: unknown) => Promise<unknown>>(),
   openExternal: vi.fn<(url: string) => Promise<void>>(async () => undefined),
@@ -55,16 +56,7 @@ vi.mock(import("~/localApi"), async (original) => ({
 }));
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
-  useProjects: () =>
-    [
-      {
-        id: "p1",
-        environmentId: "e1",
-        title: "chestshops",
-        workspaceRoot: "/work/chestshops",
-        repositoryIdentity: { canonicalKey: "github.com/acme/chestshops" },
-      },
-    ] as never,
+  useProjects: () => state.projects as never,
 }));
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
@@ -77,8 +69,8 @@ vi.mock(import("~/state/vcs"), () => ({
 }));
 vi.mock(import("~/hooks/useHandleNewThread"), async (original) => ({
   ...(await original()),
-  useNewThreadHandler: () => (ref: unknown, options: unknown) =>
-    state.handleNewThread(ref, options),
+  useNewThreadHandler: (() => (ref: unknown, options: unknown) =>
+    state.handleNewThread(ref, options)) as never,
 }));
 
 import { CodeitorisApiError } from "../codeitorisApi";
@@ -105,11 +97,31 @@ const ticket: TicketView = {
   updatedAt: "2026-12-09T10:00:00Z",
 };
 
+const checkout = {
+  id: "p1",
+  environmentId: "e1",
+  title: "chestshops",
+  workspaceRoot: "/work/chestshops",
+  repositoryIdentity: { canonicalKey: "github.com/acme/chestshops" },
+};
+const northFolder = {
+  id: "p2",
+  environmentId: "e1",
+  title: "north",
+  workspaceRoot: "/work/north",
+  repositoryIdentity: null,
+  trackedFolders: [
+    { path: "/work/north/core", name: "core" },
+    { path: "/work/north/chestshops", name: "chestshops" },
+  ],
+};
+
 function resetState() {
   state.mine = { state: "ready", tickets: [ticket] };
   state.all = [ticket];
   state.description = "Signs forget the owner after a border shrink.";
   state.localBranches = [];
+  state.projects = [checkout];
   state.start.mockReset();
   state.handleNewThread.mockReset();
   state.openExternal.mockClear();
@@ -151,10 +163,10 @@ describe("TicketsPage", () => {
     await using _screen = await renderPage();
     await userEvent.click(page.getByRole("button", { name: "Start a session on NOR-415" }));
     await expect
-      .element(page.getByRole("radio", { name: /^acme\/chestshops/ }))
+      .element(page.getByRole("checkbox", { name: /^acme\/chestshops/ }))
       .toHaveAttribute("aria-checked", "true");
     await expect
-      .element(page.getByRole("radio", { name: /^acme\/core/ }))
+      .element(page.getByRole("checkbox", { name: /^acme\/core/ }))
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.click(page.getByRole("button", { name: "Start session" }));
     await vi.waitFor(() => expect(state.handleNewThread).toHaveBeenCalled());
@@ -182,7 +194,37 @@ describe("TicketsPage", () => {
     await vi.waitFor(() =>
       expect(ticketWorktreeBranch("d2" as never)).toEqual({ branch: "nor-415-chestshop-signs" }),
     );
+    expect(localStorage.getItem("codeitoris:ticket-branches:v1")).toContain(
+      "nor-415-chestshop-signs",
+    );
     useComposerDraftStore.setState({ getComposerDraft: original });
+  });
+
+  it("opens several picked repositories in a project folder that tracks them", async () => {
+    resetState();
+    state.projects = [checkout, northFolder];
+    const prompt = "NOR-415: Chestshop signs lose their owner";
+    state.start.mockResolvedValue({ ticket, project: "north", branch: "x", prompt, repos: [] });
+    const { useComposerDraftStore } = await import("~/composerDraftStore");
+    const { getComposerDraft, setDraftThreadContext } = useComposerDraftStore.getState();
+    const setContext = vi.fn();
+    useComposerDraftStore.setState({
+      getComposerDraft: ((id: string) =>
+        id === "d3" ? { prompt } : getComposerDraft(id as never)) as never,
+      setDraftThreadContext: setContext as never,
+    });
+    state.handleNewThread.mockResolvedValue({ draftId: "d3", threadId: "t3" });
+    await using _screen = await renderPage();
+    await userEvent.click(page.getByRole("button", { name: "Start a session on NOR-415" }));
+    await userEvent.click(page.getByRole("checkbox", { name: /^acme\/core/ }));
+    await userEvent.click(page.getByRole("button", { name: "Start session" }));
+    await vi.waitFor(() =>
+      expect(setContext).toHaveBeenCalledWith("d3", {
+        worktreeRepositories: ["/work/north/chestshops", "/work/north/core"],
+      }),
+    );
+    expect((state.handleNewThread.mock.calls[0]![0] as { projectId: string }).projectId).toBe("p2");
+    useComposerDraftStore.setState({ getComposerDraft, setDraftThreadContext });
   });
 
   it("asks for another branch when Linear's already exists here", async () => {
