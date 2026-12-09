@@ -325,7 +325,7 @@ never to keys typed into a field, the composer or a terminal. Where its keys col
 | Alt+Left/Right | Select previous/next tab | The browser's back and forward                            | The page while two or more files are open        |
 | Alt+Home       | Jump to Navigation Bar   | The browser's home page                                   | The page                                         |
 | Escape         | Focus Editor             | Closing menus and dialogs                                 | Upstream, except in the session list and tree    |
-| Ctrl+B         | Go to Declaration        | Upstream's sidebar toggle                                 | Upstream until go-to-definition exists           |
+| Ctrl+B         | Go to Declaration        | Upstream's sidebar toggle                                 | The code view while it has focus, else upstream  |
 | Ctrl+N         | Go to Class              | Upstream's new chat                                       | Upstream until the symbol index exists           |
 | Ctrl+Shift+F   | Find in Path             | Upstream's project search, which does the same            | Upstream                                         |
 | Ctrl+K         | Commit                   | Upstream's command palette                                | Upstream; agents commit                          |
@@ -344,6 +344,21 @@ prompt (`reviewDelivery.ts`).
 | File                    | Why                                                      | Patch                                                                                                                                      |
 | ----------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `apps/web/package.json` | The viewer is CodeMirror 6, which upstream doesn't ship. | Adds `@codemirror/state`, `@codemirror/view`, `@codemirror/language`, `@codemirror/legacy-modes` and `@lezer/highlight` to `dependencies`. |
+
+## Code intelligence
+
+Go-to-definition, hover and find references in the viewer and on the new side of its diff
+(`apps/web/src/conditoris/codeIntel/`), answered by the environment server
+(`apps/server/src/conditoris/codeIntel/`) under `/api/conditoris/code-intel/`. Tier 1 finds
+declarations by name with tree-sitter, tier 2 asks JetBrains' Kotlin language server, which a
+person installs by hand. `conditoris/notes/code-intelligence.md` has the install steps, the limit
+and the measurements. The diff reads the committed file from `GET /api/conditoris/worktree/original`.
+
+| File                                   | Why                                                                                                             | Patch                                                                                    |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `apps/server/package.json`             | Tier 1 parses Kotlin and Java with tree-sitter.                                                                 | Adds `web-tree-sitter` to `dependencies`.                                                |
+| `scripts/lib/cli-external-packages.ts` | `web-tree-sitter` loads its `.wasm` from beside its own module, which a bundled chunk would not have beside it. | Adds `web-tree-sitter` to `CLI_RUNTIME_EXTERNAL_PREFIXES`, so it is staged as a package. |
+| `apps/web/package.json`                | The diff in the viewer is CodeMirror's merge view, so go-to-definition works on its new side.                   | Adds `@codemirror/merge` to `dependencies`.                                              |
 
 ## Look
 

@@ -21,6 +21,7 @@ import { codeitorisApi } from "./codeitorisApi";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { connectionPresentation, describeAge } from "./connectionPresentation";
 import { cancelCodeitorisSignIn, startCodeitorisSignIn } from "./desktopSignIn";
+import { CodeIntelSection } from "./codeIntel/CodeIntelSection";
 import { StartPageSection } from "./ide/StartPageSection";
 import { SetupRows } from "./setup/SetupRows";
 import { setupRows } from "./setup/setupModel";
@@ -405,6 +406,7 @@ export function CodeitorisPage() {
             {status === null && loadError === null ? <LoadingSections /> : null}
             {status === null ? null : <BackendSection status={status} />}
             <StartPageSection />
+            <CodeIntelSection />
             {status !== null && status.backendUrl !== null ? (
               <AccountSection status={status} />
             ) : null}

@@ -53,7 +53,7 @@ describe("IDE keymap", () => {
       expect.arrayContaining(["Ctrl+B", "Ctrl+Shift+N", "Ctrl+F4", "Alt+Left", "Ctrl+Tab"]),
     );
     expect(IDE_KEYMAP.find((binding) => binding.shortcut === "Ctrl+B")?.collision?.winner).toBe(
-      "upstream",
+      "page",
     );
   });
 

@@ -145,9 +145,15 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     intellij: "Go to Declaration",
     shortcut: "Ctrl+B",
     collision: {
-      with: "upstream's sidebar toggle. Upstream keeps it until go-to-definition exists",
-      winner: "upstream",
+      with: "upstream's sidebar toggle. The code view takes it while it has focus; elsewhere upstream keeps it",
+      winner: "page",
     },
+  },
+  {
+    action: null,
+    intellij: "Quick Documentation",
+    shortcut: "Ctrl+Q",
+    collision: null,
   },
   {
     action: null,
