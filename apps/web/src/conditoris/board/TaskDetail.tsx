@@ -6,6 +6,7 @@ import type {
   TaskMessageView,
   TaskSessionView,
 } from "@conditoris/client/board";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -13,8 +14,10 @@ import { Skeleton } from "~/components/ui/skeleton";
 
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { describeAge } from "../connectionPresentation";
+import { summaryIdFromLink } from "../summaries/summaryModel";
 import { boardApi } from "./boardApi";
 import {
+  besideOrigins,
   claimedPaths,
   handoffCandidates,
   joinCandidates,
@@ -60,6 +63,26 @@ function Entries({ entries }: { readonly entries: ReadonlyArray<ContextEntryView
   );
 }
 
+/** "from summary <topic>", linking to the summary page when the link carries its id. */
+function SummaryOrigin({ origin }: { readonly origin: { link: string; topic: string } }) {
+  const id = summaryIdFromLink(origin.link);
+  if (id === null) {
+    return <span className="text-xs text-muted-foreground">from summary {origin.topic}</span>;
+  }
+  return (
+    <span className="text-xs text-muted-foreground">
+      from summary{" "}
+      <Link
+        to="/summaries/$summaryId"
+        params={{ summaryId: id }}
+        className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        {origin.topic}
+      </Link>
+    </span>
+  );
+}
+
 function SessionLine({
   session,
   viewerId,
@@ -80,6 +103,7 @@ function SessionLine({
           {describeAge(session.lastSeenAt, now)}
         </span>
       </div>
+      {session.fromSummary == null ? null : <SummaryOrigin origin={session.fromSummary} />}
       {editing ? (
         <InlineEdit
           label="Summary"
@@ -268,7 +292,7 @@ export function TaskDetail({
             No session is open on it. It picks up when someone starts one.
           </p>
         ) : (
-          task.sessions.map((session) => (
+          besideOrigins(task.sessions, (session) => [session]).map((session) => (
             <SessionLine key={session.id} session={session} viewerId={viewerId} now={now} />
           ))
         )}

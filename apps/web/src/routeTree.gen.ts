@@ -33,8 +33,10 @@ import { Route as ChatIdeRouteImport } from './routes/_chat.ide'
 import { Route as ChatDevServersRouteImport } from './routes/_chat.dev-servers'
 import { Route as ChatCodeitorisRouteImport } from './routes/_chat.codeitoris'
 import { Route as ChatBoardRouteImport } from './routes/_chat.board'
+import { Route as ChatSummariesIndexRouteImport } from './routes/_chat.summaries.index'
 import { Route as ChatReviewsIndexRouteImport } from './routes/_chat.reviews.index'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
+import { Route as ChatSummariesSummaryIdRouteImport } from './routes/_chat.summaries.$summaryId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
 import { Route as ChatSettingsToolsRouteImport } from './routes/_chat.settings.tools'
@@ -187,6 +189,11 @@ const ChatBoardRoute = ChatBoardRouteImport.update({
   path: '/board',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatSummariesIndexRoute = ChatSummariesIndexRouteImport.update({
+  id: '/summaries/',
+  path: '/summaries/',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatReviewsIndexRoute = ChatReviewsIndexRouteImport.update({
   id: '/reviews/',
   path: '/reviews/',
@@ -198,6 +205,11 @@ const ThreadsEnvironmentIdThreadIdRoute =
     path: '/threads/$environmentId/$threadId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ChatSummariesSummaryIdRoute = ChatSummariesSummaryIdRouteImport.update({
+  id: '/summaries/$summaryId',
+  path: '/summaries/$summaryId',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatSettingsWorktreesRoute = ChatSettingsWorktreesRouteImport.update({
   id: '/worktrees',
   path: '/worktrees',
@@ -422,8 +434,10 @@ export interface FileRoutesByFullPath {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/summaries/$summaryId': typeof ChatSummariesSummaryIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/reviews/': typeof ChatReviewsIndexRoute
+  '/summaries/': typeof ChatSummariesIndexRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/reviews/$owner/$name/$number': typeof ChatReviewsOwnerNameNumberRoute
 }
@@ -481,8 +495,10 @@ export interface FileRoutesByTo {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/summaries/$summaryId': typeof ChatSummariesSummaryIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/reviews': typeof ChatReviewsIndexRoute
+  '/summaries': typeof ChatSummariesIndexRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/reviews/$owner/$name/$number': typeof ChatReviewsOwnerNameNumberRoute
 }
@@ -542,8 +558,10 @@ export interface FileRoutesById {
   '/_chat/settings/tools': typeof ChatSettingsToolsRoute
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/_chat/summaries/$summaryId': typeof ChatSummariesSummaryIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/reviews/': typeof ChatReviewsIndexRoute
+  '/_chat/summaries/': typeof ChatSummariesIndexRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/_chat/reviews/$owner/$name/$number': typeof ChatReviewsOwnerNameNumberRoute
 }
@@ -603,8 +621,10 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/summaries/$summaryId'
     | '/threads/$environmentId/$threadId'
     | '/reviews/'
+    | '/summaries/'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/reviews/$owner/$name/$number'
   fileRoutesByTo: FileRoutesByTo
@@ -662,8 +682,10 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/summaries/$summaryId'
     | '/threads/$environmentId/$threadId'
     | '/reviews'
+    | '/summaries'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/reviews/$owner/$name/$number'
   id:
@@ -722,8 +744,10 @@ export interface FileRouteTypes {
     | '/_chat/settings/tools'
     | '/_chat/settings/voice'
     | '/_chat/settings/worktrees'
+    | '/_chat/summaries/$summaryId'
     | '/threads/$environmentId/$threadId'
     | '/_chat/reviews/'
+    | '/_chat/summaries/'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/_chat/reviews/$owner/$name/$number'
   fileRoutesById: FileRoutesById
@@ -910,6 +934,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatBoardRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/summaries/': {
+      id: '/_chat/summaries/'
+      path: '/summaries'
+      fullPath: '/summaries/'
+      preLoaderRoute: typeof ChatSummariesIndexRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/reviews/': {
       id: '/_chat/reviews/'
       path: '/reviews'
@@ -923,6 +954,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/threads/$environmentId/$threadId'
       preLoaderRoute: typeof ThreadsEnvironmentIdThreadIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_chat/summaries/$summaryId': {
+      id: '/_chat/summaries/$summaryId'
+      path: '/summaries/$summaryId'
+      fullPath: '/summaries/$summaryId'
+      preLoaderRoute: typeof ChatSummariesSummaryIdRouteImport
+      parentRoute: typeof ChatRoute
     }
     '/_chat/settings/worktrees': {
       id: '/_chat/settings/worktrees'
@@ -1236,7 +1274,9 @@ interface ChatRouteChildren {
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
+  ChatSummariesSummaryIdRoute: typeof ChatSummariesSummaryIdRoute
   ChatReviewsIndexRoute: typeof ChatReviewsIndexRoute
+  ChatSummariesIndexRoute: typeof ChatSummariesIndexRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   ChatReviewsOwnerNameNumberRoute: typeof ChatReviewsOwnerNameNumberRoute
 }
@@ -1260,7 +1300,9 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
+  ChatSummariesSummaryIdRoute: ChatSummariesSummaryIdRoute,
   ChatReviewsIndexRoute: ChatReviewsIndexRoute,
+  ChatSummariesIndexRoute: ChatSummariesIndexRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,
   ChatReviewsOwnerNameNumberRoute: ChatReviewsOwnerNameNumberRoute,

@@ -27,7 +27,15 @@ import { cn } from "~/lib/utils";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { describeAge } from "../connectionPresentation";
 import { StatusPill } from "../StatusPill";
-import { avatarMember, latestSummary, peopleLine, shortAge, taskPresentation } from "./boardModel";
+import {
+  avatarMember,
+  besideOrigins,
+  latestSummary,
+  peopleLine,
+  shortAge,
+  summaryOrigin,
+  taskPresentation,
+} from "./boardModel";
 import { useBoardStore } from "./boardStore";
 import { MemberAvatar } from "./MemberAvatar";
 import { QuestionRow } from "./QuestionRow";
@@ -95,6 +103,7 @@ function TaskRow({
 }) {
   const state = taskPresentation(row);
   const latest = latestSummary(row);
+  const origin = summaryOrigin(row);
   const person = avatarMember(row, viewerId);
   return (
     <button
@@ -112,6 +121,11 @@ function TaskRow({
         <span className="truncate text-muted-foreground">
           {latest ?? "No summary from its agent yet."}
         </span>
+        {origin === null ? null : (
+          <span className="truncate text-muted-foreground text-xs">
+            from summary {origin.topic}
+          </span>
+        )}
       </span>
       <span className="col-start-2 flex min-w-0 items-center gap-2 text-sm sm:col-start-auto">
         <MemberAvatar member={person} />
@@ -152,7 +166,7 @@ function TaskGroup({
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{empty}</p>
       ) : (
-        rows.map((row) => (
+        besideOrigins(rows, (row) => row.sessions).map((row) => (
           <TaskRow
             key={row.id}
             row={row}

@@ -2,6 +2,7 @@ import type { BoardView, TaskRowView, TaskSessionView } from "@conditoris/client
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  besideOrigins,
   claimedPaths,
   handoffCandidates,
   joinCandidates,
@@ -9,6 +10,7 @@ import {
   peopleLine,
   sessionLabel,
   shortAge,
+  summaryOrigin,
   taskIdForThread,
   taskPresentation,
   titleForUntitledTask,
@@ -253,5 +255,37 @@ describe("picking a session", () => {
     expect(sessionLabel({ ...here, summary: "Fixing refunds" })).toBe("Fixing refunds");
     expect(sessionLabel({ ...here, workingDirectory: "D:\\work\\shop\\" })).toBe("shop");
     expect(sessionLabel(here)).toBe("A session");
+  });
+});
+
+describe("summary origins", () => {
+  const origin = { link: "https://backend.example.com/s/7Kq2xV", topic: "Border particles" };
+  const first = row({ id: "t1", sessions: [session({ id: "s1" })] });
+  const other = row({ id: "t2", sessions: [session({ id: "s2" })] });
+  const picked = row({
+    id: "t3",
+    sessions: [session({ id: "s3", fromSummary: origin, linkedSessions: ["s1"] })],
+  });
+
+  it("names the summary a task started from", () => {
+    expect(summaryOrigin(picked)).toEqual(origin);
+    expect(summaryOrigin(first)).toBeNull();
+  });
+
+  it("moves a task from a summary to just after its origin", () => {
+    const ids = besideOrigins([first, other, picked], (task) => task.sessions).map((t) => t.id);
+    expect(ids).toEqual(["t1", "t3", "t2"]);
+  });
+
+  it("keeps the order when the origin is not in the list", () => {
+    const ids = besideOrigins([other, picked], (task) => task.sessions).map((t) => t.id);
+    expect(ids).toEqual(["t2", "t3"]);
+  });
+
+  it("keeps sessions linked to each other in place instead of looping", () => {
+    const a = session({ id: "a", fromSummary: origin, linkedSessions: ["b"] });
+    const b = session({ id: "b", fromSummary: origin, linkedSessions: ["a"] });
+    const ids = besideOrigins([a, b], (s) => [s]).map((s) => s.id);
+    expect(ids).toEqual(["a", "b"]);
   });
 });

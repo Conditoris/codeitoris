@@ -249,3 +249,48 @@ export function sessionLabel(session: AgentSessionView): string {
   const folder = session.workingDirectory?.replace(/[\\/]+$/, "");
   return folder ? (folder.split(/[\\/]/).at(-1) ?? folder) : "A session";
 }
+
+/** The smart summary a task's sessions started from, for its "from summary" line. */
+export function summaryOrigin(row: TaskRowView): { link: string; topic: string } | null {
+  return row.sessions.find((session) => session.fromSummary != null)?.fromSummary ?? null;
+}
+
+/**
+ * Puts each item started from a smart summary right after the item holding a session it is
+ * linked to, so the board shows it beside its origin. Everything else keeps its order.
+ */
+export function besideOrigins<T>(
+  items: ReadonlyArray<T>,
+  sessionsOf: (item: T) => ReadonlyArray<TaskSessionView>,
+): ReadonlyArray<T> {
+  const holder = new Map<string, T>();
+  for (const item of items) for (const session of sessionsOf(item)) holder.set(session.id, item);
+  const originOf = (item: T): T | null => {
+    for (const session of sessionsOf(item)) {
+      if (session.fromSummary == null) continue;
+      for (const linked of session.linkedSessions ?? []) {
+        const origin = holder.get(linked);
+        if (origin !== undefined && origin !== item) return origin;
+      }
+    }
+    return null;
+  };
+  const followers = new Map<T, T[]>();
+  const placed = new Set<T>();
+  for (const item of items) {
+    const origin = originOf(item);
+    if (origin === null || originOf(origin) === item) continue;
+    followers.set(origin, [...(followers.get(origin) ?? []), item]);
+    placed.add(item);
+  }
+  const ordered: T[] = [];
+  const visit = (item: T) => {
+    if (ordered.includes(item)) return;
+    ordered.push(item);
+    for (const follower of followers.get(item) ?? []) visit(follower);
+  };
+  for (const item of items) if (!placed.has(item)) visit(item);
+  // A chain of origins that loops back has no start above; keep those items in place.
+  for (const item of items) visit(item);
+  return ordered;
+}
