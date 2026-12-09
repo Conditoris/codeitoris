@@ -5,6 +5,7 @@ import { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -13,7 +14,9 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { WORKING_DIRECTORY_HEADER } from "./codeitorisMcpServer.ts";
 import { CodeitorisConnection } from "./CodeitorisConnection.ts";
+import { ReviewCacheService } from "./reviewOriginals.ts";
 import * as TaskWakes from "./taskWakes.ts";
+import * as ProcessRunner from "../processRunner.ts";
 
 const baseUrl = new URL("https://backend.example.com");
 const folder = "D:/work/shop";
@@ -72,6 +75,8 @@ const testLayer = (
     Layer.provideMerge(
       Layer.mergeAll(
         MilestoneHub.layer,
+        Layer.succeed(ReviewCacheService, { cache: null }),
+        ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer)),
         Layer.succeed(CodeitorisConnection, {
           activeSession: Effect.succeed({
             baseUrl,
@@ -200,6 +205,64 @@ data: ${JSON.stringify(wakeEvent)}
       });
       yield* Deferred.await(confirmedTwice).pipe(Effect.provide(testLayer(fetch, () => turns++)));
       expect(turns).toBe(0);
+    }),
+  );
+
+  effectIt.live("delivers a submitted review as one prompt, then clears the draft", () =>
+    Effect.gen(function* () {
+      const cleared = yield* Deferred.make<Sent>();
+      let turn: ThreadManagementService.ThreadManagementSendInput | undefined;
+      const review = {
+        sessionId: "session-1",
+        submissionId: "sub-1",
+        workingDirectory: folder,
+        thread: threadId,
+      };
+      const { fetch } = fakeFetch((request) => {
+        if (request.url.endsWith("/v1/board/events")) {
+          return eventStream(`event: review\ndata: ${JSON.stringify(review)}\n\n`);
+        }
+        if (request.method === "DELETE") {
+          Deferred.doneUnsafe(cleared, Effect.succeed(request));
+          return new Response(null, { status: 204 });
+        }
+        return json({
+          sessionId: "session-1",
+          state: "submitted",
+          submissionId: "sub-1",
+          machine: "laptop",
+          updatedAt: null,
+          submittedAt: null,
+          files: [
+            {
+              repo: "acme/shop",
+              path: "src/Missing.kt",
+              commit: null,
+              contentHash: "0".repeat(64),
+              clean: false,
+              corrections: [
+                {
+                  id: "c1",
+                  kind: "delete",
+                  startLine: 4,
+                  endLine: 6,
+                  note: "Drop the retry loop.",
+                  mockup: null,
+                },
+              ],
+            },
+          ],
+        });
+      });
+      const deletion = yield* Deferred.await(cleared).pipe(
+        Effect.provide(testLayer(fetch, (sent) => void (turn = sent))),
+      );
+      expect(String(turn?.commandId)).toBe("codeitoris-review:sub-1");
+      expect(turn?.threadId).toBe(threadId);
+      expect(turn?.text).toContain("### 1. Delete in src/Missing.kt, lines 4 to 6");
+      expect(turn?.text).toContain("Not located");
+      expect(turn?.text).toContain("Drop the retry loop.");
+      expect(deletion.url).toContain("/v1/sessions/session-1/review?submission=sub-1");
     }),
   );
 

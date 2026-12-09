@@ -1,0 +1,201 @@
+/*
+  The file viewer's own colours. The code area sets its background, so every pair here holds
+  under any theme. codeView.contrast.test.ts measures each one in both modes.
+*/
+
+[data-code-view] {
+  --cv-bg: #ffffff;
+  --cv-fg: #1b1d1f;
+  --cv-gutter: #5b6066;
+  --cv-active-line: #f3f4f5;
+  --cv-selection: #c8ebe6;
+  --cv-keyword: #b42318;
+  --cv-string: #0a3069;
+  --cv-comment: #5b6066;
+  --cv-number: #0550ae;
+  --cv-type: #8a4600;
+  --cv-function: #6639ba;
+  --cv-property: #0b5e57;
+  --cv-mm-tag: #0b5e57;
+  --cv-mm-placeholder: #8a4600;
+  --cv-corrected-bg: #fbecea;
+  --cv-corrected-fg: #5b6066;
+  --cv-correction-border: #0f766e;
+  --cv-correction-bg: #ffffff;
+  --cv-correction-heading: #0b5e57;
+  --cv-correction-code-bg: #f3f4f5;
+  --cv-moved-bg: #fdf0d5;
+  --cv-moved-fg: #7a4f00;
+}
+
+:root.dark [data-code-view] {
+  --cv-bg: #17181a;
+  --cv-fg: #e6e7e8;
+  --cv-gutter: #9aa0a6;
+  --cv-active-line: #1f2124;
+  --cv-selection: #1d4a45;
+  --cv-keyword: #ff8e85;
+  --cv-string: #a5d6ff;
+  --cv-comment: #9aa0a6;
+  --cv-number: #79c0ff;
+  --cv-type: #ffb070;
+  --cv-function: #d2a8ff;
+  --cv-property: #7fd6cc;
+  --cv-mm-tag: #7fd6cc;
+  --cv-mm-placeholder: #ffb070;
+  --cv-corrected-bg: #3a1d1b;
+  --cv-corrected-fg: #b5b9bd;
+  --cv-correction-border: #4fbfb3;
+  --cv-correction-bg: #202225;
+  --cv-correction-heading: #7fd6cc;
+  --cv-correction-code-bg: #161718;
+  --cv-moved-bg: #3d3014;
+  --cv-moved-fg: #ecc06a;
+}
+
+[data-code-view] .cm-editor {
+  height: 100%;
+  background: var(--cv-bg);
+  color: var(--cv-fg);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+[data-code-view] .cm-editor.cm-focused {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+[data-code-view] .cm-scroller {
+  line-height: 1.65;
+}
+
+[data-code-view] .cm-gutters {
+  background: var(--cv-bg);
+  color: var(--cv-gutter);
+  border-right: 1px solid var(--border);
+}
+
+[data-code-view] .cm-activeLine,
+[data-code-view] .cm-activeLineGutter {
+  background: var(--cv-active-line);
+}
+
+[data-code-view] .cm-selectionBackground,
+[data-code-view] .cm-editor.cm-focused .cm-selectionBackground {
+  background: var(--cv-selection);
+}
+
+[data-code-view] .cm-cursor {
+  border-left-color: var(--cv-fg);
+}
+
+.cm-tok-keyword {
+  color: var(--cv-keyword);
+}
+.cm-tok-string {
+  color: var(--cv-string);
+}
+.cm-tok-comment {
+  color: var(--cv-comment);
+  font-style: italic;
+}
+.cm-tok-number {
+  color: var(--cv-number);
+}
+.cm-tok-type {
+  color: var(--cv-type);
+}
+.cm-tok-function {
+  color: var(--cv-function);
+}
+.cm-tok-property {
+  color: var(--cv-property);
+}
+
+.cm-mm-tag,
+.cm-mm-tag * {
+  color: var(--cv-mm-tag);
+}
+.cm-mm-placeholder,
+.cm-mm-placeholder * {
+  color: var(--cv-mm-placeholder);
+  text-decoration: underline dotted;
+}
+
+[data-code-view] .cm-corrected {
+  background: var(--cv-corrected-bg);
+}
+[data-code-view] .cm-corrected,
+[data-code-view] .cm-corrected * {
+  color: var(--cv-corrected-fg);
+  text-decoration: line-through;
+}
+
+.cm-correction {
+  margin: 4px 12px 6px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--cv-correction-border);
+  border-radius: 8px;
+  background: var(--cv-correction-bg);
+  color: var(--cv-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.cm-correction-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--cv-correction-heading);
+  font-weight: 500;
+}
+
+.cm-correction-moved {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--cv-moved-bg);
+  color: var(--cv-moved-fg);
+  font-size: 11px;
+}
+
+.cm-correction-note {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+
+.cm-correction-code {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--cv-correction-code-bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.cm-correction-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.cm-correction-actions button {
+  color: var(--cv-correction-heading);
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 4px;
+}
+
+.cm-correction-actions button:hover {
+  text-decoration: underline;
+}
+
+.cm-correction-actions button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

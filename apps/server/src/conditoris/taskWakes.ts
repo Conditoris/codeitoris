@@ -14,6 +14,7 @@ import {
   sendToBackend,
 } from "@conditoris/client/client";
 import { isSessionEnded } from "@conditoris/client/problem";
+import { ReviewDeliveryView } from "@conditoris/client/corrections";
 import { ServerSentEventParser } from "@conditoris/client/serverSentEvents";
 import {
   CommandId,
@@ -25,8 +26,10 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -34,9 +37,12 @@ import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import { callSessionTool } from "./backendSessionOpen.ts";
 import { type ActiveSession, CodeitorisConnection } from "./CodeitorisConnection.ts";
 import { isSendablePath, workingDirectoryOf } from "./codeitorisMcpServer.ts";
+import { makeReviewDelivery } from "./reviewDelivery.ts";
+import { ReviewCacheService } from "./reviewOriginals.ts";
 
 // The backend ends each stream after 15 minutes, so a quick reconnect is the normal case.
 const RECONNECT_AFTER_END = Duration.seconds(1);
@@ -47,6 +53,7 @@ const STREAM_IDLE_TIMEOUT = Duration.seconds(60);
 class BoardStreamQuiet extends Schema.TaggedError<BoardStreamQuiet>()("BoardStreamQuiet", {}) {}
 
 const decodeWake = Schema.decodeUnknownOption(Schema.fromJsonString(WakeView));
+const decodeReview = Schema.decodeUnknownOption(Schema.fromJsonString(ReviewDeliveryView));
 const decodeConfirmation = Schema.decodeUnknownOption(WakeConfirmation);
 const decodeSessions = Schema.decodeUnknownOption(Schema.Array(AgentSessionViewSchema));
 
@@ -105,6 +112,11 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
   const milestones = yield* MilestoneHub.MilestoneHub;
+  const reviewCache = yield* ReviewCacheService;
+  // Placing a review reads files and runs git, so delivery carries the services it needs.
+  const diskServices = yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
+  >();
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const layerScope = yield* Effect.scope;
   const handling = new Set<string>();
@@ -117,7 +129,10 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });
 
-  const threadIn = Effect.fn("Codeitoris.TaskWakes.threadIn")(function* (wake: WakeView) {
+  const threadIn = Effect.fn("Codeitoris.TaskWakes.threadIn")(function* (wake: {
+    readonly thread?: string | null | undefined;
+    readonly workingDirectory: string;
+  }) {
     if (wake.thread != null) {
       const named = yield* projectionStore.findThread(ThreadId.make(wake.thread));
       return named === null ? null : { id: named.id, projectId: named.projectId };
@@ -214,11 +229,38 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
     }
   });
 
+  const deliverReview = makeReviewDelivery({
+    cache: reviewCache.cache,
+    threadIn: (view) => threadIn(view).pipe(Effect.orElseSucceed(() => null)),
+    threads,
+  });
+
+  const onReview = Effect.fn("Codeitoris.TaskWakes.onReview")(function* (
+    active: ActiveSession,
+    data: string,
+  ) {
+    const parsed = decodeReview(data);
+    // The backend sends a submitted review again after each reconnect until it is delivered.
+    if (Option.isNone(parsed)) return;
+    const key = `review:${parsed.value.submissionId}`;
+    if (handling.has(key)) return;
+    handling.add(key);
+    yield* deliverReview(backendOf(active), parsed.value).pipe(
+      Effect.provide(diskServices),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Codeitoris could not deliver a review to its thread.", { cause }),
+      ),
+      Effect.ensuring(Effect.sync(() => handling.delete(key))),
+      Effect.forkIn(layerScope),
+    );
+  });
+
   const onEvent = Effect.fn("Codeitoris.TaskWakes.onEvent")(function* (
     active: ActiveSession,
     name: string,
     data: string,
   ) {
+    if (name === BOARD_EVENT.review) return yield* onReview(active, data);
     if (name !== BOARD_EVENT.wake) return;
     const parsed = decodeWake(data);
     // The backend sends a waiting wake-up again after each reconnect.
@@ -334,6 +376,7 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
  * Follows the board's event stream as this machine's session. A `wake` for one of its sessions
  * starts a turn in the thread working in that folder, once the backend confirms the session is
  * under its hourly cap. When a turn ends, the session is marked idle so a teammate can wake it.
+ * A `review` is the person's sent corrections, delivered to the thread as one queued prompt.
  */
 export const layer = (options: { readonly fetch?: typeof globalThis.fetch } = {}) =>
   Layer.effectDiscard(make(options));

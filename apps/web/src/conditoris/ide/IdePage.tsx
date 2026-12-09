@@ -29,6 +29,10 @@ import { useNow } from "../board/useNow";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { useBackendData } from "../useBackendData";
 import { ContextHeader, type HeaderPick } from "./ContextHeader";
+import { DraftWorkspace } from "../corrections/DraftWorkspace";
+import { draftsElsewhere, OtherMachineDrafts } from "../corrections/OtherMachineDrafts";
+import { useCorrections } from "../corrections/useCorrections";
+import type { Reveal } from "./FilePane";
 import { FileViewer } from "./FileViewer";
 import { GoToFileDialog } from "./GoToFileDialog";
 import { IdeDrawer } from "./IdeDrawer";
@@ -136,6 +140,13 @@ function SessionWorkspace({
   const [tabs, setTabs] = useState<ReadonlyArray<string>>([]);
   const [active, setActive] = useState<string | null>(null);
   const [finder, setFinder] = useState<"goToFile" | "recentFiles" | null>(null);
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const corrections = useCorrections({
+    sessionId: row.backend?.id ?? null,
+    folder,
+    worktree,
+    changes,
+  });
   const headerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
@@ -206,6 +217,10 @@ function SessionWorkspace({
 
   const drawerHeight = `${Math.round(layout.drawerShare * 100)}%`;
   const pull = row.thread.pullRequests.find((link) => link.snapshot?.state === "open");
+  const openAt = (path: string, line: number) => {
+    open(path);
+    setReveal({ path, line, nonce: Date.now() });
+  };
 
   return (
     <>
@@ -310,8 +325,15 @@ function SessionWorkspace({
               tabs={tabs}
               active={active}
               changes={changes}
+              worktree={worktree}
+              corrections={corrections}
+              pull={
+                pull === undefined ? null : { repository: pull.repository, number: pull.number }
+              }
+              reveal={reveal}
               onSelect={setActive}
               onClose={close}
+              onOpenAt={openAt}
             />
           </div>
           {layout.drawerOpen ? (
@@ -469,21 +491,39 @@ function IdeContent() {
       ? `Tasks are missing: ${sessionsState.message}`
       : null;
 
+  const elsewhere = draftsElsewhere(
+    backendSessions,
+    new Set(rows.flatMap((row) => (row.backend === null ? [] : [row.backend.id]))),
+  );
+  const openDraft = elsewhere.find((session) => session.id === search.reviewDraft) ?? null;
+
   const sessionsColumn = (
-    <SessionList
-      groups={groups}
-      team={teamTasks(board)}
-      selectedKey={selected?.key ?? null}
-      grouping={layout.grouping}
-      now={now}
-      loadNote={loadNote}
-      onGrouping={(grouping) => update({ grouping })}
-      onSelect={select}
-      onOpenTask={(taskId) => void navigate({ to: "/board", search: { task: taskId } })}
-      onJoin={join}
-    />
+    <>
+      <SessionList
+        groups={groups}
+        team={teamTasks(board)}
+        selectedKey={selected?.key ?? null}
+        grouping={layout.grouping}
+        now={now}
+        loadNote={loadNote}
+        onGrouping={(grouping) => update({ grouping })}
+        onSelect={select}
+        onOpenTask={(taskId) => void navigate({ to: "/board", search: { task: taskId } })}
+        onJoin={join}
+      />
+      <OtherMachineDrafts
+        sessions={elsewhere}
+        selectedId={openDraft?.id ?? null}
+        onOpen={(session) => void navigate({ to: "/ide", search: { reviewDraft: session.id } })}
+      />
+    </>
   );
 
+  if (openDraft !== null) {
+    return (
+      <DraftWorkspace key={openDraft.id} session={openDraft} sessionsColumn={sessionsColumn} />
+    );
+  }
   if (selected === null) return <NoSession sessionsColumn={sessionsColumn} />;
 
   const task = findTaskIn(board, selected.backend?.taskId);
@@ -512,6 +552,7 @@ function IdeContent() {
 interface IdeSearch {
   readonly env?: string;
   readonly thread?: string;
+  readonly reviewDraft?: string;
 }
 
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
@@ -521,7 +562,12 @@ const useIdeSearch = (): IdeSearch => {
   const search = useLocation({ select: (location) => location.search }) as Record<string, unknown>;
   const env = text(search.env);
   const thread = text(search.thread);
-  return { ...(env === undefined ? {} : { env }), ...(thread === undefined ? {} : { thread }) };
+  const reviewDraft = text(search.reviewDraft);
+  return {
+    ...(env === undefined ? {} : { env }),
+    ...(thread === undefined ? {} : { thread }),
+    ...(reviewDraft === undefined ? {} : { reviewDraft }),
+  };
 };
 
 /** Leaves a failed IDE page for the chat view: the session's chat, or the start page. */

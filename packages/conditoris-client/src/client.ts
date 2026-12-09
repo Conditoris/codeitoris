@@ -22,10 +22,15 @@ export interface BackendClientOptions {
 const DEFAULT_TIMEOUT_MS = 10_000;
 const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 
-/** `path` joined onto the backend address, keeping any path prefix the address has. */
+/**
+ * `path` joined onto the backend address, keeping any path prefix the address has. A query in
+ * `path` becomes the URL's query.
+ */
 export function backendEndpoint(baseUrl: URL, path: string): URL {
   const url = new URL(baseUrl.href);
-  url.pathname = `${url.pathname.replace(/\/+$/, "")}${path}`;
+  const [pathname = "", search] = path.split("?", 2);
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}${pathname}`;
+  if (search !== undefined) url.search = search;
   return url;
 }
 

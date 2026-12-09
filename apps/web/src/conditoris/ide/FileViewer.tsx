@@ -1,157 +1,185 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { ChangeKind } from "@conditoris/client/worktree";
+import type { ChangeKind, WorktreeView } from "@conditoris/client/worktree";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { FileCodeIcon, XIcon } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { Columns2Icon, XIcon } from "lucide-react";
+import { useRef, useState } from "react";
 
-import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";
 import { Button } from "~/components/ui/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "~/components/ui/empty";
-import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 
-const SourcePreview = lazy(() => import("~/components/files/ReadOnlySourcePreview"));
+import type { LineRange } from "../code/CodeView";
+import { ReviewPopover } from "../corrections/ReviewPopover";
+import type { Corrections } from "../corrections/useCorrections";
+import { FileNotice, fileName, FilePane, type Reveal } from "./FilePane";
 
-const fileName = (path: string) => path.split("/").at(-1) ?? path;
-
-function Notice({
-  title,
-  children,
+function Tabs({
+  label,
+  tabs,
+  active,
+  onSelect,
+  onClose,
 }: {
-  readonly title: string;
-  readonly children?: string | undefined;
+  readonly label: string;
+  readonly tabs: ReadonlyArray<string>;
+  readonly active: string | null;
+  readonly onSelect: (path: string) => void;
+  readonly onClose: ((path: string) => void) | null;
 }) {
   return (
-    <Empty className="flex-1">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <FileCodeIcon />
-        </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        {children === undefined ? null : <EmptyDescription>{children}</EmptyDescription>}
-      </EmptyHeader>
-    </Empty>
-  );
-}
-
-function FileBody({
-  environmentId,
-  folder,
-  path,
-  change,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly folder: string;
-  readonly path: string;
-  readonly change: ChangeKind | undefined;
-}) {
-  const file = useProjectFileQuery(environmentId, folder, path);
-  if (file.readError?.failure === "binary_file") {
-    return <Notice title="Binary file">Codeitoris shows text files only.</Notice>;
-  }
-  if (file.data === null) {
-    if (change === "D") return <Notice title="Deleted">The agent deleted this file.</Notice>;
-    // Before the first answer there is neither data nor an error, which is still loading.
-    if (file.isPending || (file.error === null && file.readError === null)) {
-      return (
-        <div role="status" className="flex flex-1 items-center justify-center">
-          <Spinner />
+    <div role="tablist" aria-label={label} className="flex min-w-0 flex-1 overflow-x-auto">
+      {tabs.map((path) => (
+        <div
+          key={path}
+          className={cn(
+            "group flex shrink-0 items-center gap-1 border-b-2 border-transparent pr-1 pl-3 text-xs",
+            path === active ? "border-primary text-foreground" : "text-muted-foreground",
+          )}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={path === active}
+            className="h-full outline-none focus-visible:underline"
+            onClick={() => onSelect(path)}
+          >
+            {fileName(path)}
+          </button>
+          {onClose === null ? null : (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Close ${fileName(path)}`}
+              onClick={() => onClose(path)}
+            >
+              <XIcon />
+            </Button>
+          )}
         </div>
-      );
-    }
-    return <Notice title="Can't show this file">{file.error ?? undefined}</Notice>;
-  }
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {file.data.truncated ? (
-        <p className="border-b px-3 py-1 text-xs text-muted-foreground">
-          Showing the start of a large file.
-        </p>
-      ) : null}
-      <Suspense fallback={null}>
-        <SourcePreview
-          name={fileName(path)}
-          text={file.data.contents}
-          cacheKey={`${folder}:${path}`}
-        />
-      </Suspense>
+      ))}
     </div>
   );
 }
 
-/** Open files as tabs. Read-only: corrections and the editor come in a later phase. */
+/**
+ * Open files as tabs, with an optional second pane beside the first. Read-only: a person changes
+ * code here by writing corrections, which the agent makes once the review is sent.
+ */
 export function FileViewer({
   environmentId,
   folder,
   tabs,
   active,
   changes,
+  worktree,
+  corrections,
+  pull,
+  reveal,
   onSelect,
   onClose,
+  onOpenAt,
 }: {
   readonly environmentId: EnvironmentId;
   readonly folder: string;
   readonly tabs: ReadonlyArray<string>;
   readonly active: string | null;
   readonly changes: ReadonlyMap<string, ChangeKind>;
+  readonly worktree: WorktreeView | null;
+  readonly corrections: Corrections;
+  readonly pull: { readonly repository: string; readonly number: number } | null;
+  readonly reveal: Reveal | null;
   readonly onSelect: (path: string) => void;
   readonly onClose: (path: string) => void;
+  readonly onOpenAt: (path: string, line: number) => void;
 }) {
+  const [split, setSplit] = useState<string | null>(null);
+  // The last selection and text in each shown file, so an unplaced correction can be placed again.
+  const selections = useRef(new Map<string, LineRange>());
+  const texts = useRef(new Map<string, string>());
+  const shown = split === null || tabs.includes(split) ? split : null;
+  const visible = new Set([active, shown].filter((path): path is string => path !== null));
+
+  const onSelection = (path: string, range: LineRange) => selections.current.set(path, range);
+  const onText = (path: string, text: string | null) => {
+    if (text === null) texts.current.delete(path);
+    else texts.current.set(path, text);
+  };
+  const canPlace = (path: string) => visible.has(path) && selections.current.has(path);
+  const placeAgain = (path: string, id: string) => {
+    const range = selections.current.get(path);
+    const text = texts.current.get(path);
+    if (range !== undefined && text !== undefined) {
+      void corrections.placeAgain(path, text, id, range);
+    }
+  };
+
+  const pane = (path: string | null) =>
+    path === null ? (
+      <FileNotice title="No file open">
+        Pick a file in the tree, or press Shift twice to find one.
+      </FileNotice>
+    ) : (
+      <FilePane
+        key={path}
+        environmentId={environmentId}
+        folder={folder}
+        path={path}
+        change={changes.get(path)}
+        corrections={corrections}
+        reveal={reveal}
+        onSelection={onSelection}
+        onText={onText}
+      />
+    );
+
   return (
     <section aria-label="Open files" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {tabs.length === 0 ? null : (
-        <div
-          role="tablist"
-          aria-label="Open files"
-          className="flex h-9 shrink-0 overflow-x-auto border-b"
-        >
-          {tabs.map((path) => (
-            <div
-              key={path}
-              className={cn(
-                "group flex shrink-0 items-center gap-1 border-b-2 border-transparent pr-1 pl-3 text-xs",
-                path === active ? "border-primary text-foreground" : "text-muted-foreground",
-              )}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={path === active}
-                className="h-full outline-none focus-visible:underline"
-                onClick={() => onSelect(path)}
-              >
-                {fileName(path)}
-              </button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Close ${fileName(path)}`}
-                onClick={() => onClose(path)}
-              >
-                <XIcon />
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
-      {active === null ? (
-        <Notice title="No file open">
-          Pick a file in the tree, or press Shift twice to find one.
-        </Notice>
-      ) : (
-        <FileBody
-          key={active}
-          environmentId={environmentId}
-          folder={folder}
-          path={active}
-          change={changes.get(active)}
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b pr-2">
+        <Tabs
+          label="Open files"
+          tabs={tabs}
+          active={active}
+          onSelect={onSelect}
+          onClose={onClose}
         />
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-pressed={shown !== null}
+          disabled={tabs.length === 0}
+          onClick={() => setSplit(shown === null ? active : null)}
+        >
+          <Columns2Icon />
+          Split
+        </Button>
+        {corrections.enabled ? (
+          <ReviewPopover
+            corrections={corrections}
+            worktree={worktree}
+            pull={pull}
+            canPlace={canPlace}
+            onOpen={onOpenAt}
+            onPlace={placeAgain}
+          />
+        ) : null}
+      </div>
+      {shown === null ? (
+        pane(active)
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{pane(active)}</div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
+            <div className="flex h-8 shrink-0 items-center border-b">
+              <Tabs
+                label="Files in the second pane"
+                tabs={tabs}
+                active={shown}
+                onSelect={setSplit}
+                onClose={null}
+              />
+            </div>
+            {pane(shown)}
+          </div>
+        </div>
       )}
     </section>
   );
