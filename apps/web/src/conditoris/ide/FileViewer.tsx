@@ -61,6 +61,10 @@ function Tabs({
   );
 }
 
+// The split opens on another open file, since the same file twice shows nothing new.
+const besideOf = (tabs: ReadonlyArray<string>, active: string | null) =>
+  tabs.findLast((tab) => tab !== active) ?? active;
+
 /**
  * Open files as tabs, with an optional second pane beside the first. Read-only: a person changes
  * code here by writing corrections, which the agent makes once the review is sent.
@@ -150,7 +154,7 @@ export function FileViewer({
           variant="ghost"
           aria-pressed={shown !== null}
           disabled={tabs.length === 0}
-          onClick={() => setSplit(shown === null ? active : null)}
+          onClick={() => setSplit(shown === null ? besideOf(tabs, active) : null)}
         >
           <Columns2Icon />
           Split

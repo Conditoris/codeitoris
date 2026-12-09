@@ -36,6 +36,18 @@ const JSON_LANGUAGE: FileLanguage = {
   load: () => import("@codemirror/legacy-modes/mode/javascript").then((mode) => stream(mode.json)),
 };
 
+// The fork's own code is TypeScript, so its viewer reads that too.
+const TYPESCRIPT: FileLanguage = {
+  label: "TypeScript",
+  load: () =>
+    import("@codemirror/legacy-modes/mode/javascript").then((mode) => stream(mode.typescript)),
+};
+const JAVASCRIPT: FileLanguage = {
+  label: "JavaScript",
+  load: () =>
+    import("@codemirror/legacy-modes/mode/javascript").then((mode) => stream(mode.javascript)),
+};
+
 const BY_EXTENSION: Readonly<Record<string, FileLanguage>> = {
   kt: KOTLIN,
   kts: { ...KOTLIN, label: "Gradle Kotlin script" },
@@ -49,6 +61,12 @@ const BY_EXTENSION: Readonly<Record<string, FileLanguage>> = {
   toml: TOML,
   json: JSON_LANGUAGE,
   mcmeta: JSON_LANGUAGE,
+  ts: TYPESCRIPT,
+  tsx: TYPESCRIPT,
+  mts: TYPESCRIPT,
+  js: JAVASCRIPT,
+  jsx: JAVASCRIPT,
+  mjs: JAVASCRIPT,
 };
 
 const extensionOf = (path: string) => {
