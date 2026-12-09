@@ -235,8 +235,8 @@ stream as the machine (`apps/server/src/conditoris/taskWakes.ts`): a `wake` even
 in the thread working in that folder once `POST /v1/sessions/{id}/wake` confirms it, and the
 session is marked idle when a turn ends.
 
-| File                                              | Why                                                                                          | Patch                                                                                                                |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| File                                   | Why                                                                                                                                                       | Patch                                                                                                                                     |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/web/src/components/ChatView.tsx` | A chat shows the task it belongs to. Inside the banner lane the task banner floated over the first message, so it sits in the chat column on its own row. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) between `ChatBannerLane` and the conversation area. |
 
 ## Ask bar
