@@ -162,13 +162,14 @@ export function ReviewPopover({
         return;
       }
       setPosting(true);
-      try {
-        await reviewApi.submit(pullKey, plan.submission);
-      } catch (cause) {
-        setProblem(`GitHub didn't take the review: ${messageOf(cause)}`);
+      const refusal = await reviewApi.submit(pullKey, plan.submission).then(
+        () => null,
+        (cause: unknown) => messageOf(cause),
+      );
+      setPosting(false);
+      if (refusal !== null) {
+        setProblem(`GitHub didn't take the review: ${refusal}`);
         return;
-      } finally {
-        setPosting(false);
       }
       if (destination === "github") {
         corrections.update([]);

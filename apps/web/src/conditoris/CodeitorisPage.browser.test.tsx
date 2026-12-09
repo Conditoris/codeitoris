@@ -139,7 +139,7 @@ describe("CodeitorisPage", () => {
     });
     await expect.element(page.getByText("Port 53682 is already in use.")).toBeVisible();
     state.startSignIn.mockResolvedValue(signedOut);
-    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await userEvent.click(page.getByRole("alert").getByRole("button", { name: "Try again" }));
     expect(state.startSignIn).toHaveBeenCalledOnce();
   });
 

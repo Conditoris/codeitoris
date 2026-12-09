@@ -216,8 +216,9 @@ export function ReviewDiff({
   };
 
   const add = (target: Composing) => (body: string, suggestion: string | null) => {
+    draftCount += 1;
     onAddDraft({
-      id: `draft-${++draftCount}`,
+      id: `draft-${draftCount}`,
       path,
       side: target.side,
       line: target.end,

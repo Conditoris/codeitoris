@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useEffect } from "react";
 
@@ -35,14 +35,17 @@ export function shouldStartOnIde(start: string, setting: StartPage, current: str
  */
 export function useStartOnIde() {
   const navigate = useNavigate();
+  const router = useRouter();
   const [setting] = useStartPage();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves the start page for the IDE page once per app run.
   useEffect(() => {
     if (decided) return;
     decided = true;
-    const current = openedOn(window.location, isElectron);
+    const current = router.state.location.pathname;
+    // A router on memory history, as in browser tests, doesn't follow the window's address.
+    if (current !== openedOn(window.location, isElectron)) return;
     if (shouldStartOnIde(startPath, setting, current)) {
       void navigate({ to: "/ide", replace: true });
     }
-  }, [navigate, setting]);
+  }, [navigate, router, setting]);
 }

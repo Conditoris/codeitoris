@@ -38,6 +38,8 @@ function applyRingStep(root: HTMLElement) {
 
 /** Keeps the ring readable as themes and light or dark mode change. Returns a stop function. */
 export function followThemeRing(root: HTMLElement = document.documentElement): () => void {
+  // The app entry also boots in Node unit tests, with no DOM to watch.
+  if (typeof MutationObserver === "undefined") return () => {};
   let pending = 0;
   const schedule = () => {
     if (pending !== 0) return;
