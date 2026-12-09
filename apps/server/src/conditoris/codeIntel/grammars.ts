@@ -1,9 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off extendsNativeError:off -- the index runs as plain async code outside the Effect runtime, so a request never pays a fiber hop per parsed file.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 
-import { Language, Parser } from "web-tree-sitter";
+import type * as TreeSitter from "web-tree-sitter";
+
+// web-tree-sitter is external to the CLI bundle; Node single-executables can load it from disk only with require.
+const requireTreeSitter = NodeModule.createRequire(import.meta.url);
+const loadTreeSitter = () => requireTreeSitter("web-tree-sitter") as typeof TreeSitter;
 
 export type GrammarName = "kotlin" | "java";
 
@@ -58,10 +63,11 @@ async function grammarBytes(name: GrammarName, cacheDir: string): Promise<Uint8A
 /** One parser per grammar, loaded on first use. A failed load is tried again next time. */
 export function createParsers(cacheDir: string) {
   let runtime: Promise<void> | null = null;
-  const parsers = new Map<GrammarName, Promise<Parser>>();
-  return (name: GrammarName): Promise<Parser> => {
+  const parsers = new Map<GrammarName, Promise<TreeSitter.Parser>>();
+  return (name: GrammarName): Promise<TreeSitter.Parser> => {
     const existing = parsers.get(name);
     if (existing !== undefined) return existing;
+    const { Language, Parser } = loadTreeSitter();
     runtime ??= Parser.init().catch((error: unknown) => {
       runtime = null;
       throw error;
