@@ -13,12 +13,76 @@ import type {
 } from "@conditoris/client/codeIntel";
 
 import { createRpcConnection, type RpcConnection } from "./jsonRpc.ts";
+import { killTree, treeMemoryMiB } from "./processTree.ts";
+import type { ServerRegistry } from "./serverRegistry.ts";
 
 /**
  * JetBrains' Kotlin language server, pinned. It also answers for Java. Install steps and the
  * checksum are in `conditoris/notes/code-intelligence.md`; Codeitoris does not download it.
  */
 const KOTLIN_LSP_VERSION = "271.3588.0";
+
+// SHA-256 of `bin/intellij-server` (`.exe` on Windows) in each 271.3588.0 download, taken from
+// the archives the release links.
+const KOTLIN_LSP_SHA256: Readonly<Record<string, string>> = {
+  "win32-x64": "83fa78a28fc080c92c1431877ae70b73444a64709e424fd52432fd9465497d18",
+  "win32-arm64": "82c1450860e2ef909cde376c9f3667d36576fcd26ae0216c19fc5c7f68c09477",
+  "linux-x64": "016e239949d57595d3d7dd2024e0522c5b062dcbb973b8c413ec2825943b7c61",
+  "linux-arm64": "a9bc77e02035f1e0f8d273edd6af41106bea58129067e03cf87c67f882d1896b",
+  "darwin-x64": "5ed53935af638b529e15c4b21d8ae16f8bd69db303c834871fd40499bf837e01",
+  "darwin-arm64": "e1b4f322e50041892579f9081c81b6dc97d8371ff10ca94de5c9edd5606d77d2",
+};
+
+// What the server and the Gradle import it runs need. Everything else, tokens and credentials
+// included, stays out of its environment.
+const SERVER_ENV = new Set([
+  "PATH",
+  "PATHEXT",
+  "JAVA_HOME",
+  "GRADLE_USER_HOME",
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOCALAPPDATA",
+  "APPDATA",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "SYSTEMROOT",
+  "WINDIR",
+  "COMSPEC",
+  "LANG",
+  "LC_ALL",
+]);
+
+/** The host environment cut down to `SERVER_ENV`. Windows names match in any case. */
+export function serverEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(env).filter(([name, value]) => {
+      if (value === undefined) return false;
+      return SERVER_ENV.has(platform === "win32" ? name.toUpperCase() : name);
+    }),
+  );
+}
+
+/** Why the installed server must not run, or null when it is the pinned build. */
+async function checkExecutable(
+  executable: string,
+  platform: NodeJS.Platform,
+  arch: NodeJS.Architecture,
+): Promise<string | null> {
+  const expected = KOTLIN_LSP_SHA256[`${platform}-${arch}`];
+  if (expected === undefined) {
+    return `Codeitoris has no pinned build of the Kotlin language server for ${platform} on ${arch}.`;
+  }
+  const bytes = await NodeFS.promises.readFile(executable).catch(() => null);
+  if (bytes === null) return `Codeitoris could not read ${executable}.`;
+  const actual = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+  return actual === expected
+    ? null
+    : `${executable} is not the Kotlin language server ${KOTLIN_LSP_VERSION} build Codeitoris pins: its SHA-256 is ${actual}, not ${expected}. Codeitoris will not run it. Install it again from the release the code intelligence notes link.`;
+}
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const INITIALIZE_TIMEOUT_MS = 120_000;
@@ -30,7 +94,7 @@ const RETRY_FAILED_MS = 10 * 60_000;
 const QUIET_READY_MS = 5_000;
 
 /** Where a person installs language servers, shared by every Codeitoris server on the machine. */
-const languageServersHome = () =>
+export const languageServersHome = () =>
   NodePath.join(NodeOS.homedir(), ".codeitoris", "language-servers");
 
 export function kotlinServerExecutable(
@@ -77,10 +141,18 @@ export interface LanguageServerPoolOptions {
   readonly systemDir: string;
   readonly settings: () => CodeIntelSettings;
   readonly platform: NodeJS.Platform;
+  readonly arch: NodeJS.Architecture;
+  /** The host environment; the server gets only the part `serverEnv` keeps. */
+  readonly env: NodeJS.ProcessEnv;
+  /** Records running servers so a crash does not leave them behind. */
+  readonly registry?: ServerRegistry;
   readonly spawnServer?: (
     executable: string,
     args: ReadonlyArray<string>,
+    env: NodeJS.ProcessEnv,
   ) => NodeChildProcess.ChildProcess;
+  /** Tests skip the checksum, since their server is a fake. */
+  readonly checkExecutable?: (executable: string) => Promise<string | null>;
   readonly measureMemory?: (pid: number) => Promise<number | null>;
   readonly now?: () => number;
   /** Tests shorten the waits; each defaults to the constant of the same name. */
@@ -98,18 +170,41 @@ export class LanguageServerPool {
   private readonly queued = new Set<string>();
   // Why each repository's last server failed, so a broken build is not restarted on every request.
   private readonly failures = new Map<string, { readonly detail: string; readonly at: number }>();
-  private startChain: Promise<void> = Promise.resolve();
+  private startChain: Promise<void>;
   private readonly now: () => number;
   private readonly options: LanguageServerPoolOptions;
+  // The checksum of each executable checked, by path, size and modification time.
+  private readonly checked = new Map<string, Promise<string | null>>();
 
   constructor(options: LanguageServerPoolOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
+    // Servers a crashed Codeitoris left running go before any new one starts.
+    this.startChain = (options.registry?.reapOrphans() ?? Promise.resolve(0)).then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+
+  private alive() {
+    return [...this.servers.values()].filter((server) => server.stopping === null);
+  }
+
+  private check(executable: string): Promise<string | null> {
+    if (this.options.checkExecutable !== undefined) return this.options.checkExecutable(executable);
+    const info = NodeFS.statSync(executable, { throwIfNoEntry: false });
+    const key = `${executable}\0${info?.size}\0${info?.mtimeMs}`;
+    let result = this.checked.get(key);
+    if (result === undefined) {
+      result = checkExecutable(executable, this.options.platform, this.options.arch);
+      this.checked.set(key, result);
+    }
+    return result;
   }
 
   /**
    * Starts a server for the repository unless one runs or is queued. Starts go one at a time, and
-   * each waits for the servers it evicts to exit, so the limit holds for memory too.
+   * each waits for servers still stopping to exit, so the limit holds for memory too.
    */
   private queueStart(root: string) {
     if (this.queued.has(root)) return;
@@ -117,12 +212,15 @@ export class LanguageServerPool {
     this.startChain = this.startChain.then(async () => {
       try {
         const executable = this.options.executable();
-        const limit = this.options.settings().maxServers;
-        if (this.shuttingDown || this.servers.has(root) || executable === null || limit === 0) {
+        if (this.shuttingDown || this.servers.has(root) || executable === null) return;
+        const refusal = await this.check(executable);
+        if (refusal !== null) {
+          this.failures.set(root, { detail: refusal, at: this.now() });
           return;
         }
-        await Promise.all(this.evictDownTo(limit - 1));
-        if (!this.shuttingDown) this.start(root, executable);
+        await Promise.all([...this.servers.values()].map((server) => server.stopping));
+        const limit = this.options.settings().maxServers;
+        if (!this.shuttingDown && this.alive().length < limit) this.start(root, executable);
       } finally {
         this.queued.delete(root);
       }
@@ -200,8 +298,18 @@ export class LanguageServerPool {
       if (failure !== undefined && this.now() - failure.at < RETRY_FAILED_MS) {
         throw new NotReadyError(failure.detail);
       }
-      if (this.options.settings().maxServers === 0) {
+      const { maxServers, idleMinutes } = this.options.settings();
+      if (maxServers === 0) {
         throw new NotReadyError("Your limit allows no language servers.");
+      }
+      // A full pool keeps its servers until they sit unused, so two repositories asked in turn
+      // never restart a server on every request.
+      const alive = this.alive();
+      if (alive.length >= maxServers && !this.queued.has(root)) {
+        const names = alive.map((other) => NodePath.basename(other.root)).join(", ");
+        throw new NotReadyError(
+          `Your limit of ${maxServers} language server${maxServers === 1 ? " is" : "s are"} in use by ${names}. One stops after ${idleMinutes} minutes unused, or stop one on the Codeitoris page.`,
+        );
       }
       this.queueStart(root);
       throw new NotReadyError(
@@ -242,7 +350,12 @@ export class LanguageServerPool {
       NodeCrypto.createHash("sha256").update(root).digest("hex").slice(0, 16),
     );
     const args = ["--stdio", `--system-path=${systemPath}`, "--data-sharing=none"];
-    const child = (this.options.spawnServer ?? defaultSpawn)(executable, args);
+    const env = serverEnv(this.options.env, this.options.platform);
+    const child = this.options.spawnServer
+      ? this.options.spawnServer(executable, args, env)
+      : spawnServer(executable, args, env, this.options.platform);
+    const pid = child.pid;
+    if (pid !== undefined) void this.options.registry?.record(pid, systemPath).catch(() => {});
     const rpc = createRpcConnection(
       {
         write: (bytes) => {
@@ -270,7 +383,8 @@ export class LanguageServerPool {
       stopping: null,
     };
     this.servers.set(root, server);
-    // Its log goes to its own file; an unread stderr pipe would fill and stall it.
+    // kotlin-lsp logs to `log/` under its system path, which IntelliJ's logger rotates. Stderr
+    // is drained and dropped, since an unread pipe would fill and stall the server.
     child.stderr?.resume();
     child.on("error", (error) => {
       this.fail(server, `The language server failed to start: ${error.message}`);
@@ -279,6 +393,7 @@ export class LanguageServerPool {
       if (this.servers.get(root) === server) this.servers.delete(root);
     });
     child.on("exit", (code) => {
+      if (pid !== undefined) void this.options.registry?.forget(pid).catch(() => {});
       rpc.close("The language server stopped.");
       this.clearTimers(server);
       if (this.servers.get(root) === server) this.servers.delete(root);
@@ -410,15 +525,18 @@ export class LanguageServerPool {
         } catch {
           // A server that will not shut down is killed below.
         }
-        const timer = setTimeout(
-          () => killTree(server.child, this.options.platform),
-          SHUTDOWN_GRACE_MS,
-        );
+        const pid = server.child.pid;
+        const timer = setTimeout(() => {
+          if (pid === undefined) server.child.kill("SIGKILL");
+          else killTree(pid, this.options.platform);
+        }, SHUTDOWN_GRACE_MS);
         await exited;
         clearTimeout(timer);
       }
       server.rpc.close("The language server stopped.");
       if (this.servers.get(server.root) === server) this.servers.delete(server.root);
+      const pid = server.child.pid;
+      if (pid !== undefined) await this.options.registry?.forget(pid).catch(() => {});
     })();
     return server.stopping;
   }
@@ -427,7 +545,7 @@ export class LanguageServerPool {
     const pid = server.child.pid;
     if (pid === undefined) return;
     server.memoryAt = this.now();
-    void (this.options.measureMemory ?? ((id) => residentMemoryMiB(id, this.options.platform)))(
+    void (this.options.measureMemory ?? ((id) => treeMemoryMiB(id, this.options.platform)))(
       pid,
     ).then((value) => {
       server.memoryMiB = value;
@@ -435,51 +553,18 @@ export class LanguageServerPool {
   }
 }
 
-function defaultSpawn(executable: string, args: ReadonlyArray<string>) {
+function spawnServer(
+  executable: string,
+  args: ReadonlyArray<string>,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+) {
   return NodeChildProcess.spawn(executable, [...args], {
+    env,
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
-  });
-}
-
-function killTree(child: NodeChildProcess.ChildProcess, platform: NodeJS.Platform) {
-  if (child.pid === undefined) return;
-  if (platform === "win32") {
-    NodeChildProcess.execFile(
-      "taskkill",
-      ["/pid", String(child.pid), "/T", "/F"],
-      { windowsHide: true },
-      () => {},
-    );
-  } else {
-    child.kill("SIGKILL");
-  }
-}
-
-/** Resident memory of one process in MiB, or null when the system will not say. */
-function residentMemoryMiB(pid: number, platform: NodeJS.Platform): Promise<number | null> {
-  return new Promise((resolve) => {
-    const done = (error: Error | null, stdout: string, toMiB: (value: number) => number) => {
-      const value = Number(stdout.trim());
-      resolve(
-        error !== null || !Number.isFinite(value) || value <= 0 ? null : Math.round(toMiB(value)),
-      );
-    };
-    if (platform === "win32") {
-      NodeChildProcess.execFile(
-        "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid}).WorkingSet64`],
-        { windowsHide: true, timeout: 10_000 },
-        (error, stdout) => done(error, stdout, (bytes) => bytes / 1024 / 1024),
-      );
-    } else {
-      NodeChildProcess.execFile(
-        "ps",
-        ["-o", "rss=", "-p", String(pid)],
-        { timeout: 10_000 },
-        (error, stdout) => done(error, stdout, (kib) => kib / 1024),
-      );
-    }
+    // Its own process group on POSIX, so killing the group reaches everything it started.
+    detached: platform !== "win32",
   });
 }
 

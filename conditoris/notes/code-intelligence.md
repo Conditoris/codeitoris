@@ -10,12 +10,16 @@ against the last commit, and every key below still works on the changed lines.
 | Ctrl+Q (F1 on macOS)  | Quick documentation at the cursor. Hovering shows it too |
 | Alt+F7                | Find usages                                              |
 
-On macOS, Cmd stands in for Ctrl.
+On macOS, Cmd stands in for Ctrl. Ctrl+B is the plan's key for go to declaration, and upstream
+binds it to the sidebar toggle. Inside the code view, go to declaration gets it; everywhere else
+it still toggles the sidebar. `conditoris/SEAMS.md` lists the one-line change that allows this.
 
 ## Two tiers
 
 **Tier 1, by name.** The environment server runs `git grep` for the word, parses only the files
-that hold it with tree-sitter, and keeps each parsed file's declarations until the file changes.
+that hold it with tree-sitter, and keeps each parsed file's declarations until the file changes,
+for the 5,000 files used most recently. A search's hits are reused for 30 seconds while HEAD stays
+put. Files are parsed one at a time, yielding to the event loop between them.
 It needs no build and no index of the whole worktree, which is why it answers in a fresh worktree
 straight away. It does not resolve imports, so every answer is marked **Approximate**, with the
 reason in the marker's tooltip. Several declarations with the same name come back as a list.
@@ -38,6 +42,11 @@ waits for one answer, and the server already holds the open documents. While a s
 or loading the project, and whenever it finds nothing, the page gets the tier 1 answer, marked
 approximate, with the reason.
 
+Every file is checked by its real path, links resolved, before Codeitoris reads it or hands it to
+the language server. A file that resolves outside the session's folder is refused. So is any
+place the language server names outside that folder: it is dropped unread. A place inside a
+library jar shows only the file's name.
+
 A repository whose Gradle import fails gets tier 1 only, and the page says why. Codeitoris does
 not start that server again for 10 minutes, or until someone presses **Try again** on the
 Codeitoris page.
@@ -46,14 +55,22 @@ Codeitoris page.
 
 Each person sets it on the Codeitoris page, under **Code intelligence**:
 
-- **Language servers at once**: 0 to 4, default 2. Asking in one more repository stops the server
-  used longest ago, and waits for it to exit before the new one starts, so memory never holds one
-  more than the limit. Zero leaves tier 1 only.
+- **Language servers at once**: 0 to 4, default 2. While the limit is in use, a repository
+  without a server gets tier 1 answers, and the reason names the servers in the way. A new server
+  starts once one of them has sat unused for the idle time, or someone stops it on this page. So
+  two repositories asked in turn never restart a server on every request. Lowering the limit
+  stops the servers used longest ago at once. Zero leaves tier 1 only.
 - **Stop an unused server after**: default 10 minutes.
 
 The same section lists the servers running now with their state and memory, and stops one on
-request. The setting lives in `codeitoris-code-intel.json` in the server's state folder. When the
-environment server shuts down, it stops every language server it started.
+request. Memory there counts the server and every process it started. The setting lives in
+`codeitoris-code-intel.json` in the server's state folder.
+
+When the environment server shuts down, it stops every language server it started, killing the
+whole process tree of one that does not exit within 5 seconds. Each running server also has a
+file in `~/.codeitoris/language-servers/running/`. If the environment server crashes, the next
+one to start stops the servers left behind. It only does that when the server that started them
+is gone and the process still has the command line it was given, so a reused process id is safe.
 
 ## Which language server
 
@@ -93,8 +110,15 @@ and, without it, answers by name only and says so on the Codeitoris page.
 
 A server inside WSL looks in the Linux home folder, so it needs the Linux archive there.
 
+Before each start, Codeitoris checks the SHA-256 of `bin/intellij-server` against the value it
+pins for the platform, taken from the archives above. A different file is refused with a message
+on the page, and the repository gets tier 1 answers.
+
 The project still has to build: the import runs the repository's Gradle build, which needs the
-Maven credentials and JDK it always needs.
+Maven credentials and JDK it always needs. The server gets only `PATH`, `JAVA_HOME`,
+`GRADLE_USER_HOME`, the home and temp folders, and the few Windows variables Java needs, and none
+of the environment server's tokens. So Maven credentials have to live in
+`~/.gradle/gradle.properties`, not in environment variables.
 
 ## Measured
 
@@ -112,7 +136,7 @@ which stays alive for Gradle's own idle time.
 The server's heap is capped at 2 GB by its own `intellij-server.exe.vmoptions`; the rest of the
 peak is code cache and native memory while it indexes. Two servers settle at about 2.4 GB
 together; on a laptop that also runs a game client, a limit of 1 is the safer choice. On the plugin repo, a CrystalCore class resolves
-into the library's sources jar, which the page shows as outside the folder.
+into the library's sources jar, which the page shows by its file name.
 
 Once a server was ready, a definition took 30 to 700 ms, a hover 30 to 500 ms, and find usages
 40 ms to 6 s, the slow ones being types used in hundreds of places.

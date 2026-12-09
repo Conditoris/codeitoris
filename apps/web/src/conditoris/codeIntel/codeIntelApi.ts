@@ -16,11 +16,11 @@ const decodeLocations = decodeWith(Schema.decodeUnknownSync(LocationsAnswer));
 const decodeHover = decodeWith(Schema.decodeUnknownSync(HoverAnswer));
 const decodeStatus = decodeWith(Schema.decodeUnknownSync(CodeIntelStatus));
 
-export const findDefinition = (request: CodeIntelRequest) =>
-  send("POST", `${PREFIX}/definition`, request).then(decodeLocations);
+export const findDefinition = (request: CodeIntelRequest, signal?: AbortSignal) =>
+  send("POST", `${PREFIX}/definition`, request, undefined, signal).then(decodeLocations);
 
-export const findReferences = (request: CodeIntelRequest) =>
-  send("POST", `${PREFIX}/references`, request).then(decodeLocations);
+export const findReferences = (request: CodeIntelRequest, signal?: AbortSignal) =>
+  send("POST", `${PREFIX}/references`, request, undefined, signal).then(decodeLocations);
 
 export const describeSymbol = (request: CodeIntelRequest) =>
   send("POST", `${PREFIX}/hover`, request).then(decodeHover);

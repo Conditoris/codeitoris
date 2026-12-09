@@ -38,32 +38,62 @@ function indexOfBytes(haystack: Uint8Array, needle: Uint8Array): number {
   return -1;
 }
 
-/** Splits framed messages out of a byte stream, keeping any partial frame for the next chunk. */
+// Past this, a frame is skipped unread: no answer the page asks for comes near it.
+const MAX_FRAME_BYTES = 32 * 1024 * 1024;
+const MAX_HEADER_BYTES = 8 * 1024;
+
+const concatBytes = (parts: ReadonlyArray<Uint8Array>, length: number) => {
+  const out = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+};
+
+/**
+ * Splits framed messages out of a byte stream. A body is collected as a list of chunks and joined
+ * once, so a large frame costs one copy however many chunks it arrives in.
+ */
 export function createFrameReader(onMessage: (message: unknown) => void) {
-  let buffer: Uint8Array = new Uint8Array(0);
+  let header: Uint8Array = new Uint8Array(0);
+  let body: { length: number; have: number; readonly parts: Uint8Array[] | null } | null = null;
   return (chunk: Uint8Array) => {
-    const joined = new Uint8Array(buffer.length + chunk.length);
-    joined.set(buffer);
-    joined.set(chunk, buffer.length);
-    buffer = joined;
-    for (;;) {
-      const headerEnd = indexOfBytes(buffer, HEADER_END);
-      if (headerEnd === -1) return;
-      const header = decoder.decode(buffer.subarray(0, headerEnd));
-      const length = Number(/content-length:\s*(\d+)/i.exec(header)?.[1] ?? Number.NaN);
-      const bodyStart = headerEnd + HEADER_END.length;
-      if (Number.isNaN(length)) {
-        buffer = buffer.subarray(bodyStart);
+    let data = chunk;
+    while (data.length > 0) {
+      if (body !== null) {
+        const take = Math.min(data.length, body.length - body.have);
+        body.parts?.push(data.subarray(0, take));
+        body.have += take;
+        data = data.subarray(take);
+        if (body.have < body.length) return;
+        const parts = body.parts;
+        const length = body.length;
+        body = null;
+        if (parts === null) continue;
+        try {
+          onMessage(JSON.parse(decoder.decode(concatBytes(parts, length))));
+        } catch {
+          // A frame that is not JSON is the server's bug; the next frame still parses.
+        }
         continue;
       }
-      if (buffer.length < bodyStart + length) return;
-      const body = decoder.decode(buffer.subarray(bodyStart, bodyStart + length));
-      buffer = buffer.slice(bodyStart + length);
-      try {
-        onMessage(JSON.parse(body));
-      } catch {
-        // A frame that is not JSON is the server's bug; the next frame still parses.
+      const joined =
+        header.length === 0 ? data : concatBytes([header, data], header.length + data.length);
+      const headerEnd = indexOfBytes(joined, HEADER_END);
+      if (headerEnd === -1) {
+        // Without an end in sight this is not a header; keep only what could start one.
+        header = joined.length > MAX_HEADER_BYTES ? joined.slice(-HEADER_END.length) : joined;
+        return;
       }
+      header = new Uint8Array(0);
+      const text = decoder.decode(joined.subarray(0, headerEnd));
+      const length = Number(/content-length:\s*(\d+)/i.exec(text)?.[1] ?? Number.NaN);
+      data = joined.subarray(headerEnd + HEADER_END.length);
+      // A frame with no body holds no message.
+      if (Number.isNaN(length) || length === 0) continue;
+      body = { length, have: 0, parts: length > MAX_FRAME_BYTES ? null : [] };
     }
   };
 }

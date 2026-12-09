@@ -271,11 +271,6 @@ export default function CodeView(props: CodeViewProps) {
   useLayoutEffect(() => {
     latest.current = props;
   });
-  const intel = useRef({
-    get current(): CodeIntelHandlers | null {
-      return latest.current.intel;
-    },
-  });
   const handlers = useRef<Handlers>({
     onEdit: (id) => latest.current.onEdit(id),
     onRemove: (id) => latest.current.onRemove(id),
@@ -294,7 +289,7 @@ export default function CodeView(props: CodeViewProps) {
       language.current.of([]),
       diff.current.of(diffAgainst(latest.current.original)),
       marksField(handlers),
-      codeIntel(intel.current),
+      codeIntel(() => latest.current.intel),
       keymap.of([
         {
           key: "Alt-Enter",
@@ -365,6 +360,11 @@ export default function CodeView(props: CodeViewProps) {
   }, [props.marks]);
 
   return (
-    <div ref={host} data-code-view="" className="flex min-h-0 flex-1 flex-col overflow-hidden" />
+    <div
+      ref={host}
+      data-code-view=""
+      data-claims-mod-b={props.intel === null ? undefined : ""}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+    />
   );
 }

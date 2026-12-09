@@ -13,6 +13,8 @@ export interface CodeIntelHandlers {
   readonly describe: (spot: CodeSpot) => Promise<HoverAnswer | null>;
   readonly goToDefinition: (spot: CodeSpot) => void;
   readonly findReferences: (spot: CodeSpot) => void;
+  /** The document changed, so answers about its old text are stale. */
+  readonly changed: () => void;
 }
 
 const IDENTIFIER = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
@@ -88,10 +90,11 @@ const quickDoc = StateField.define<Tooltip | null>({
  * Go to declaration (Ctrl+B or Ctrl+click), quick documentation (Ctrl+Q, F1 on macOS, or hover)
  * and find usages (Alt+F7), as IntelliJ binds them. `Mod` is Cmd on macOS.
  */
-export function codeIntel(handlers: { readonly current: CodeIntelHandlers | null }): Extension {
+export function codeIntel(handlersNow: () => CodeIntelHandlers | null): Extension {
   const at = (view: EditorView, pos: number) => {
     const spot = spotAt(view.state, pos);
-    return spot === null || handlers.current === null ? null : { spot, run: handlers.current };
+    const run = handlersNow();
+    return spot === null || run === null ? null : { spot, run };
   };
   const atCursor = (view: EditorView) => at(view, view.state.selection.main.head);
 
@@ -118,6 +121,9 @@ export function codeIntel(handlers: { readonly current: CodeIntelHandlers | null
 
   return [
     quickDoc,
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) handlersNow()?.changed();
+    }),
     hoverTooltip(
       async (view, pos) => {
         const found = at(view, pos);

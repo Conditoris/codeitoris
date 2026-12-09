@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads files and runs git grep directly; see grammars.ts.
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off -- reads files and runs git grep directly; see grammars.ts.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -8,6 +8,7 @@ import type { Node } from "web-tree-sitter";
 
 import { unsetInheritedRepositoryEnv } from "../../vcs/VcsProcess.ts";
 import type { GrammarName, ParserSource } from "./grammars.ts";
+import { LruMap } from "./lruMap.ts";
 
 export interface Declaration {
   readonly name: string;
@@ -140,6 +141,12 @@ const MAX_REFERENCES = 300;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const GREP_TIMEOUT_MS = 10_000;
 const GREP_OUTPUT_BYTES = 16 * 1024 * 1024;
+const CACHED_FILES = 5_000;
+const CACHED_GREPS = 200;
+const CACHED_FOLDERS = 100;
+// A file created since a search holds the word only shows up once that search's cache entry
+// ages out. A commit or checkout clears it at once, since the entry is keyed by HEAD.
+const GREP_FRESH_MS = 30_000;
 // Kotlin and Java keywords that start a declaration. A line holding the word and one of these is
 // where a declaration most likely is.
 const DECLARING_LINE =
@@ -244,29 +251,51 @@ export interface Tier1Definition extends Declaration {
  * `git grep`, so a fresh worktree answers without indexing all of it first. Each parsed file's
  * declarations stay cached until the file changes on disk.
  */
-export function createSymbolIndex(parsers: ParserSource, platform: NodeJS.Platform) {
+export function createSymbolIndex(
+  parsers: ParserSource,
+  platform: NodeJS.Platform,
+  now: () => number = Date.now,
+) {
   const env = gitEnv(platform);
-  const files = new Map<string, CachedFile>();
-  const repositoryChecks = new Map<string, Promise<boolean>>();
+  const files = new LruMap<string, CachedFile>(CACHED_FILES);
+  const greps = new LruMap<
+    string,
+    { readonly head: string; readonly at: number; readonly hits: GrepHit[] }
+  >(CACHED_GREPS);
+  const repositoryChecks = new LruMap<string, Promise<boolean>>(CACHED_FOLDERS);
+
+  const git = (folder: string, args: ReadonlyArray<string>) =>
+    new Promise<string | null>((resolve) => {
+      NodeChildProcess.execFile(
+        "git",
+        [...args],
+        { cwd: folder, env, windowsHide: true },
+        (error, stdout) => resolve(error === null ? stdout.trim() : null),
+      );
+    });
 
   const isRepository = (folder: string) => {
     let check = repositoryChecks.get(folder);
     if (check === undefined) {
-      check = new Promise<boolean>((resolve) => {
-        NodeChildProcess.execFile(
-          "git",
-          ["rev-parse", "--is-inside-work-tree"],
-          {
-            cwd: folder,
-            env,
-            windowsHide: true,
-          },
-          (error, stdout) => resolve(error === null && stdout.trim() === "true"),
-        );
-      });
+      check = git(folder, ["rev-parse", "--is-inside-work-tree"]).then((out) => out === "true");
       repositoryChecks.set(folder, check);
     }
     return check;
+  };
+
+  /** `git grep` hits for the word, reused while HEAD stays put and the answer is fresh. */
+  const hitsFor = async (folder: string, word: string) => {
+    const inRepository = await isRepository(folder);
+    if (!inRepository) return grepWord(folder, word, false, env);
+    const head = (await git(folder, ["rev-parse", "HEAD"])) ?? "";
+    const key = `${folder}\0${word}`;
+    const cached = greps.get(key);
+    if (cached !== undefined && cached.head === head && now() - cached.at < GREP_FRESH_MS) {
+      return cached.hits;
+    }
+    const hits = await grepWord(folder, word, true, env);
+    greps.set(key, { head, at: now(), hits });
+    return hits;
   };
 
   const declarationsIn = async (absolute: string): Promise<ReadonlyArray<Declaration>> => {
@@ -299,7 +328,7 @@ export function createSymbolIndex(parsers: ParserSource, platform: NodeJS.Platfo
     fromPath: string | null,
   ): Promise<{ readonly found: ReadonlyArray<Tier1Definition>; readonly truncated: boolean }> => {
     if (!IDENTIFIER.test(word)) return { found: [], truncated: false };
-    const hits = await grepWord(folder, word, await isRepository(folder), env);
+    const hits = await hitsFor(folder, word);
     const declaring = new Set(
       hits.filter((hit) => DECLARING_LINE.test(hit.text)).map((hit) => hit.path),
     );
@@ -311,23 +340,24 @@ export function createSymbolIndex(parsers: ParserSource, platform: NodeJS.Platfo
       (a, b) => Number(b === fromPath) - Number(a === fromPath) || a.localeCompare(b),
     );
     const parsed = ordered.slice(0, MAX_PARSED_FILES);
-    const perFile = await Promise.all(
-      parsed.map(async (path) =>
-        (await declarationsIn(NodePath.join(folder, path)))
-          .filter((declaration) => declaration.name === word)
-          .map((declaration) => ({ ...declaration, path })),
-      ),
-    );
+    const found: Tier1Definition[] = [];
+    // One file at a time, yielding between them, so a word in many files never holds the event
+    // loop for the whole batch.
+    for (const path of parsed) {
+      const declarations = await declarationsIn(NodePath.join(folder, path));
+      for (const declaration of declarations) {
+        if (declaration.name === word) found.push({ ...declaration, path });
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
     const typeFirst = /^\p{Lu}/u.test(word);
-    const found = perFile
-      .flat()
-      .toSorted(
-        (a, b) =>
-          (typeFirst ? Number(isType(b.kind)) - Number(isType(a.kind)) : 0) ||
-          Number(b.path === fromPath) - Number(a.path === fromPath) ||
-          a.path.localeCompare(b.path) ||
-          a.line - b.line,
-      );
+    found.sort(
+      (a, b) =>
+        (typeFirst ? Number(isType(b.kind)) - Number(isType(a.kind)) : 0) ||
+        Number(b.path === fromPath) - Number(a.path === fromPath) ||
+        a.path.localeCompare(b.path) ||
+        a.line - b.line,
+    );
     return { found, truncated: ordered.length > parsed.length };
   };
 
@@ -336,7 +366,7 @@ export function createSymbolIndex(parsers: ParserSource, platform: NodeJS.Platfo
     word: string,
   ): Promise<{ readonly found: ReadonlyArray<CodeLocation>; readonly truncated: boolean }> => {
     if (!IDENTIFIER.test(word)) return { found: [], truncated: false };
-    const hits = await grepWord(folder, word, await isRepository(folder), env);
+    const hits = await hitsFor(folder, word);
     return {
       found: hits.slice(0, MAX_REFERENCES).map((hit) => ({
         path: hit.path,

@@ -55,6 +55,7 @@ export function send(
   path: string,
   body?: unknown,
   query?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -68,6 +69,7 @@ export function send(
       if (response.status >= 400) return yield* apiError(response.status, json);
       return json;
     }).pipe(Effect.provide(PrimaryEnvironmentHttpLayer.layer)),
+    signal === undefined ? undefined : { signal },
   );
 }
 

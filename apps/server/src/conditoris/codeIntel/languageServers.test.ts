@@ -8,7 +8,7 @@ import type { CodeIntelSettings } from "@conditoris/client/codeIntel";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createFrameReader, frame } from "./jsonRpc.ts";
-import { LanguageServerPool, NotReadyError } from "./languageServers.ts";
+import { LanguageServerPool, NotReadyError, serverEnv } from "./languageServers.ts";
 
 interface FakeOptions {
   /** What the server says once its import finishes. */
@@ -23,7 +23,8 @@ function fakeServer(log: string[], name: string, options: FakeOptions = {}) {
     stdin,
     stdout,
     stderr: new NodeStream.PassThrough(),
-    pid: 4242,
+    // No pid, so the pool never signals a real process group on its behalf.
+    pid: undefined,
     exitCode: null as number | null,
     signalCode: null,
     kill: () => exit(),
@@ -66,7 +67,7 @@ function fakeServer(log: string[], name: string, options: FakeOptions = {}) {
   return child as unknown as NodeChildProcess.ChildProcess;
 }
 
-function makePool(settings: CodeIntelSettings, options: FakeOptions = {}) {
+function makePool(settings: CodeIntelSettings, options: FakeOptions = {}, minuteMs = 50) {
   const log: string[] = [];
   // The pool names a server's folder by a hash of its repository, which tells the fake its name.
   const roots = new Map(
@@ -82,6 +83,9 @@ function makePool(settings: CodeIntelSettings, options: FakeOptions = {}) {
     systemDir: "unused",
     settings: () => settings,
     platform: "linux",
+    arch: "x64",
+    env: {},
+    checkExecutable: async () => null,
     spawnServer: (_executable, args) => {
       const hash = args
         .find((arg) => arg.startsWith("--system-path="))!
@@ -96,7 +100,7 @@ function makePool(settings: CodeIntelSettings, options: FakeOptions = {}) {
       return child;
     },
     measureMemory: async () => 1000,
-    timing: { quietReadyMs: 10, minuteMs: 50 },
+    timing: { quietReadyMs: 10, minuteMs },
   });
   const ask = (root: string) =>
     pool.definition(root, `/${root}/A.kt`, "class A", { line: 0, character: 6 });
@@ -116,15 +120,42 @@ describe("LanguageServerPool", () => {
     await pool.stopAll();
   });
 
-  it("stops the server used longest ago before it starts one past the limit", async () => {
-    const { pool, log, ask, peak } = makePool({ maxServers: 1, idleMinutes: 10 });
+  it("keeps a full pool's server until it sits unused, then starts the next one", async () => {
+    const { pool, log, ask, peak } = makePool({ maxServers: 1, idleMinutes: 1 }, {}, 400);
     await ask("one").catch(() => {});
     await until(() => pool.views()[0]?.state === "ready");
+    await expect(ask("two")).rejects.toThrow("Your limit of 1 language server is in use by one.");
+    await expect(ask("one")).resolves.toHaveLength(1);
+    expect(log).toEqual(["spawn one"]);
+    await until(() => log.includes("exit one"));
     await ask("two").catch(() => {});
-    await until(() => pool.views().some((view) => view.root === "two"));
+    await until(() => log.includes("spawn two"));
     expect(log).toEqual(["spawn one", "exit one", "spawn two"]);
     expect(peak()).toBe(1);
     await pool.stopAll();
+  });
+
+  it("refuses to run a server that fails its checksum", async () => {
+    let spawned = false;
+    const refusing = new LanguageServerPool({
+      executable: () => "intellij-server",
+      systemDir: "unused",
+      settings: () => ({ maxServers: 1, idleMinutes: 10 }),
+      platform: "linux",
+      arch: "x64",
+      env: {},
+      checkExecutable: async () => "Not the pinned build.",
+      spawnServer: () => {
+        spawned = true;
+        throw new Error("spawned");
+      },
+    });
+    const ask = () => refusing.definition("one", "/one/A.kt", "class A", { line: 0, character: 6 });
+    await ask().catch(() => {});
+    await until(() => refusing.views()[0]?.state === "failed");
+    await expect(ask()).rejects.toThrow("Not the pinned build.");
+    expect(spawned).toBe(false);
+    await refusing.stopAll();
   });
 
   it("stops a server that sat unused for the idle time", async () => {
@@ -168,5 +199,31 @@ describe("LanguageServerPool", () => {
     await ask("three").catch(() => {});
     await pool.stopAll();
     expect(alive.size).toBe(0);
+  });
+});
+
+describe("serverEnv", () => {
+  const host = {
+    Path: "C:/bin",
+    JAVA_HOME: "C:/jdk",
+    USERPROFILE: "C:/Users/sample",
+    GITHUB_TOKEN: "secret",
+    CODEITORIS_BACKEND_TOKEN: "secret",
+  };
+
+  it("keeps what the server needs and drops tokens", () => {
+    expect(serverEnv(host, "win32")).toEqual({
+      Path: "C:/bin",
+      JAVA_HOME: "C:/jdk",
+      USERPROFILE: "C:/Users/sample",
+    });
+  });
+
+  it("matches names exactly outside Windows", () => {
+    expect(serverEnv({ ...host, PATH: "/usr/bin" }, "linux")).toEqual({
+      PATH: "/usr/bin",
+      JAVA_HOME: "C:/jdk",
+      USERPROFILE: "C:/Users/sample",
+    });
   });
 });

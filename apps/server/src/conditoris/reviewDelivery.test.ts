@@ -57,4 +57,48 @@ describe("makeReviewDelivery", () => {
       ]);
     }),
   );
+
+  effectIt.live("claims a submitted review, sends it to the thread, then clears the draft", () =>
+    Effect.gen(function* () {
+      const requests: string[] = [];
+      const sent: Array<{ readonly threadId: string; readonly commandId: string }> = [];
+      const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        requests.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
+        if (init?.method === "POST" || init?.method === "DELETE") return json({});
+        return json({
+          sessionId: "session-1",
+          state: "submitted",
+          submissionId: "sub-1",
+          machine: "laptop",
+          files: [],
+        });
+      };
+      const threads = {
+        sendToThread: (message: { threadId: string; commandId: string }) =>
+          Effect.sync(
+            () => void sent.push({ threadId: message.threadId, commandId: message.commandId }),
+          ),
+      } as unknown as ThreadManagementService.ThreadManagementService["Service"];
+      const deliver = makeReviewDelivery({
+        cache: null,
+        threadIn: () =>
+          Effect.succeed({ id: ThreadId.make("thread-1"), projectId: ProjectId.make("project-1") }),
+        threads,
+      });
+
+      yield* deliver({ baseUrl: new URL("https://backend.example.com"), fetch }, view).pipe(
+        Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+      );
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.threadId).toBe("thread-1");
+      expect(sent[0]?.commandId).toContain("sub-1");
+      expect(requests).toEqual([
+        "GET /v1/sessions/session-1/review",
+        "POST /v1/sessions/session-1/review/claim?submission=sub-1",
+        "DELETE /v1/sessions/session-1/review?submission=sub-1",
+      ]);
+    }),
+  );
 });
