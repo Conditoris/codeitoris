@@ -21,10 +21,12 @@ import {
   drawSelection,
   highlightActiveLine,
 } from "@codemirror/view";
+import { unifiedMergeView } from "@codemirror/merge";
 import { tags } from "@lezer/highlight";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 import "./codeView.css";
+import { codeIntel, type CodeIntelHandlers } from "../codeIntel/codeIntelExtension";
 import { isLangFile, languageOf } from "./languages";
 import { TAG_PATTERN } from "./minimessage";
 
@@ -56,6 +58,10 @@ export interface CodeViewProps {
   readonly onRemove: (id: string) => void;
   readonly onSelection: (range: LineRange) => void;
   readonly onCursorLine: (text: string) => void;
+  /** The file as the last commit has it. Set, the view shows the change against it. */
+  readonly original: string | null;
+  /** Go-to-definition, hover and find references. Null turns them off. */
+  readonly intel: CodeIntelHandlers | null;
 }
 
 const highlight = HighlightStyle.define([
@@ -232,6 +238,16 @@ const miniMessageTags = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
+const diffAgainst = (original: string | null): Extension =>
+  original === null
+    ? []
+    : unifiedMergeView({
+        original,
+        mergeControls: false,
+        gutter: true,
+        syntaxHighlightDeletions: false,
+      });
+
 const linesOfSelection = (state: EditorState): LineRange => {
   const range = state.selection.main;
   const start = state.doc.lineAt(range.from);
@@ -249,6 +265,7 @@ export default function CodeView(props: CodeViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
+  const diff = useRef(new Compartment());
   const latest = useRef(props);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- CodeMirror calls back long after render, so it reads the newest props through this ref.
   useLayoutEffect(() => {
@@ -270,7 +287,9 @@ export default function CodeView(props: CodeViewProps) {
       EditorView.contentAttributes.of({ "aria-label": `Contents of ${latest.current.path}` }),
       syntaxHighlighting(highlight),
       language.current.of([]),
+      diff.current.of(diffAgainst(latest.current.original)),
       marksField(handlers),
+      codeIntel(() => latest.current.intel),
       keymap.of([
         {
           key: "Alt-Enter",
@@ -316,6 +335,11 @@ export default function CodeView(props: CodeViewProps) {
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: props.text } });
   }, [props.text]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows or hides the change against the last commit inside CodeMirror's own state.
+  useEffect(() => {
+    view.current?.dispatch({ effects: diff.current.reconfigure(diffAgainst(props.original)) });
+  }, [props.original]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves CodeMirror to the line the page asked for, once per request.
   useEffect(() => {
     const editor = view.current;
@@ -336,6 +360,11 @@ export default function CodeView(props: CodeViewProps) {
   }, [props.marks]);
 
   return (
-    <div ref={host} data-code-view="" className="flex min-h-0 flex-1 flex-col overflow-hidden" />
+    <div
+      ref={host}
+      data-code-view=""
+      data-claims-mod-b={props.intel === null ? undefined : ""}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+    />
   );
 }

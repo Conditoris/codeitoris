@@ -9,6 +9,12 @@ import {
   SignInReturnAddress,
   StartSignInRequest,
 } from "@conditoris/client/localApi";
+import {
+  CodeIntelRequest,
+  CodeIntelSettings,
+  MAX_IDLE_MINUTES,
+  MAX_LANGUAGE_SERVERS,
+} from "@conditoris/client/codeIntel";
 import { CacheRequest, PlaceRequest } from "@conditoris/client/corrections";
 import { type BackendError, isBackendProblem, isSessionEnded } from "@conditoris/client/problem";
 import {
@@ -36,6 +42,8 @@ import {
   failEnvironmentScopeRequired,
 } from "../auth/http.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { git } from "./backendSessionOpen.ts";
+import { type CodeIntel, CodeIntelService } from "./codeIntel/codeIntel.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 import { makeFolderRepos } from "./folderRepos.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
@@ -562,6 +570,153 @@ const reviewCacheRoute = (cache: ReviewCache | null) =>
     }),
   );
 
+const noCodeIntel = () =>
+  problem(
+    503,
+    "codeitoris.no-code-intel",
+    "This server has no state folder for code intelligence.",
+  );
+
+/** Go-to-definition, hover and find references for a spot in a session's file. */
+const codeIntelRoute = (
+  path: "/code-intel/definition" | "/code-intel/hover" | "/code-intel/references",
+  codeIntel: CodeIntel | null,
+  diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
+  projects: Option.Option<ProjectService.ProjectService["Service"]>,
+  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+) =>
+  route(
+    "POST",
+    path,
+    AuthFilesystemReadScope,
+    Effect.gen(function* () {
+      if (codeIntel === null) return noCodeIntel();
+      const body = yield* jsonBody(CodeIntelRequest);
+      if (body._tag === "None") {
+        return problem(
+          400,
+          "codeitoris.bad-request",
+          "Send the folder, the position and the word.",
+        );
+      }
+      const pathService = yield* Path.Path.pipe(Effect.provide(diskContext));
+      if (
+        !(yield* isKnownFolder(body.value.folder, pathService, projects, isManagedWorktreePath))
+      ) {
+        return unknownFolder();
+      }
+      const request = body.value;
+      const answer = yield* Effect.promise((): Promise<unknown> =>
+        path === "/code-intel/hover"
+          ? codeIntel.hover(request)
+          : path === "/code-intel/definition"
+            ? codeIntel.definition(request)
+            : codeIntel.references(request),
+      );
+      return HttpServerResponse.jsonUnsafe(answer, { headers: NO_STORE });
+    }),
+  );
+
+const codeIntelStatusRoute = (codeIntel: CodeIntel | null) =>
+  route(
+    "GET",
+    "/code-intel/status",
+    AuthOrchestrationReadScope,
+    Effect.sync(() =>
+      codeIntel === null
+        ? noCodeIntel()
+        : HttpServerResponse.jsonUnsafe(codeIntel.status(), { headers: NO_STORE }),
+    ),
+  );
+
+const codeIntelSettingsRoute = (codeIntel: CodeIntel | null) =>
+  route(
+    "POST",
+    "/code-intel/settings",
+    AuthSettingsWriteScope,
+    Effect.gen(function* () {
+      if (codeIntel === null) return noCodeIntel();
+      const body = yield* jsonBody(CodeIntelSettings);
+      if (body._tag === "None") {
+        return problem(
+          400,
+          "codeitoris.bad-request",
+          `Send {"maxServers": 0 to ${MAX_LANGUAGE_SERVERS}, "idleMinutes": 1 to ${MAX_IDLE_MINUTES}}.`,
+        );
+      }
+      const settings = body.value;
+      const saved = yield* Effect.tryPromise({
+        try: () => codeIntel.saveSettings(settings),
+        catch: () => null,
+      }).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!saved) {
+        return problem(
+          500,
+          "codeitoris.settings-not-saved",
+          "The limit applies until this server restarts, but Codeitoris could not save it.",
+        );
+      }
+      return HttpServerResponse.jsonUnsafe(codeIntel.status(), { headers: NO_STORE });
+    }),
+  );
+
+const StopServerRequest = Schema.Struct({ root: Schema.String });
+
+const codeIntelStopRoute = (codeIntel: CodeIntel | null) =>
+  route(
+    "POST",
+    "/code-intel/stop",
+    AuthSettingsWriteScope,
+    Effect.gen(function* () {
+      if (codeIntel === null) return noCodeIntel();
+      const body = yield* jsonBody(StopServerRequest);
+      if (body._tag === "None") {
+        return problem(400, "codeitoris.bad-request", 'Send {"root": "..."}.');
+      }
+      const { root } = body.value;
+      yield* Effect.promise(() => codeIntel.stopServer(root));
+      return HttpServerResponse.jsonUnsafe(codeIntel.status(), { headers: NO_STORE });
+    }),
+  );
+
+/** A file as HEAD has it, for the new side of the viewer's diff. 404 for a file HEAD lacks. */
+const originalFileRoute = (
+  diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
+  projects: Option.Option<ProjectService.ProjectService["Service"]>,
+  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+) =>
+  route(
+    "GET",
+    "/worktree/original",
+    AuthFilesystemReadScope,
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const params = searchParams(request);
+      const folder = params.get("folder") ?? "";
+      const file = params.get("path") ?? "";
+      const path = yield* Path.Path.pipe(Effect.provide(diskContext));
+      if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
+        return unknownFolder();
+      }
+      const absolute = path.resolve(folder, file);
+      if (file === "" || !isInsideAny(path.dirname(absolute), [folder], path)) {
+        return problem(400, "codeitoris.bad-path", "Name a file inside the session's folder.");
+      }
+      const contents = yield* git(
+        path.dirname(absolute),
+        ["show", `HEAD:./${path.basename(absolute)}`],
+        true,
+      ).pipe(Effect.provide(diskContext));
+      if (contents === null) {
+        return problem(404, "codeitoris.not-in-head", "The last commit does not have this file.");
+      }
+      return HttpServerResponse.jsonUnsafe({ contents }, { headers: NO_STORE });
+    }),
+  );
+
 /** Whether a folder is a worktree this server made. False where the server's settings are absent. */
 const managedWorktreeCheck = Effect.gen(function* () {
   const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
@@ -583,6 +738,7 @@ export const routes = Layer.unwrap(
     const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
     const isManagedWorktreePath = yield* managedWorktreeCheck;
     const { cache } = yield* ReviewCacheService;
+    const { codeIntel } = yield* CodeIntelService;
     return Layer.mergeAll(
       statusRoute,
       setBackendRoute,
@@ -596,6 +752,13 @@ export const routes = Layer.unwrap(
       worktreeRoute(diskContext, projects, isManagedWorktreePath),
       reviewPlaceRoute(cache, diskContext, projects, isManagedWorktreePath),
       reviewCacheRoute(cache),
+      originalFileRoute(diskContext, projects, isManagedWorktreePath),
+      ...(["/code-intel/definition", "/code-intel/hover", "/code-intel/references"] as const).map(
+        (path) => codeIntelRoute(path, codeIntel, diskContext, projects, isManagedWorktreePath),
+      ),
+      codeIntelStatusRoute(codeIntel),
+      codeIntelSettingsRoute(codeIntel),
+      codeIntelStopRoute(codeIntel),
       proxyRoute,
     ).pipe(HttpRouter.provideRequest(Layer.succeed(CodeitorisConnection, connection)));
   }),

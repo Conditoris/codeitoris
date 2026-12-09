@@ -352,6 +352,10 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         // the toggle stays available everywhere else.
         return;
       }
+      // Conditoris: the code view binds Mod+B to go to declaration, as IntelliJ's Ctrl+B does.
+      if (event.target instanceof HTMLElement && event.target.closest("[data-claims-mod-b]")) {
+        return;
+      }
       if (
         !isSidebarToggleShortcut(event, keybindings, {
           readContext: () => ({
