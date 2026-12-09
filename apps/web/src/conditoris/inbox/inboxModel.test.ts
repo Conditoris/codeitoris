@@ -1,7 +1,7 @@
 import type { WaitingView } from "@conditoris/client/board";
 import { describe, expect, it } from "vite-plus/test";
 
-import { inboxOrder, waitingLine } from "./inboxModel";
+import { inboxOrder, inboxState, waitingLine } from "./inboxModel";
 
 const item = (id: string, kind: string, at?: string): WaitingView => ({
   kind,
@@ -32,5 +32,28 @@ describe("inbox", () => {
       item("c", "question", "2026-12-09T10:00:00Z"),
     ]);
     expect(ordered.map((entry) => entry.id)).toEqual(["c", "b", "a"]);
+  });
+});
+
+describe("inbox state", () => {
+  const base = { waiting: null, loadError: null, feed: "connecting", reachable: true } as const;
+
+  it("is loading until the board arrives", () => {
+    expect(inboxState(base).kind).toBe("loading");
+  });
+
+  it("is unreachable when the first read failed or the backend is down", () => {
+    expect(inboxState({ ...base, loadError: "Timed out." })).toEqual({
+      kind: "unreachable",
+      reason: "Timed out.",
+    });
+    expect(inboxState({ ...base, reachable: false }).kind).toBe("unreachable");
+  });
+
+  it("flags a list that may be stale", () => {
+    const loaded = { ...base, waiting: [], feed: "live" } as const;
+    expect(inboxState(loaded)).toEqual({ kind: "loaded", waiting: [], staleBecause: null });
+    expect(inboxState({ ...loaded, feed: "stale" }).kind).toBe("loaded");
+    expect(inboxState({ ...loaded, feed: "stale" })).not.toMatchObject({ staleBecause: null });
   });
 });

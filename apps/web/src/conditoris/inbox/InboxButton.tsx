@@ -11,7 +11,7 @@ import { useBoardStore } from "../board/boardStore";
 import { QuestionRow } from "../board/QuestionRow";
 import { useNow } from "../board/useNow";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
-import { inboxOrder, waitingLine } from "./inboxModel";
+import { inboxOrder, inboxState, waitingLine } from "./inboxModel";
 
 /**
  * The inbox in every page header: what waits on the person, answerable without leaving the page.
@@ -20,10 +20,17 @@ import { inboxOrder, waitingLine } from "./inboxModel";
 export function InboxButton() {
   const navigate = useNavigate();
   const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
-  const waiting = useBoardStore((state) => state.board?.waiting) ?? [];
+  const board = useBoardStore((state) => state.board);
+  const loadError = useBoardStore((state) => state.loadError);
+  const feed = useBoardStore((state) => state.feed);
+  const reachable = useCodeitorisStatusStore(
+    (state) => state.status?.reachability?.reachable !== false,
+  );
   const now = useNow();
   const [open, setOpen] = useState(false);
   if (!signedIn) return null;
+  const inbox = inboxState({ waiting: board?.waiting ?? null, loadError, feed, reachable });
+  const waiting = inbox.kind === "loaded" ? inbox.waiting : [];
   const line = waitingLine(waiting);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -51,39 +58,52 @@ export function InboxButton() {
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-[min(28rem,calc(100vw-2rem))]">
         <PopoverTitle>Waiting on you</PopoverTitle>
-        {waiting.length === 0 ? (
+        {inbox.kind === "loading" ? (
+          <p role="status" className="mt-2 text-sm text-muted-foreground">
+            Loading what waits on you.
+          </p>
+        ) : inbox.kind === "unreachable" ? (
           <p className="mt-2 text-sm text-muted-foreground">
-            Nothing right now. Agents' questions and handoffs land here.
+            {inbox.reason} Questions and handoffs show here once it's back.
+          </p>
+        ) : waiting.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {inbox.staleBecause ?? "Nothing right now. Agents' questions and handoffs land here."}
           </p>
         ) : (
-          <ul className="mt-2 flex max-h-96 flex-col overflow-y-auto">
-            {inboxOrder(waiting).map((item) => (
-              <li key={`${item.kind}:${item.id}`} className="border-t py-3 first:border-t-0">
-                {item.kind === "question" ? (
-                  <QuestionRow item={item} now={now} />
-                ) : (
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 flex-col">
-                      <span className="text-sm">
-                        {item.from}'s agent offers a handoff: {item.text}
-                      </span>
-                      <span className="text-xs text-muted-foreground">{item.taskTitle}</span>
+          <>
+            {inbox.staleBecause === null ? null : (
+              <p className="mt-2 text-xs text-muted-foreground">{inbox.staleBecause}</p>
+            )}
+            <ul className="mt-2 flex max-h-96 flex-col overflow-y-auto">
+              {inboxOrder(waiting).map((item) => (
+                <li key={`${item.kind}:${item.id}`} className="border-t py-3 first:border-t-0">
+                  {item.kind === "question" ? (
+                    <QuestionRow item={item} now={now} />
+                  ) : (
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 flex-col">
+                        <span className="text-sm">
+                          {item.from}'s agent offers a handoff: {item.text}
+                        </span>
+                        <span className="text-xs text-muted-foreground">{item.taskTitle}</span>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setOpen(false);
+                          void navigate({ to: "/board", search: { task: item.taskId } });
+                        }}
+                      >
+                        Open task
+                      </Button>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setOpen(false);
-                        void navigate({ to: "/board", search: { task: item.taskId } });
-                      }}
-                    >
-                      Open task
-                    </Button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </PopoverPopup>
     </Popover>

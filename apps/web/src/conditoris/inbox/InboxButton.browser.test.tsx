@@ -37,3 +37,39 @@ describe("inbox button", () => {
     await expect.element(page.getByRole("textbox", { name: "Answer Ada's agent" })).toBeVisible();
   });
 });
+
+describe("inbox button without a list", () => {
+  const signIn = (reachable: boolean) =>
+    useCodeitorisStatusStore.setState({
+      status: {
+        account: { state: "signed-in" },
+        reachability: { reachable },
+      } as unknown as CodeitorisStatus,
+    });
+
+  it("says it is loading before the board arrives", async () => {
+    signIn(true);
+    useBoardStore.setState({ board: null, loadError: null });
+    await using _screen = await render(<InboxButton />);
+    await page.getByRole("button", { name: "Inbox, nothing waiting" }).click();
+    await expect.element(page.getByText("Loading what waits on you.")).toBeVisible();
+    await expect.element(page.getByText(/Nothing right now/)).not.toBeInTheDocument();
+  });
+
+  it("says the backend is unreachable instead of claiming nothing waits", async () => {
+    signIn(false);
+    useBoardStore.setState({ board: null, loadError: null });
+    await using _screen = await render(<InboxButton />);
+    await page.getByRole("button", { name: "Inbox, nothing waiting" }).click();
+    await expect.element(page.getByText(/can't reach your team's backend/)).toBeVisible();
+    await expect.element(page.getByText(/Nothing right now/)).not.toBeInTheDocument();
+  });
+
+  it("marks a list that may be out of date", async () => {
+    signIn(false);
+    useBoardStore.setState({ board: { waiting: [], mine: [], team: [] }, loadError: null });
+    await using _screen = await render(<InboxButton />);
+    await page.getByRole("button", { name: "Inbox, nothing waiting" }).click();
+    await expect.element(page.getByText(/may be out of date/)).toBeVisible();
+  });
+});
