@@ -271,17 +271,22 @@ accepts one, but the composer never passes it.
 | `apps/web/src/components/ChatView.tsx`            | The plan puts the get-started list on the new-chat screen, and the draft hero has no slot below the composer.            | When the draft hero shows no composer notice, renders `<DraftGetStarted />` (`apps/web/src/conditoris/tickets/DraftGetStarted.tsx`) below the composer, out of flow like the notices. |
 | `apps/web/src/components/chat/useComposerSend.ts` | A thread started from a ticket opens its worktree on Linear's branch, and only the composer's send creates the worktree. | The `prepareWorktree` request spreads `ticketWorktreeBranch(draftId)` (`apps/web/src/conditoris/tickets/ticketBranches.ts`), which is empty for any draft a ticket did not start.     |
 
-## Ask bar
+## Ask bar and inbox
 
 The ask dialog (`apps/web/src/conditoris/ask/`) sends `POST /v1/ask` through the proxy. It is
 mounted once from `ConditorisNav` with its shortcut, `mod+/`, because upstream binds `mod+k` to the
 command palette. The shortcut is not one of upstream's keybinding commands, so the fork patches no
 keybinding files and Settings does not list it. Every page header gets a button that opens it.
 
-| File                                              | Why                                          | Patch                                                                                                    |
-| ------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/WorkspacePageHeader.tsx` | Every page but a chat draws its header here. | Renders `<AskBarButton />` (`apps/web/src/conditoris/ask/AskBarButton.tsx`) after the header's children. |
-| `apps/web/src/components/chat/ChatHeader.tsx`     | A chat draws its own header.                 | Renders `<AskBarButton />` after the guest share indicator.                                              |
+Beside it, every page header shows the inbox: the questions and handoffs waiting on the person,
+from the board's `waiting` list, with questions answerable in place. While something waits, the
+trigger says what, so it is the page's banner too. Pending actions, lease extensions and
+second-confirmer waits join it once the backend has routes for them.
+
+| File                                              | Why                                          | Patch                                                                                                                             |
+| ------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/WorkspacePageHeader.tsx` | Every page but a chat draws its header here. | Renders `<HeaderActions />` (`apps/web/src/conditoris/HeaderActions.tsx`: the inbox and the ask bar) after the header's children. |
+| `apps/web/src/components/chat/ChatHeader.tsx`     | A chat draws its own header.                 | Renders `<HeaderActions />` after the guest share indicator.                                                                      |
 
 ## Reviews
 
@@ -325,6 +330,50 @@ never to keys typed into a field, the composer or a terminal. Where its keys col
 | Ctrl+Shift+F   | Find in Path             | Upstream's project search, which does the same            | Upstream                                         |
 | Ctrl+K         | Commit                   | Upstream's command palette                                | Upstream; agents commit                          |
 | Ctrl+Tab       | Switcher                 | The browser and the system switching tabs                 | The browser                                      |
+
+## Look
+
+Codeitoris uses Geist and Geist Mono, a grey sidebar and a teal primary, in light and dark
+(`apps/web/src/conditoris/look/`). The stylesheet sets upstream's output tokens again: the two
+font variables, `--primary`, `--message-action` and its variants, `--ring`, and the `--sidebar`
+family, on `:root:root:root` and on the sidebar element. That outranks upstream's root rules and
+the `html[data-theme-id]` block a theme feeds, so the look holds under every theme in Appearance.
+No component gets a class for the look. Fonts have no `!important`: a font picked in Appearance is
+an inline style on the root and wins.
+
+A theme still owns the page background, cards and text. When one is applied, `themeTeal.ts`
+picks the first step of a short teal scale that reaches 3:1 against the theme's background, card
+and popover, writes it to `--ring` on the root, and falls back to the theme's text colour when no
+step does.
+
+`look/contrast.test.ts` fails the build when a pair drops below WCAG 2 AA, and
+`look.browser.test.ts` applies three of upstream's themes in both modes. Measured ratios against
+upstream's default surfaces:
+
+| Pair                          | Light            | Dark               |
+| ----------------------------- | ---------------- | ------------------ |
+| Primary text on primary       | 5.47             | 7.68               |
+| Button text on hover          | 7.58             | 9.37               |
+| Sidebar text                  | 15.08            | 13.62              |
+| Sidebar muted text            | 5.66             | 7.04               |
+| Sidebar text on active row    | 16.91            | 10.55              |
+| Sidebar text on hovered row   | 14.15            | 12.09              |
+| Focus ring on sidebar         | 4.88             | 7.58               |
+| Focus ring on background      | 5.35             | 9.44               |
+| Focus ring on card            | 5.47             | 8.48               |
+| Teal text on background       | 7.46             | 12.39              |
+| M, A, D markers on background | 5.79, 5.22, 6.43 | 10.77, 10.81, 8.64 |
+| M, A, D markers on card       | 5.93, 5.35, 6.57 | 9.68, 9.72, 7.77   |
+
+Indigo that upstream writes as a class rather than a token stays indigo, and is not patched: a
+thread status in `Sidebar.logic.ts` (`colorClass` and `dotClass` near line 1023) and its icon in
+`sidebar/SidebarThreadRow.tsx` (near line 939). Both are status hues, not the primary. The Inter
+stack in `appearanceFonts.ts` is only the fallback after a picked font.
+
+| File                    | Why                                                                                          | Patch                                                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/main.tsx` | The overrides have to load after `index.css`, and no setting or policy carries a stylesheet. | Imports `./conditoris/look` after `./index.css`. That module loads the fonts and the stylesheet and starts `themeTeal`. |
+| `apps/web/package.json` | The fonts are bundled.                                                                       | Adds `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` to `dependencies`.                              |
 
 ## Workspace
 

@@ -14,7 +14,7 @@ export function AskBarButton() {
   const setOpen = useAskStore((state) => state.setOpen);
   if (!signedIn) return null;
   return (
-    <Button variant="outline" size="sm" className="ms-auto shrink-0" onClick={() => setOpen(true)}>
+    <Button variant="outline" size="sm" className="shrink-0" onClick={() => setOpen(true)}>
       <MessageSquareTextIcon aria-hidden />
       Ask
       <Kbd className="max-sm:hidden">{askShortcutLabel()}</Kbd>
