@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
 
+import { isEditableFocused } from "~/lib/editableFocus";
 import { isMacPlatform } from "~/lib/utils";
 import { registerCommands } from "~/shortcuts/dispatcher";
 
@@ -9,6 +10,13 @@ const inRegion = (target: EventTarget | null, regions: ReadonlyArray<string>) =>
   target instanceof Element &&
   regions.some((region) => target.closest(`[data-ide-region="${region}"]`) !== null);
 
+/** Keys typed into a field, the composer or a terminal belong to it, not to the page. */
+function isTypingTarget(target: EventTarget | null) {
+  return (
+    isEditableFocused(target) || (target instanceof Element && target.closest(".xterm") !== null)
+  );
+}
+
 /**
  * IntelliJ's keys while the IDE page is open. They run in the capture phase ahead of upstream's
  * shortcuts, so where both want a key the page wins, as `IDE_KEYMAP` lists.
@@ -16,6 +24,7 @@ const inRegion = (target: EventTarget | null, regions: ReadonlyArray<string>) =>
 export function useIdeKeymap(run: (action: IdeAction) => boolean) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent): boolean => {
     if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return false;
+    if (isTypingTarget(event.target)) return false;
     const action = actionFor(event, isMacPlatform(navigator.platform));
     if (action === null) return false;
     if (action === "focusEditor" && !inRegion(event.target, ["sessions", "tree"])) return false;
@@ -34,6 +43,7 @@ export function useIdeKeymap(run: (action: IdeAction) => boolean) {
       { capture: true, onKeyDown: (event) => onKeyDown(event) },
     );
     const onShift = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target)) return;
       if (doubleShift(event)) onDoubleShift();
     };
     window.addEventListener("keydown", onShift, true);

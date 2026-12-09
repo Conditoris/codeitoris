@@ -56,14 +56,15 @@ function FileBody({
     return <Notice title="Binary file">Codeitoris shows text files only.</Notice>;
   }
   if (file.data === null) {
-    if (file.isPending) {
+    if (change === "D") return <Notice title="Deleted">The agent deleted this file.</Notice>;
+    // Before the first answer there is neither data nor an error, which is still loading.
+    if (file.isPending || (file.error === null && file.readError === null)) {
       return (
         <div role="status" className="flex flex-1 items-center justify-center">
           <Spinner />
         </div>
       );
     }
-    if (change === "D") return <Notice title="Deleted">The agent deleted this file.</Notice>;
     return <Notice title="Can't show this file">{file.error ?? undefined}</Notice>;
   }
   return (

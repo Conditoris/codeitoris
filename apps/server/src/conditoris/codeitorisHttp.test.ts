@@ -2,6 +2,7 @@
 import { makeBackendClient } from "@conditoris/client/client";
 import type { CodeitorisStatus } from "@conditoris/client/localApi";
 import {
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSessionId,
@@ -291,6 +292,20 @@ describe("Codeitoris local routes", () => {
       expect((await admin.handler(local(path, init))).status).toBe(200);
     },
   );
+
+  it("reads git status only in a project folder or a worktree this server made", async () => {
+    const { handler } = fixture([AuthFilesystemReadScope], async () => new Response(""));
+    const folder = encodeURIComponent(process.cwd());
+    const response = await handler(local(`/worktree?folder=${folder}`));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "codeitoris.unknown-folder" });
+  });
+
+  it("needs file read access for the worktree", async () => {
+    const { handler } = fixture([AuthOrchestrationReadScope], async () => new Response(""));
+    const folder = encodeURIComponent(process.cwd());
+    expect((await handler(local(`/worktree?folder=${folder}`))).status).toBe(403);
+  });
 
   it("refuses a wsTicket in place of a credential", async () => {
     const { handler } = fixture([AuthSettingsWriteScope], async () => new Response(""));

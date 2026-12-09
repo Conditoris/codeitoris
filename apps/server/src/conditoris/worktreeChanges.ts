@@ -16,19 +16,43 @@ function kindOf(code: string): ChangeKind {
   return code.includes("D") ? "D" : "M";
 }
 
-/** Parses `git status --porcelain=v1 -z` output into paths relative to the repository. */
-export function parsePorcelain(output: string): ReadonlyArray<FileChangeView> {
-  const fields = output.split("\0");
+/**
+ * Parses `git status --porcelain=v1 -z` output into paths relative to `within`, a folder of the
+ * repository. It stops reading once it has `limit` changes, so a huge status costs no more.
+ */
+export function parsePorcelain(
+  output: string,
+  limit = Number.POSITIVE_INFINITY,
+  within = "",
+): { readonly changes: ReadonlyArray<FileChangeView>; readonly omitted: boolean } {
   const changes: FileChangeView[] = [];
-  for (let index = 0; index < fields.length; index++) {
-    const record = fields[index]!;
+  let start = 0;
+  while (start < output.length) {
+    const end = output.indexOf("\0", start);
+    const record = output.slice(start, end === -1 ? output.length : end);
+    start = end === -1 ? output.length : end + 1;
     if (record.length < 4) continue;
     const code = record.slice(0, 2);
-    changes.push({ path: record.slice(3), kind: kindOf(code) });
     // A rename or copy is followed by its source path, which is gone from the working tree.
-    if (code.startsWith("R") || code.startsWith("C")) index++;
+    if (code.startsWith("R") || code.startsWith("C")) {
+      const next = output.indexOf("\0", start);
+      start = next === -1 ? output.length : next + 1;
+    }
+    const path = record.slice(3);
+    if (!path.startsWith(within)) continue;
+    if (changes.length === limit) return { changes, omitted: true };
+    changes.push({ path: path.slice(within.length), kind: kindOf(code) });
   }
-  return changes;
+  return { changes, omitted: false };
+}
+
+/** Whether `folder` is one of `roots` or inside one. */
+export function isInsideAny(folder: string, roots: ReadonlyArray<string>, path: Path.Path) {
+  const target = path.resolve(folder);
+  return roots.some((root) => {
+    const relative = path.relative(path.resolve(root), target);
+    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  });
 }
 
 const describe = Effect.fn("Codeitoris.describeWorktreeRepo")(function* (
@@ -51,18 +75,14 @@ const describe = Effect.fn("Codeitoris.describeWorktreeRepo")(function* (
     ],
     { concurrency: 3 },
   );
-  const changes = (status === null ? [] : parsePorcelain(status)).flatMap((change) =>
-    change.path.startsWith(inward) ? [{ ...change, path: change.path.slice(inward.length) }] : [],
-  );
+  const parsed =
+    status === null ? { changes: [], omitted: false } : parsePorcelain(status, MAX_CHANGES, inward);
   return {
     path: relative,
     gitHubName: origin === null ? null : gitHubRepositoryName(origin),
     branch: branch === null || branch === "HEAD" ? null : branch,
-    changes: changes.slice(0, MAX_CHANGES).map((change) => ({
-      ...change,
-      path: `${prefix}${change.path}`,
-    })),
-    changesOmitted: changes.length > MAX_CHANGES,
+    changes: parsed.changes.map((change) => ({ ...change, path: `${prefix}${change.path}` })),
+    changesOmitted: parsed.omitted,
   };
 });
 

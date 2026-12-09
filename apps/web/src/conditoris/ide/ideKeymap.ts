@@ -24,8 +24,11 @@ export interface IdeBinding {
   readonly ctrl?: boolean;
   readonly shift?: boolean;
   readonly alt?: boolean;
-  /** `KeyboardEvent.key`. Absent for the double Shift. */
-  readonly key?: string;
+  /**
+   * `KeyboardEvent.code`, the physical key, so Option on macOS and other layouts still match.
+   * Absent for the double Shift.
+   */
+  readonly code?: string;
   /** What else wants the same keys, and who gets them inside the IDE page. */
   readonly collision: { readonly with: string; readonly winner: Winner } | null;
 }
@@ -48,7 +51,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     shortcut: "Ctrl+Shift+N",
     ctrl: true,
     shift: true,
-    key: "n",
+    code: "KeyN",
     collision: {
       with: "upstream's new local chat; in a browser, a new incognito window, which a page cannot block",
       winner: "page",
@@ -59,7 +62,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     intellij: "Recent Files",
     shortcut: "Ctrl+E",
     ctrl: true,
-    key: "e",
+    code: "KeyE",
     collision: { with: "the browser's address bar search", winner: "page" },
   },
   {
@@ -67,7 +70,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     intellij: "Project tool window",
     shortcut: "Alt+1",
     alt: true,
-    key: "1",
+    code: "Digit1",
     collision: null,
   },
   {
@@ -75,7 +78,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     intellij: "Terminal tool window",
     shortcut: "Alt+F12",
     alt: true,
-    key: "F12",
+    code: "F12",
     collision: null,
   },
   {
@@ -83,7 +86,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     intellij: "Hide Active Tool Window",
     shortcut: "Shift+Escape",
     shift: true,
-    key: "Escape",
+    code: "Escape",
     collision: null,
   },
   {
@@ -92,7 +95,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     shortcut: "Ctrl+Shift+F12",
     ctrl: true,
     shift: true,
-    key: "F12",
+    code: "F12",
     collision: null,
   },
   {
@@ -100,7 +103,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     intellij: "Close Tab",
     shortcut: "Ctrl+F4",
     ctrl: true,
-    key: "F4",
+    code: "F4",
     collision: { with: "the browser closing its tab, which a page cannot block", winner: "page" },
   },
   {
@@ -108,7 +111,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     intellij: "Select Previous Tab",
     shortcut: "Alt+Left",
     alt: true,
-    key: "ArrowLeft",
+    code: "ArrowLeft",
     collision: { with: "the browser going back", winner: "page" },
   },
   {
@@ -116,14 +119,14 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     intellij: "Select Next Tab",
     shortcut: "Alt+Right",
     alt: true,
-    key: "ArrowRight",
+    code: "ArrowRight",
     collision: { with: "the browser going forward", winner: "page" },
   },
   {
     action: "focusEditor",
     intellij: "Focus Editor",
     shortcut: "Escape",
-    key: "Escape",
+    code: "Escape",
     collision: {
       with: "closing menus and dialogs; it moves focus only from the session list or the tree",
       winner: "upstream",
@@ -134,7 +137,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     intellij: "Jump to Navigation Bar",
     shortcut: "Alt+Home",
     alt: true,
-    key: "Home",
+    code: "Home",
     collision: { with: "the browser's home page", winner: "page" },
   },
   {
@@ -186,6 +189,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
 
 interface KeyInput {
   readonly key: string;
+  readonly code: string;
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
   readonly shiftKey: boolean;
@@ -198,8 +202,7 @@ export function actionFor(event: KeyInput, mac: boolean): IdeAction | null {
   const binding = IDE_KEYMAP.find(
     (candidate) =>
       candidate.action !== null &&
-      candidate.key !== undefined &&
-      candidate.key.toLowerCase() === event.key.toLowerCase() &&
+      candidate.code === event.code &&
       (candidate.ctrl ?? false) === ctrl &&
       (candidate.shift ?? false) === event.shiftKey &&
       (candidate.alt ?? false) === event.altKey,

@@ -2,7 +2,7 @@
 import type { AgentSessionView, TaskRowView } from "@conditoris/client/board";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { PanelLeftIcon, PanelsTopLeftIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -10,7 +10,6 @@ import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
 import { Button } from "~/components/ui/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -389,7 +388,7 @@ function NoSession({ sessionsColumn }: { readonly sessionsColumn: ReactNode }) {
 
 function IdeContent() {
   const navigate = useNavigate();
-  const search = useSearch({ from: "/_chat/ide" });
+  const search = useIdeSearch();
   const threads = useVisibleThreadShells();
   const projects = useProjects();
   const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
@@ -509,67 +508,64 @@ function IdeContent() {
   );
 }
 
-/** When the IDE page fails to render, the person carries on in the chat view. */
-export function IdeBoundary({
-  chatLink,
-  resetKeys,
-  children,
-}: {
-  readonly chatLink: ReactNode;
-  readonly resetKeys: ReadonlyArray<unknown>;
-  readonly children: ReactNode;
-}) {
-  const fallback = (
+/** The session the URL names. `env` can come without `thread`. */
+interface IdeSearch {
+  readonly env?: string;
+  readonly thread?: string;
+}
+
+const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
+
+// Read from the location, so the fallback knows the session even before the route has matched.
+const useIdeSearch = (): IdeSearch => {
+  const search = useLocation({ select: (location) => location.search }) as Record<string, unknown>;
+  const env = text(search.env);
+  const thread = text(search.thread);
+  return { ...(env === undefined ? {} : { env }), ...(thread === undefined ? {} : { thread }) };
+};
+
+/** Leaves a failed IDE page for the chat view: the session's chat, or the start page. */
+function SwitchToChatView({ search }: { readonly search: IdeSearch }) {
+  const navigate = useNavigate();
+  const left = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves the crashed page for the chat view once, as soon as the fallback shows.
+  useEffect(() => {
+    if (left.current) return;
+    left.current = true;
+    const chat =
+      search.env !== undefined && search.thread !== undefined
+        ? `/${encodeURIComponent(search.env)}/${encodeURIComponent(search.thread)}`
+        : "/";
+    void navigate({ href: chat, replace: true });
+  }, [navigate, search.env, search.thread]);
+  return (
     <Empty className="flex-1">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <PanelsTopLeftIcon />
         </EmptyMedia>
         <EmptyTitle>The IDE page hit a problem</EmptyTitle>
-        <EmptyDescription>
-          Your sessions are fine. Carry on in the chat view while this gets fixed.
-        </EmptyDescription>
+        <EmptyDescription>Your sessions are fine. Opening the chat view instead.</EmptyDescription>
       </EmptyHeader>
-      <EmptyContent>{chatLink}</EmptyContent>
     </Empty>
-  );
-  return (
-    <RenderErrorBoundary resetKeys={resetKeys} fallback={fallback}>
-      {children}
-    </RenderErrorBoundary>
   );
 }
 
 /**
  * The IDE page: sessions, the session's files with its changes marked, the open file, and a
- * drawer with the session's chat and terminal. A render failure falls back to the chat view.
+ * drawer with the session's chat and terminal. A render failure switches to the chat view.
  */
 export function IdePage() {
-  const search = useSearch({ from: "/_chat/ide" });
-  const chatLink =
-    search.env !== undefined && search.thread !== undefined ? (
-      <Button
-        render={
-          <Link
-            to="/$environmentId/$threadId"
-            params={{ environmentId: search.env, threadId: search.thread }}
-          />
-        }
-      >
-        Open this session in the chat view
-      </Button>
-    ) : (
-      <Button render={<Link to="/" />}>Open the chat view</Button>
-    );
+  const search = useIdeSearch();
   return (
     <SidebarInset
       {...workspaceAreaProps("ide", 1)}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-        <IdeBoundary chatLink={chatLink} resetKeys={[search.env, search.thread]}>
+        <RenderErrorBoundary fallback={<SwitchToChatView search={search} />}>
           <IdeContent />
-        </IdeBoundary>
+        </RenderErrorBoundary>
       </div>
     </SidebarInset>
   );

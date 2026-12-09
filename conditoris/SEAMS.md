@@ -235,9 +235,10 @@ stream as the machine (`apps/server/src/conditoris/taskWakes.ts`): a `wake` even
 in the thread working in that folder once `POST /v1/sessions/{id}/wake` confirms it, and the
 session is marked idle when a turn ends.
 
-| File                                   | Why                                                                                                                                                       | Patch                                                                                                                                     |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/ChatView.tsx` | A chat shows the task it belongs to. Inside the banner lane the task banner floated over the first message, so it sits in the chat column on its own row. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) between `ChatBannerLane` and the conversation area. |
+| File                                                      | Why                                                                                                                                                       | Patch                                                                                                                                                    |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/ChatView.tsx`                    | A chat shows the task it belongs to. Inside the banner lane the task banner floated over the first message, so it sits in the chat column on its own row. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) between `ChatBannerLane` and the conversation area.                |
+| `apps/web/src/components/chat/TimelineUserMessageRow.tsx` | A teammate agent's message starts a turn as a user message. It must name that teammate, so it never reads as the person's own prompt.                     | Renders `<WakeSenderLabel />` (`apps/web/src/conditoris/board/WakeSenderLabel.tsx`) above the message, in place of "Sent by T3 Code" for a wake message. |
 
 ## Setup and tickets
 
@@ -300,13 +301,14 @@ dispatcher (`registerCommands`), so it runs ahead of upstream's own scopes while
 
 The change markers come from the environment server's `GET /api/conditoris/worktree?folder=`
 (`apps/server/src/conditoris/worktreeChanges.ts`), which runs `git status` in every repository in
-the session's folder. Only the primary environment's server answers it, so sessions in WSL or a
+the session's folder. It answers only for a project's folders and the worktrees this server made. Only the primary environment's server answers it, so sessions in WSL or a
 remote environment show their files without markers.
 
 The app opens on the IDE page once per run when it starts on `/`, unless the person turns that off
-on the Codeitoris page. A render failure on the IDE page shows a link to the chat view instead.
+on the Codeitoris page. A render failure on the IDE page switches to the chat view.
 
-IntelliJ's keymap applies inside the IDE page only. Where its keys collide, `IDE_KEYMAP` in
+IntelliJ's keymap applies inside the IDE page only, by physical key so Option on macOS works, and
+never to keys typed into a field, the composer or a terminal. Where its keys collide, `IDE_KEYMAP` in
 `ideKeymap.ts` records it and this table follows it.
 
 | Keys           | IntelliJ                 | Collides with                                             | Inside the IDE page                              |

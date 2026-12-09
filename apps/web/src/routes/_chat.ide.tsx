@@ -9,7 +9,10 @@ export const Route = createFileRoute("/_chat/ide")({
   validateSearch: (raw: Record<string, unknown>): { env?: string; thread?: string } => {
     const env = text(raw.env);
     const thread = text(raw.thread);
-    return env === undefined || thread === undefined ? {} : { env, thread };
+    return {
+      ...(env === undefined ? {} : { env }),
+      ...(thread === undefined ? {} : { thread }),
+    };
   },
   component: IdePage,
 });

@@ -37,21 +37,24 @@ export const TREE_WIDTH = { min: 180, max: 520 } as const;
 export const DRAWER_SHARE = { min: 0.15, max: 0.9 } as const;
 
 const clamp = (value: number, range: { readonly min: number; readonly max: number }) =>
-  Math.min(range.max, Math.max(range.min, value));
+  Number.isFinite(value) ? Math.min(range.max, Math.max(range.min, value)) : range.min;
+
+/** A stored layout within bounds, whatever an older version or a hand edit left in storage. */
+export function clampLayout(stored: Partial<IdeLayout>): IdeLayout {
+  const layout = { ...DEFAULT_LAYOUT, ...stored };
+  return {
+    ...layout,
+    sessionsWidth: clamp(layout.sessionsWidth, SESSIONS_WIDTH),
+    treeWidth: clamp(layout.treeWidth, TREE_WIDTH),
+    drawerShare: clamp(layout.drawerShare, DRAWER_SHARE),
+  };
+}
 
 export function useIdeLayout() {
   const [stored, setStored] = useLocalStorage("codeitoris.ideLayout", DEFAULT_LAYOUT, IdeLayout);
-  const layout: IdeLayout = { ...DEFAULT_LAYOUT, ...stored };
+  const layout = clampLayout(stored);
   const update = (change: Partial<IdeLayout>) => {
-    setStored((current) => {
-      const next = { ...DEFAULT_LAYOUT, ...current, ...change };
-      return {
-        ...next,
-        sessionsWidth: clamp(next.sessionsWidth, SESSIONS_WIDTH),
-        treeWidth: clamp(next.treeWidth, TREE_WIDTH),
-        drawerShare: clamp(next.drawerShare, DRAWER_SHARE),
-      };
-    });
+    setStored((current) => clampLayout({ ...current, ...change }));
   };
   return { layout, update };
 }
