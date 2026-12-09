@@ -3941,11 +3941,13 @@ export default function ChatView(props: ChatViewProps) {
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
-            <ThreadTaskBanner
-              key={activeThread.id}
-              environmentId={activeThread.environmentId}
-              threadId={activeThread.id}
-            />
+            {embedded ? null : (
+              <ThreadTaskBanner
+                key={activeThread.id}
+                environmentId={activeThread.environmentId}
+                threadId={activeThread.id}
+              />
+            )}
             <div
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
