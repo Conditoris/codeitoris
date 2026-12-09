@@ -63,7 +63,11 @@ vi.mock(import("./learnings/learningsApi"), async (original) => {
       personal: async () => state.personal,
       secondLook: async () => [],
       usage: async () => [],
-      suggestions: async () => ({ on: false, reason: "No model key is set." }) as const,
+      suggestions: async () =>
+        ({
+          on: false,
+          reason: "Tidy-up suggestions are off because no API key is set on the backend.",
+        }) as const,
       detail: async (id: string) => {
         const found = [learning, ...state.personal].find((item) => item.id === id) ?? learning;
         return { learning: found, chain: [found] };

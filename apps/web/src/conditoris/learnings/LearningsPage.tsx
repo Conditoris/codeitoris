@@ -220,9 +220,7 @@ function Learnings({
               them. Anyone who can see a learning can veto it.
             </p>
             {data.suggestions?.on === false ? (
-              <p className="text-muted-foreground text-xs">
-                Tidy-up suggestions are off. {data.suggestions.reason}
-              </p>
+              <p className="text-muted-foreground text-xs">{data.suggestions.reason}</p>
             ) : null}
           </div>
 

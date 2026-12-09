@@ -7,6 +7,7 @@ import {
 import * as Schema from "effect/Schema";
 
 import { CodeitorisApiError, callBackend, decodeWith } from "../codeitorisApi";
+import { suggestionsOffLine } from "./learningPresentation";
 
 const decodeList = decodeWith(Schema.decodeUnknownSync(Schema.Array(LearningView)));
 const decodeOne = decodeWith(Schema.decodeUnknownSync(LearningView));
@@ -40,7 +41,7 @@ export const LIST_LIMIT = 500;
 
 const path = (id: string, rest = "") => `/learnings/${encodeURIComponent(id)}${rest}`;
 
-/** The backend answers 503 with its reason while the model's suggestions are off. */
+/** Off when the backend answers 503, or 404 from a version without the route. */
 export type SuggestionsState =
   | { readonly on: true }
   | { readonly on: false; readonly reason: string };
@@ -55,10 +56,9 @@ export const learningsApi = {
     callBackend("GET", "/learnings/suggestions", nothing).then(
       () => ({ on: true }) as const,
       (error: unknown) => {
-        if (isApiError(error) && error.status === 503) {
-          return { on: false, reason: error.detail } as const;
-        }
-        throw error;
+        const reason = isApiError(error) ? suggestionsOffLine(error) : null;
+        if (reason === null) throw error;
+        return { on: false, reason } as const;
       },
     ),
   record: (request: RecordRequest, dryRun: boolean) =>

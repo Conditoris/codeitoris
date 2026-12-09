@@ -62,3 +62,26 @@ export function secondLookLine(learning: LearningView): string | null {
       return null;
   }
 }
+
+/**
+ * What the Learnings page says when the backend refuses model suggestions, or null for a failure
+ * that is not about them being off.
+ */
+export function suggestionsOffLine(failure: {
+  readonly status: number;
+  readonly code: string | null;
+  readonly detail: string;
+}): string | null {
+  if (failure.status === 404) {
+    return "Tidy-up suggestions are off: this backend version has no route for them.";
+  }
+  if (failure.status !== 503) return null;
+  switch (failure.code) {
+    case "learning.suggestions-off":
+      return "Tidy-up suggestions are off because no API key is set on the backend.";
+    case "learning.suggestions-not-available":
+      return "Tidy-up suggestions are off: this backend version has the API key but does not make suggestions yet.";
+    default:
+      return `Tidy-up suggestions are off. ${failure.detail}`;
+  }
+}

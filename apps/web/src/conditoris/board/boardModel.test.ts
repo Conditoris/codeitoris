@@ -11,6 +11,8 @@ import {
   shortAge,
   taskIdForThread,
   taskPresentation,
+  titleForUntitledTask,
+  UNTITLED_TASK,
   whereLine,
   withoutTask,
   withTask,
@@ -175,6 +177,27 @@ describe("taskIdForThread", () => {
   it("falls back to a folder session opened before threads had keys", () => {
     const sessions = [{ ...base, ...at, id: "b", mine: true, taskId: "t1" }];
     expect(taskIdForThread(sessions, "D:/work", "thread-1")).toBe("t1");
+  });
+});
+
+describe("titleForUntitledTask", () => {
+  const untitled = row({ title: UNTITLED_TASK });
+  const titled = { title: "Test Reply Check", titleRegeneration: null };
+
+  it("gives an untitled task of the viewer's the chat's generated title", () => {
+    expect(titleForUntitledTask(untitled, you.id, titled)).toBe("Test Reply Check");
+  });
+
+  it("waits while the chat is still titled with its first prompt", () => {
+    const generating = { title: "test reply", titleRegeneration: { requestId: "c1" } };
+    expect(titleForUntitledTask(untitled, you.id, generating)).toBeNull();
+    expect(titleForUntitledTask(untitled, you.id, { title: "New thread" })).toBeNull();
+  });
+
+  it("leaves a named task, and a teammate's, alone", () => {
+    expect(titleForUntitledTask(row({ title: "Refunds" }), you.id, titled)).toBeNull();
+    expect(titleForUntitledTask(untitled, theo.id, titled)).toBeNull();
+    expect(titleForUntitledTask(untitled, null, titled)).toBeNull();
   });
 });
 

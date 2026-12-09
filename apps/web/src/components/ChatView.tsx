@@ -77,6 +77,7 @@ import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
+import { ThreadTaskBanner } from "../conditoris/board/ThreadTaskBanner";
 import * as Schema from "effect/Schema";
 import {
   AuthOrchestrationOperateScope,
@@ -3938,6 +3939,11 @@ export default function ChatView(props: ChatViewProps) {
               threadErrorBannerKey={threadErrorBannerKey}
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
+            />
+            <ThreadTaskBanner
+              key={activeThread.id}
+              environmentId={activeThread.environmentId}
+              threadId={activeThread.id}
             />
             <div
               {...conversationArea}

@@ -234,6 +234,24 @@ describe("Codeitoris proxy", () => {
     expect(await refused.text()).not.toContain("<script>");
   });
 
+  it("streams events uncompressed and marked so nothing on the way buffers them", async () => {
+    const encodings: Array<string | null> = [];
+    const { handler } = fixture([AuthOrchestrationReadScope], async (_url, init) => {
+      encodings.push(new Headers(init.headers).get("accept-encoding"));
+      return new Response("event: ready\ndata: {}\n\n", {
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+    const response = await handler(
+      proxied("/board/events", { headers: { accept: "text/event-stream" } }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform");
+    expect(response.headers.get("x-accel-buffering")).toBe("no");
+    expect(await response.text()).toBe("event: ready\ndata: {}\n\n");
+    expect(encodings).toEqual(["identity"]);
+  });
+
   it("answers 502 when the backend can't be reached", async () => {
     const { handler } = fixture([AuthOrchestrationReadScope], async () => {
       throw new TypeError("fetch failed");

@@ -1,7 +1,13 @@
 import type { LearningView } from "@conditoris/client/memory";
 import { describe, expect, it } from "vite-plus/test";
 
-import { authorLabel, chainVerb, matchesSearch, priorityChoices } from "./learningPresentation";
+import {
+  authorLabel,
+  chainVerb,
+  matchesSearch,
+  priorityChoices,
+  suggestionsOffLine,
+} from "./learningPresentation";
 
 const learning = (overrides: Partial<LearningView> = {}): LearningView => ({
   id: "l1",
@@ -52,5 +58,27 @@ describe("matchesSearch", () => {
     expect(matchesSearch(learning(), "SHOP rosa")).toBe(true);
     expect(matchesSearch(learning(), "shop.yml north")).toBe(true);
     expect(matchesSearch(learning(), "shop folia")).toBe(false);
+  });
+});
+
+describe("suggestionsOffLine", () => {
+  const failure = (status: number, code: string | null) => ({ status, code, detail: "Down." });
+
+  it("names a missing API key as the reason", () => {
+    expect(suggestionsOffLine(failure(503, "learning.suggestions-off"))).toBe(
+      "Tidy-up suggestions are off because no API key is set on the backend.",
+    );
+  });
+
+  it("tells a backend without the route apart from one that has them off", () => {
+    expect(suggestionsOffLine(failure(404, null))).toContain("has no route for them");
+    expect(suggestionsOffLine(failure(503, "learning.suggestions-not-available"))).toContain(
+      "has the API key",
+    );
+  });
+
+  it("leaves other failures to the caller", () => {
+    expect(suggestionsOffLine(failure(500, null))).toBeNull();
+    expect(suggestionsOffLine(failure(503, null))).toBe("Tidy-up suggestions are off. Down.");
   });
 });

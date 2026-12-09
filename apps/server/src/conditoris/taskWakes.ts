@@ -258,7 +258,12 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
     const response = yield* Effect.tryPromise({
       try: (signal) =>
         fetchImpl(backendEndpoint(active.baseUrl, "/v1/board/events"), {
-          headers: { authorization: `Bearer ${active.token}`, accept: "text/event-stream" },
+          headers: {
+            authorization: `Bearer ${active.token}`,
+            accept: "text/event-stream",
+            // A compressed event stream reaches the reader only as fast as the encoder flushes.
+            "accept-encoding": "identity",
+          },
           signal,
         }),
       catch: () => null,

@@ -72,13 +72,17 @@ const readBody = Effect.gen(function* () {
   );
 });
 
+const mediaTypeOf = (contentType: string | null | undefined) =>
+  contentType?.split(";", 1)[0]!.trim().toLowerCase() ?? "";
+
+const isEventStream = (contentType: string | null | undefined) =>
+  mediaTypeOf(contentType) === "text/event-stream";
+
 // Responses render on the app's own origin, so only data the web app reads passes through.
 function isPassableContentType(contentType: string | null): boolean {
-  const mediaType = contentType?.split(";", 1)[0]!.trim().toLowerCase() ?? "";
+  const mediaType = mediaTypeOf(contentType);
   return (
-    mediaType === "application/json" ||
-    mediaType.endsWith("+json") ||
-    mediaType === "text/event-stream"
+    mediaType === "application/json" || mediaType.endsWith("+json") || isEventStream(contentType)
   );
 }
 
@@ -289,6 +293,7 @@ const proxyRoute = HttpRouter.add(
       );
     }
     const contentType = request.headers["content-type"];
+    const accept = request.headers.accept ?? "application/json";
 
     const response = yield* Effect.tryPromise({
       try: (signal) =>
@@ -298,7 +303,9 @@ const proxyRoute = HttpRouter.add(
             method,
             headers: {
               authorization: `Bearer ${active.token}`,
-              accept: request.headers.accept ?? "application/json",
+              accept,
+              // A compressed event stream reaches the reader only as fast as the encoder flushes.
+              ...(isEventStream(accept) ? { "accept-encoding": "identity" } : {}),
               ...(contentType === undefined ? {} : { "content-type": contentType }),
             },
             ...(body === null ? {} : { body }),
@@ -333,6 +340,11 @@ const proxyRoute = HttpRouter.add(
     };
     for (const [name, value] of response.headers) {
       if (RESPONSE_HEADERS_KEPT.has(name)) headers[name] = value;
+    }
+    if (isEventStream(headers["content-type"])) {
+      // no-transform keeps the compression middleware from buffering the stream.
+      headers["cache-control"] = "no-store, no-transform";
+      headers["x-accel-buffering"] = "no";
     }
     if (response.body !== null && !isPassableContentType(response.headers.get("content-type"))) {
       yield* Effect.promise(() => response.body!.cancel().catch(() => undefined));
