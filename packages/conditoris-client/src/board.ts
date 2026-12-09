@@ -156,6 +156,10 @@ export const AgentSessionView = Schema.Struct({
   wakeUps: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   /** On the caller's own sessions: the Codeitoris thread the session is. */
   thread: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** On the caller's own sessions: their correction draft, when there is one. */
+  review: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ state: Schema.String, corrections: Schema.Number })),
+  ),
 });
 export type AgentSessionView = typeof AgentSessionView.Type;
 
@@ -212,6 +216,8 @@ export const BOARD_EVENT = {
   waiting: "waiting",
   wake: "wake",
   wakeCapped: "wake_capped",
+  /** A submitted review for a session on this machine. Data is a `ReviewDeliveryView`. */
+  review: "review",
   end: "end",
 } as const;
 

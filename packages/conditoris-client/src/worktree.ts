@@ -23,6 +23,8 @@ export const WorktreeRepoView = Schema.Struct({
   gitHubName: Schema.NullOr(Schema.String),
   /** Null on a detached head. */
   branch: Schema.NullOr(Schema.String),
+  /** The commit HEAD points at, null in a repository with no commits. */
+  head: Schema.optionalKey(Schema.NullOr(Schema.String)),
   changes: Schema.Array(FileChangeView),
   /** True when the repository had more changes than the route lists. */
   changesOmitted: Schema.Boolean,

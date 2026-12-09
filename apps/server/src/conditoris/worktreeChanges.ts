@@ -66,14 +66,15 @@ const describe = Effect.fn("Codeitoris.describeWorktreeRepo")(function* (
   const inward = outward.startsWith("..") ? `${posix(path.relative(root, folder))}/` : "";
   const relative = inward === "" ? outward : "";
   const prefix = relative === "" ? "" : `${relative}/`;
-  const [origin, branch, status] = yield* Effect.all(
+  const [origin, branch, head, status] = yield* Effect.all(
     [
       git(root, ["remote", "get-url", "origin"]),
       git(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
+      git(root, ["rev-parse", "HEAD"]),
       // Raw, since the first record can start with a space.
       git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], true),
     ],
-    { concurrency: 3 },
+    { concurrency: 4 },
   );
   const parsed =
     status === null ? { changes: [], omitted: false } : parsePorcelain(status, MAX_CHANGES, inward);
@@ -81,6 +82,7 @@ const describe = Effect.fn("Codeitoris.describeWorktreeRepo")(function* (
     path: relative,
     gitHubName: origin === null ? null : gitHubRepositoryName(origin),
     branch: branch === null || branch === "HEAD" ? null : branch,
+    head,
     changes: parsed.changes.map((change) => ({ ...change, path: `${prefix}${change.path}` })),
     changesOmitted: parsed.omitted,
   };

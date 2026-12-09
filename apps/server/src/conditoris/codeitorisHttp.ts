@@ -9,6 +9,7 @@ import {
   SignInReturnAddress,
   StartSignInRequest,
 } from "@conditoris/client/localApi";
+import { CacheRequest, PlaceRequest } from "@conditoris/client/corrections";
 import { type BackendError, isBackendProblem, isSessionEnded } from "@conditoris/client/problem";
 import {
   type AuthEnvironmentScope,
@@ -38,6 +39,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 import { makeFolderRepos } from "./folderRepos.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
+import { placeFile, type ReviewCache, ReviewCacheService } from "./reviewOriginals.ts";
 import { isInsideAny, worktreeView } from "./worktreeChanges.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -46,6 +48,8 @@ import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 const NO_STORE = { "cache-control": "no-store" };
 const PROBLEM_JSON = "application/problem+json";
 const MAX_BODY_BYTES = 1024 * 1024;
+// A draft of 200 corrections with notes and mockup code, or their originals with context.
+const REVIEW_BODY = ByteSize.mebibytes(8);
 // The desktop renderer is cross-origin, and the server's CORS policy allows only GET and POST.
 const PROXIED_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
@@ -154,10 +158,11 @@ const statusRoute = route(
 const jsonBody = Effect.fn("Codeitoris.jsonBody")(function* <A, I>(
   schema: Schema.Codec<A, I>,
   whenEmpty?: A,
+  maxBody = ByteSize.kibibytes(16),
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const text = yield* request.text.pipe(
-    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kibibytes(16)),
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, maxBody),
     Effect.option,
   );
   if (Option.isNone(text)) return Option.none<A>();
@@ -461,6 +466,21 @@ const folderReposRoute = (
     }),
   );
 
+/** A folder that one of this machine's projects names, or a worktree this server made. */
+const isKnownFolder = Effect.fn("Codeitoris.isKnownFolder")(function* (
+  folder: string,
+  path: Path.Path,
+  projects: Option.Option<ProjectService.ProjectService["Service"]>,
+  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+) {
+  if (!path.isAbsolute(folder)) return false;
+  if (isInsideAny(folder, yield* allProjectFolders(projects), path)) return true;
+  return yield* isManagedWorktreePath(path.resolve(folder));
+});
+
+const unknownFolder = () =>
+  problem(403, "codeitoris.unknown-folder", "That folder is not in one of your projects.");
+
 /**
  * The repositories in a session's folder, with branches and uncommitted changes, for the IDE
  * page's file tree. It reads only a project's folders and the worktrees this server made.
@@ -478,22 +498,67 @@ const worktreeRoute = (
       const request = yield* HttpServerRequest.HttpServerRequest;
       const folder = searchParams(request).get("folder") ?? "";
       const path = yield* Path.Path.pipe(Effect.provide(diskContext));
-      const known =
-        path.isAbsolute(folder) &&
-        (isInsideAny(folder, yield* allProjectFolders(projects), path) ||
-          (yield* isManagedWorktreePath(path.resolve(folder))));
-      if (!known) {
-        return problem(
-          403,
-          "codeitoris.unknown-folder",
-          "That folder is not in one of your projects.",
-        );
+      if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
+        return unknownFolder();
       }
       const view = yield* worktreeView(folder).pipe(Effect.provide(diskContext));
       if (view === null) {
         return problem(400, "codeitoris.bad-folder", "Name the folder by its absolute path.");
       }
       return HttpServerResponse.jsonUnsafe(view, { headers: NO_STORE });
+    }),
+  );
+
+/**
+ * Places a review draft's corrections in a folder on this machine, by the re-anchoring steps of
+ * plan section 7.4. A file this machine lacks comes back unavailable, so the page shows its notes
+ * without code.
+ */
+const reviewPlaceRoute = (
+  cache: ReviewCache | null,
+  diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
+  projects: Option.Option<ProjectService.ProjectService["Service"]>,
+  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+) =>
+  route(
+    "POST",
+    "/review/place",
+    AuthFilesystemReadScope,
+    Effect.gen(function* () {
+      const body = yield* jsonBody(PlaceRequest, undefined, REVIEW_BODY);
+      if (body._tag === "None") {
+        return problem(400, "codeitoris.bad-request", "Send the folder, session and files.");
+      }
+      const path = yield* Path.Path.pipe(Effect.provide(diskContext));
+      const { folder, sessionId, files } = body.value;
+      if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
+        return unknownFolder();
+      }
+      const cached = cache === null ? new Map() : yield* cache.originals(sessionId);
+      const placed = yield* Effect.forEach(files, (file) => placeFile(folder, file, cached), {
+        concurrency: 4,
+      }).pipe(Effect.provide(diskContext));
+      return HttpServerResponse.jsonUnsafe({ files: placed }, { headers: NO_STORE });
+    }),
+  );
+
+/** Keeps the original code of corrections written here, on this machine only. */
+const reviewCacheRoute = (cache: ReviewCache | null) =>
+  route(
+    "POST",
+    "/review/cache",
+    AuthFilesystemReadScope,
+    Effect.gen(function* () {
+      const body = yield* jsonBody(CacheRequest, undefined, REVIEW_BODY);
+      if (body._tag === "None") {
+        return problem(
+          400,
+          "codeitoris.bad-request",
+          "Send the session, the ids to keep and the originals to add.",
+        );
+      }
+      if (cache !== null) yield* cache.put(body.value.sessionId, body.value.keep, body.value.add);
+      return HttpServerResponse.empty({ status: 204 });
     }),
   );
 
@@ -517,6 +582,7 @@ export const routes = Layer.unwrap(
     const diskContext = yield* Effect.context<Effect.Services<ReturnType<LocalRepos>>>();
     const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
     const isManagedWorktreePath = yield* managedWorktreeCheck;
+    const { cache } = yield* ReviewCacheService;
     return Layer.mergeAll(
       statusRoute,
       setBackendRoute,
@@ -528,6 +594,8 @@ export const routes = Layer.unwrap(
       skillDiskRoute(makeLocalRepos(), diskContext, projects),
       folderReposRoute(makeFolderRepos(), diskContext, projects),
       worktreeRoute(diskContext, projects, isManagedWorktreePath),
+      reviewPlaceRoute(cache, diskContext, projects, isManagedWorktreePath),
+      reviewCacheRoute(cache),
       proxyRoute,
     ).pipe(HttpRouter.provideRequest(Layer.succeed(CodeitorisConnection, connection)));
   }),

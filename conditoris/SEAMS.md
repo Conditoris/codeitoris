@@ -300,8 +300,8 @@ The IDE page (`apps/web/src/conditoris/ide/`, route `apps/web/src/routes/_chat.i
 no upstream file. The drawer mounts upstream's `ChatView` with `embedded` inside a
 `data-side-chat-pane` element, as upstream's side chat panel does, and upstream's
 `PersistentThreadTerminalDrawer` with the thread's terminal marked open in its store. The file
-tree is upstream's `@pierre/trees` model with upstream's directory listing, and the viewer is
-upstream's `ReadOnlySourcePreview`. The keymap registers a capture scope with upstream's shortcut
+tree is upstream's `@pierre/trees` model with upstream's directory listing, read through upstream's
+`useProjectFileQuery`. The viewer is the fork's own CodeMirror 6 view (`apps/web/src/conditoris/code/`). The keymap registers a capture scope with upstream's shortcut
 dispatcher (`registerCommands`), so it runs ahead of upstream's own scopes while the page is open.
 
 The change markers come from the environment server's `GET /api/conditoris/worktree?folder=`
@@ -330,6 +330,20 @@ never to keys typed into a field, the composer or a terminal. Where its keys col
 | Ctrl+Shift+F   | Find in Path             | Upstream's project search, which does the same            | Upstream                                         |
 | Ctrl+K         | Commit                   | Upstream's command palette                                | Upstream; agents commit                          |
 | Ctrl+Tab       | Switcher                 | The browser and the system switching tabs                 | The browser                                      |
+
+## Code viewer and corrections
+
+The viewer (`apps/web/src/conditoris/code/`) and correction mode (`apps/web/src/conditoris/corrections/`)
+load CodeMirror and its language modes only when the first file opens. A correction draft lives on
+the backend (`/v1/sessions/{id}/review`) and holds notes and line anchors. The original code of
+each correction stays in the environment server's state folder (`apps/server/src/conditoris/reviewOriginals.ts`),
+which places corrections again after the agent edits a file. A sent review reaches the session's
+machine as a `review` event on the board stream, and `taskWakes.ts` sends it to the thread as one
+prompt (`reviewDelivery.ts`).
+
+| File                    | Why                                                      | Patch                                                                                                                                      |
+| ----------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web/package.json` | The viewer is CodeMirror 6, which upstream doesn't ship. | Adds `@codemirror/state`, `@codemirror/view`, `@codemirror/language`, `@codemirror/legacy-modes` and `@lezer/highlight` to `dependencies`. |
 
 ## Look
 
