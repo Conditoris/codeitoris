@@ -1,0 +1,95 @@
+/*
+  The Codeitoris look: Geist, a grey sidebar and a teal primary, in light and dark.
+  It overrides upstream's output tokens from index.css and nothing else, so components keep
+  merging cleanly. Selectors repeat :root to outrank both upstream's root rules and the
+  `html[data-theme-id]` block that maps a theme's inputs onto the same tokens, so the look
+  holds under every theme. Fonts carry no !important: a font picked in Appearance is an inline
+  style on the root and wins. contrast.test.ts measures every pair below.
+*/
+
+:root:root:root {
+  --font-sans:
+    "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono:
+    "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Darkest first. themeTeal.ts picks the first step that clears 3:1 on a theme's background. */
+  --codeitoris-teal-1: #0b4f4a;
+  --codeitoris-teal-2: #0f766e;
+  --codeitoris-teal-3: #14998e;
+  --codeitoris-teal-4: #4fbfb3;
+  --codeitoris-teal-5: #8fdcd3;
+
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --message-action: #0f766e;
+  --message-action-foreground: #ffffff;
+  --message-action-hover: #115e59;
+  --ring: #0f766e;
+  --codeitoris-ring: #0f766e;
+  --codeitoris-teal-text: #0b5e57;
+
+  --sidebar: #f1f2f3;
+  --sidebar-foreground: #1b1d1f;
+  --sidebar-muted-foreground: #5b6066;
+  --sidebar-control-surface: #e6e8ea;
+  --sidebar-row-hover: #e9ebed;
+  --sidebar-row-active: #ffffff;
+  --sidebar-row-selected: #ffffff;
+  --sidebar-border: #e0e2e5;
+  --sidebar-stage-fade: #f1f2f3;
+
+  --codeitoris-change-modified: #8a5a00;
+  --codeitoris-change-added: #17683b;
+  --codeitoris-change-deleted: #b42318;
+}
+
+:root:root:root.dark {
+  --primary: #4fbfb3;
+  --primary-foreground: #0b1f1d;
+  --message-action: #4fbfb3;
+  --message-action-foreground: #0b1f1d;
+  --message-action-hover: #6fd0c5;
+  --ring: #4fbfb3;
+  --codeitoris-ring: #4fbfb3;
+  --codeitoris-teal-text: #7fd6cc;
+
+  --sidebar: #1c1d1f;
+  --sidebar-foreground: #e6e7e8;
+  --sidebar-muted-foreground: #a3a8ad;
+  --sidebar-control-surface: #26282b;
+  --sidebar-row-hover: #25272a;
+  --sidebar-row-active: #2e3135;
+  --sidebar-row-selected: #2a2c30;
+  --sidebar-border: #2c2f33;
+  --sidebar-stage-fade: #1c1d1f;
+
+  --codeitoris-change-modified: #ecc06a;
+  --codeitoris-change-added: #74dca0;
+  --codeitoris-change-deleted: #ffaea3;
+}
+
+/* Upstream sets the sidebar family again on the sidebar element itself. */
+:root:root:root [data-app-sidebar] {
+  --sidebar: #f1f2f3;
+  --sidebar-foreground: #1b1d1f;
+  --sidebar-muted-foreground: #5b6066;
+  --sidebar-control-surface: #e6e8ea;
+  --sidebar-row-hover: #e9ebed;
+  --sidebar-row-active: #ffffff;
+  --sidebar-row-selected: #ffffff;
+  --sidebar-border: #e0e2e5;
+  --sidebar-stage-fade: #f1f2f3;
+}
+
+:root:root:root.dark [data-app-sidebar] {
+  --sidebar: #1c1d1f;
+  --sidebar-foreground: #e6e7e8;
+  --sidebar-muted-foreground: #a3a8ad;
+  --sidebar-control-surface: #26282b;
+  --sidebar-row-hover: #25272a;
+  --sidebar-row-active: #2e3135;
+  --sidebar-row-selected: #2a2c30;
+  --sidebar-border: #2c2f33;
+  --sidebar-stage-fade: #1c1d1f;
+}
