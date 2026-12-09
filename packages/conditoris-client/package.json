@@ -63,6 +63,10 @@
       "types": "./src/setup.ts",
       "import": "./src/setup.ts"
     },
+    "./summaries": {
+      "types": "./src/summaries.ts",
+      "import": "./src/summaries.ts"
+    },
     "./state": {
       "types": "./src/state.ts",
       "import": "./src/state.ts"

@@ -79,20 +79,27 @@ The desktop app registers the `codeitoris` and `codeitoris-dev` schemes, and its
 so a T3 Code link pasted into Codeitoris opens. The Codex sign-in handoff (`codexAuthHandoff.ts`)
 keeps upstream's scheme, because the built-in policy turns Codex off.
 
-| File                                                   | Why                                                                      | Patch                                                                              |
-| ------------------------------------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| `packages/shared/src/providerAuthReturnUrl.ts`         | Provider sign-in returns to the desktop renderer by its origin.          | Accepts the protocols in `DESKTOP_RENDERER_PROTOCOLS`.                             |
-| `packages/shared/src/promptLinks.ts`                   | Prompt links open in the desktop app by scheme.                          | Reads links with `APP_LINK_PROTOCOL` and builds them with the `codeitoris` scheme. |
-| `packages/shared/src/promptLinks.test.ts`              | Upstream's test expects a `t3code` link.                                 | Expects a `codeitoris` link.                                                       |
-| `packages/shared/src/remote.ts`                        | Pairing links open in the desktop app by scheme.                         | Reads links with `APP_LINK_PROTOCOL` and builds `codeitoris://pair` links.         |
-| `packages/shared/src/remote.test.ts`                   | Upstream's test expects a `t3code://pair` link.                          | Expects a `codeitoris://pair` link.                                                |
-| `apps/desktop/src/app/DesktopAppIdentity.test.ts`      | Upstream's test expects T3 Code's user data folder.                      | Expects `codeitoris`.                                                              |
-| `apps/desktop/src/app/DesktopClerk.test.ts`            | Upstream's tests expect T3 Code's user data folder and `t3code` links.   | Expect the Codeitoris folder and schemes.                                          |
-| `apps/desktop/src/app/DesktopLifecycle.test.ts`        | Upstream's test relaunches from a `t3code` link.                         | Uses a `codeitoris` link.                                                          |
-| `apps/desktop/src/app/DesktopLinuxUrlHandler.test.ts`  | Upstream's tests expect the Linux handler to claim `t3code`.             | Expect `codeitoris` where the test compares with what the app registers.           |
-| `apps/desktop/src/app/DesktopPreReadyPlatform.test.ts` | Same, for the desktop entry written before startup.                      | Expects `codeitoris`.                                                              |
-| `apps/desktop/src/window/DesktopWindow.test.ts`        | Upstream's test navigates the renderer by its `t3code` origin.           | Uses the `codeitoris` origins.                                                     |
-| `apps/server/src/auth/EnvironmentAuth.test.ts`         | Upstream's test accepts sockets from the `t3code://app` renderer origin. | Uses `codeitoris://app`.                                                           |
+A smart summary link, `https://<backend>/s/<id>`, goes to the backend's redirect page, which opens
+`codeitoris://app/summaries/<id>`. The desktop main process and the renderer both read incoming
+links through `promptLinkAppPath`, so one patch there routes it to the Summaries page
+(`apps/web/src/conditoris/summaries/`); `codeitorisAppPath`
+(`packages/shared/src/conditoris/appLinks.ts`) accepts only an opaque id. The scheme itself needed
+no change, since phase 0 already renamed it in `ElectronProtocol.ts`.
+
+| File                                                   | Why                                                                                                                             | Patch                                                                                                                                                                                                |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/shared/src/providerAuthReturnUrl.ts`         | Provider sign-in returns to the desktop renderer by its origin.                                                                 | Accepts the protocols in `DESKTOP_RENDERER_PROTOCOLS`.                                                                                                                                               |
+| `packages/shared/src/promptLinks.ts`                   | Prompt links open in the desktop app by scheme. Both processes read every incoming app link here, smart summary links included. | Reads links with `APP_LINK_PROTOCOL` and builds them with the `codeitoris` scheme. A `codeitoris://app/...` link goes to `codeitorisAppPath` first, which maps a smart summary to `/summaries/<id>`. |
+| `packages/shared/src/promptLinks.test.ts`              | Upstream's test expects a `t3code` link.                                                                                        | Expects a `codeitoris` link.                                                                                                                                                                         |
+| `packages/shared/src/remote.ts`                        | Pairing links open in the desktop app by scheme.                                                                                | Reads links with `APP_LINK_PROTOCOL` and builds `codeitoris://pair` links.                                                                                                                           |
+| `packages/shared/src/remote.test.ts`                   | Upstream's test expects a `t3code://pair` link.                                                                                 | Expects a `codeitoris://pair` link.                                                                                                                                                                  |
+| `apps/desktop/src/app/DesktopAppIdentity.test.ts`      | Upstream's test expects T3 Code's user data folder.                                                                             | Expects `codeitoris`.                                                                                                                                                                                |
+| `apps/desktop/src/app/DesktopClerk.test.ts`            | Upstream's tests expect T3 Code's user data folder and `t3code` links.                                                          | Expect the Codeitoris folder and schemes.                                                                                                                                                            |
+| `apps/desktop/src/app/DesktopLifecycle.test.ts`        | Upstream's test relaunches from a `t3code` link.                                                                                | Uses a `codeitoris` link.                                                                                                                                                                            |
+| `apps/desktop/src/app/DesktopLinuxUrlHandler.test.ts`  | Upstream's tests expect the Linux handler to claim `t3code`.                                                                    | Expect `codeitoris` where the test compares with what the app registers.                                                                                                                             |
+| `apps/desktop/src/app/DesktopPreReadyPlatform.test.ts` | Same, for the desktop entry written before startup.                                                                             | Expects `codeitoris`.                                                                                                                                                                                |
+| `apps/desktop/src/window/DesktopWindow.test.ts`        | Upstream's test navigates the renderer by its `t3code` origin.                                                                  | Uses the `codeitoris` origins.                                                                                                                                                                       |
+| `apps/server/src/auth/EnvironmentAuth.test.ts`         | Upstream's test accepts sockets from the `t3code://app` renderer origin.                                                        | Uses `codeitoris://app`.                                                                                                                                                                             |
 
 ## Managed policy
 
@@ -404,6 +411,15 @@ stack in `appearanceFonts.ts` is only the fallback after a picked font.
 | ----------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `apps/web/src/main.tsx` | The overrides have to load after `index.css`, and no setting or policy carries a stylesheet. | Imports `./conditoris/look` after `./index.css`. That module loads the fonts and the stylesheet and starts `themeTeal`. |
 | `apps/web/package.json` | The fonts are bundled.                                                                       | Adds `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` to `dependencies`.                              |
+
+## Smart summaries
+
+The Summaries pages (`apps/web/src/conditoris/summaries/`, routes `/summaries` and
+`/summaries/$summaryId`) read `/v1/summaries` through the proxy and patch no upstream file beyond
+`routeTree.gen.ts` and the deep link above. "Start a session" and "Join task" open a worktree draft
+the same way the IDE page does, with a first message that has the agent pass the summary id to
+`session_open` as `fromSummary`. The board shows "from summary" on sessions and tasks that came
+from one.
 
 ## Workspace
 

@@ -1,3 +1,4 @@
+import { codeitorisAppPath } from "./conditoris/appLinks.ts";
 import { APP_LINK_PROTOCOL, CODEITORIS_APP_SCHEME } from "./conditoris/appScheme.ts";
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
 import { trimMessageText } from "./model.ts";
@@ -241,6 +242,8 @@ export function promptLinkAppPath(
   const url = parseUrl(value);
   if (!url) return null;
   if (APP_LINK_PROTOCOL.test(url.protocol)) {
+    const forkPath = codeitorisAppPath(url);
+    if (forkPath !== null) return forkPath;
     if (url.host === "new" && (url.pathname === "" || url.pathname === "/")) {
       return `/new${url.search}`;
     }

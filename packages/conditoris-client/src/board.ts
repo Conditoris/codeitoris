@@ -41,6 +41,12 @@ export const TaskSessionView = Schema.Struct({
   ticket: Schema.optionalKey(Schema.NullOr(Schema.String)),
   lastSeenAt: Schema.String,
   claims: Schema.Array(ClaimView),
+  /** The smart summary the session started from: its https link and topic. */
+  fromSummary: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ link: Schema.String, topic: Schema.String })),
+  ),
+  /** Sessions it is linked with through a smart summary. */
+  linkedSessions: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type TaskSessionView = typeof TaskSessionView.Type;
 
