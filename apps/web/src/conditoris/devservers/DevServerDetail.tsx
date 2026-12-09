@@ -22,9 +22,12 @@ import {
 } from "./devServerModel";
 import { devServersApi } from "./devServersApi";
 import type { DevServerView, MineView, OperationView, StatusView } from "./devServerSchemas";
+import { Backups } from "./Backups";
 import { ExtensionRow } from "./ExtensionRow";
+import { LeaveQueueButton } from "./LeaveQueueButton";
 import { ReleaseForm } from "./ReleaseForm";
 import { ResetControl } from "./ResetControl";
+import { ServerNow } from "./ServerNow";
 import { StateReports } from "./StateReports";
 
 // A reset or conversion moves a step every few seconds to minutes.
@@ -116,6 +119,9 @@ function LeaseSection({
             <>
               <span className="mt-2">{placeLine(state.place)}</span>
               <span className="text-muted-foreground">{state.place.estimate}</span>
+              <div className="self-start">
+                <LeaveQueueButton place={state.place} />
+              </div>
             </>
           ) : null}
         </div>
@@ -206,6 +212,25 @@ function Body({
       {failed !== null && state.kind !== "converting" && state.kind !== "resetting" ? (
         <Progress operation={failed} />
       ) : null}
+
+      {status.now == null ? null : (
+        <Section id="devserver-now" title="On it now">
+          <ServerNow now={status.now} />
+        </Section>
+      )}
+
+      <Section id="devserver-backups" title="Backups">
+        <Backups
+          server={server.name}
+          backups={status.backups ?? null}
+          holding={state.kind === "mine" || state.kind === "expiring"}
+          now={now}
+          onDone={(line) => {
+            setNotice(line);
+            onChanged();
+          }}
+        />
+      </Section>
 
       <Section id="devserver-reports" title="What earlier leases left">
         {server.resetSuggested == null ? null : (

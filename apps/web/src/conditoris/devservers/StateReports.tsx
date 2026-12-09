@@ -25,7 +25,7 @@ function Warning({ children }: { readonly children: ReactNode }) {
 }
 
 /** A list that shows its first few items and folds the rest. */
-function Items({
+export function FoldedList({
   label,
   items,
   mono = false,
@@ -116,17 +116,17 @@ function Report({ report, now }: { readonly report: StateReport; readonly now: n
       {(report.flags ?? []).map((flag) => (
         <Warning key={flag}>{flag}</Warning>
       ))}
-      <Items
+      <FoldedList
         label="Mode changes"
         items={(report.conversions ?? []).map((entry) => `${entry.text} at ${clockOf(entry.at)}`)}
       />
-      <Items
+      <FoldedList
         label="Files uploaded"
         mono
         items={(report.uploads ?? []).map((file) => `${file.path}  ${shortSha(file.sha256)}`)}
       />
-      <Items label="Files deleted" mono items={report.deleted ?? []} />
-      <Items
+      <FoldedList label="Files deleted" mono items={report.deleted ?? []} />
+      <FoldedList
         label="Console commands"
         mono
         items={(report.commands ?? []).map((entry) => entry.text)}

@@ -212,3 +212,16 @@ export function operationLabel(kind: string): string {
       return "Resetting to its tracked image";
   }
 }
+
+const UNITS = ["B", "KB", "MB", "GB", "TB"];
+
+/** "512 MB", "1.4 GB". */
+export function sizeLabel(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < UNITS.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${unit === 0 || value >= 10 ? Math.round(value) : value.toFixed(1)} ${UNITS[unit]}`;
+}

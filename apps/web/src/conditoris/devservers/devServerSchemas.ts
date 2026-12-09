@@ -37,13 +37,17 @@ export const LeaseView = Schema.Struct({
 });
 export type LeaseView = typeof LeaseView.Type;
 
-/** `wanted` is a server name, or `network/gamemode` for any server of a gamemode. */
+/**
+ * `wanted` is a server name, or `network/gamemode` for any server of a gamemode. `id` is set on
+ * your own places, to leave the queue.
+ */
 export const QueuedView = Schema.Struct({
   wanted: Schema.String,
   position: Schema.Number,
   ahead: list(Schema.String),
   heldBy: list(Schema.String),
   estimate: Schema.String,
+  id: optional(Schema.String),
 });
 export type QueuedView = typeof QueuedView.Type;
 
@@ -126,12 +130,38 @@ export const StateReport = Schema.Struct({
 });
 export type StateReport = typeof StateReport.Type;
 
-/** `state` is the panel's power state and `note` says why it or the backups could not be read. */
+export const BackupView = Schema.Struct({
+  uuid: Schema.String,
+  name: Schema.String,
+  bytes: Schema.Number,
+  successful: Schema.Boolean,
+  createdAt: Schema.String,
+  completedAt: optional(Schema.String),
+});
+export type BackupView = typeof BackupView.Type;
+
+/** What the backend sees on a server now. `heartbeat` is the build its heartbeat reports. */
+export const SnapshotView = Schema.Struct({
+  mode: Schema.String,
+  image: Schema.String,
+  trackedImage: optional(Schema.String),
+  heartbeat: optional(Schema.String),
+  plugins: list(ReportFile),
+  pluginsUnread: optional(Schema.String),
+});
+export type SnapshotView = typeof SnapshotView.Type;
+
+/**
+ * `state` is the panel's power state, `backups` is null when the panel could not be read, and
+ * `note` says why.
+ */
 export const StatusView = Schema.Struct({
   server: DevServerView,
   state: optional(Schema.String),
+  backups: optional(Schema.Array(BackupView)),
   note: optional(Schema.String),
   reports: list(StateReport),
+  now: optional(SnapshotView),
 });
 export type StatusView = typeof StatusView.Type;
 
@@ -140,3 +170,5 @@ export const ReleaseView = Schema.Struct({
   next: optional(Schema.String),
 });
 export type ReleaseView = typeof ReleaseView.Type;
+
+export const MessageView = Schema.Struct({ message: Schema.String });

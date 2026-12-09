@@ -31,6 +31,7 @@ import {
 import { devServersApi } from "./devServersApi";
 import type { DevPoolView, DevServerView, MineView } from "./devServerSchemas";
 import { ExtensionRow } from "./ExtensionRow";
+import { LeaveQueueButton } from "./LeaveQueueButton";
 import { useMyLeasesPolling, useMyLeasesStore } from "./myLeasesStore";
 
 // Leases renew and queues move on the minute scale; this keeps "18m left" honest.
@@ -138,9 +139,12 @@ function YourTurn({ mine }: { readonly mine: MineView | null }) {
         <Section id="devservers-queue" title="Waiting in line">
           <ul className="border-b">
             {queued.map((place) => (
-              <li key={place.wanted} className="flex flex-col gap-0.5 border-t py-3 text-sm">
-                <span>{placeLine(place)}</span>
-                <span className="text-muted-foreground text-xs">{place.estimate}</span>
+              <li key={place.id ?? place.wanted} className="flex items-start gap-3 border-t py-3">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
+                  <span>{placeLine(place)}</span>
+                  <span className="text-muted-foreground text-xs">{place.estimate}</span>
+                </span>
+                <LeaveQueueButton place={place} />
               </li>
             ))}
           </ul>

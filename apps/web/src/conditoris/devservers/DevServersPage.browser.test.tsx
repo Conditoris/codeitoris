@@ -21,6 +21,8 @@ const api = vi.hoisted(() => ({
   status: {} as Record<string, StatusView>,
   released: [] as Array<{ id: string; answers: FormAnswers }>,
   reset: [] as string[],
+  left: [] as string[],
+  backups: [] as string[],
 }));
 
 vi.mock(import("~/components/ui/sidebar"), async (original) => ({
@@ -44,6 +46,18 @@ vi.mock(import("./devServersApi"), () => ({
       };
     },
     extend: async () => api.mine.leases[0]!,
+    leaveQueue: async (id: string) => {
+      api.left.push(id);
+      return { leases: [], queued: [] };
+    },
+    restoreBackup: async (name: string, uuid: string) => {
+      api.backups.push(`restore ${name} ${uuid}`);
+      return { message: `Restoring on ${name}.` };
+    },
+    deleteBackup: async (name: string, uuid: string) => {
+      api.backups.push(`delete ${name} ${uuid}`);
+      return { message: "Deleted." };
+    },
     release: async (id: string, answers: FormAnswers) => {
       api.released.push({ id, answers });
       return {
@@ -113,6 +127,8 @@ function renderWith(
   api.mine = mine;
   api.released = [];
   api.reset = [];
+  api.left = [];
+  api.backups = [];
   useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
   useMyLeasesStore.setState({ mine, loadError: null });
   return render(<DevServersPage />, { router: route });
@@ -288,5 +304,85 @@ describe("DevServersPage", () => {
     expect(api.reset).toEqual([]);
     await page.getByRole("button", { name: "Reset dev-2" }).click();
     await vi.waitFor(() => expect(api.reset).toEqual(["dev-2"]));
+  });
+
+  it("leaves the queue", async () => {
+    const place = { id: "q1", wanted: "alpha/survival", position: 1, estimate: "About 5 minutes." };
+    await using _screen = await renderWith(ok([server("dev-1", { lease: lease("l3", "Theo") })]), {
+      leases: [],
+      queued: [place],
+    });
+    await expect.element(page.getByText("You're next for any survival server.")).toBeVisible();
+    await page.getByRole("button", { name: "Leave the queue" }).first().click();
+    await vi.waitFor(() => expect(api.left).toEqual(["q1"]));
+    await expect
+      .element(page.getByText("You're next for any survival server."))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows what is on a server now and restores a backup only after confirming", async () => {
+    const yours = lease("l1", "Ada");
+    api.status = {
+      "dev-1": {
+        server: server("dev-1", { lease: yours }),
+        state: "running",
+        reports: [],
+        now: {
+          mode: "local",
+          image: "ghcr.io/sample/jdk:21",
+          trackedImage: "ghcr.io/sample/survival:7",
+          heartbeat: "survival a91c4e2, running",
+          plugins: [{ path: "plugins/Claims.jar", sha256: "0123456789abcdef", bytes: 2048 }],
+        },
+        backups: [
+          {
+            uuid: "b1",
+            name: "before arena",
+            bytes: 52_428_800,
+            successful: true,
+            createdAt: soon(-60),
+            completedAt: soon(-59),
+          },
+        ],
+      },
+    };
+    await using _screen = await renderWith(
+      ok([server("dev-1", { lease: yours })]),
+      { leases: [yours], queued: [] },
+      "/dev-servers?server=dev-1",
+    );
+    await expect.element(page.getByText("survival a91c4e2, running")).toBeVisible();
+    await expect.element(page.getByText(/plugins\/Claims\.jar\s+0123456789ab/)).toBeVisible();
+    await expect.element(page.getByText(/50 MB/)).toBeVisible();
+    await page.getByRole("button", { name: "Restore", exact: true }).click();
+    await expect.element(page.getByText(/overwrites its files with the backup/)).toBeVisible();
+    expect(api.backups).toEqual([]);
+    await page.getByRole("button", { name: "Restore backup" }).click();
+    await expect.element(page.getByText("Restoring on dev-1.")).toBeVisible();
+    expect(api.backups).toEqual(["restore dev-1 b1"]);
+  });
+
+  it("offers no restore on a server you don't hold", async () => {
+    api.status = {
+      "dev-2": {
+        server: server("dev-2"),
+        state: "offline",
+        reports: [],
+        backups: [
+          { uuid: "b2", name: "nightly", bytes: 10, successful: true, createdAt: soon(-60) },
+        ],
+      },
+    };
+    await using _screen = await renderWith(
+      ok([server("dev-2")]),
+      undefined,
+      "/dev-servers?server=dev-2",
+    );
+    await expect
+      .element(page.getByText(/Restore and delete need one of your sessions/))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Restore", exact: true }))
+      .not.toBeInTheDocument();
   });
 });
