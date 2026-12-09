@@ -320,7 +320,13 @@ function StartReviewButton({
 }) {
   const start = useStartReviewSession(pullKey);
   const [busy, setBusy] = useState(false);
-  if (start === null) return null;
+  if (start === null) {
+    return (
+      <span className="text-xs text-muted-foreground">
+        Add {pullKey.name} as a project to review it with an agent.
+      </span>
+    );
+  }
   const onClick = () => {
     setBusy(true);
     start(pullKey, headSha)
