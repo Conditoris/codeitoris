@@ -13,9 +13,9 @@ import {
 } from "./ticketsModel";
 
 const ticket = (overrides: Partial<TicketView> = {}): TicketView => ({
-  key: "SUN-415",
+  key: "NOR-415",
   title: "Chestshop signs lose their owner",
-  network: "sunnysmp",
+  network: "north",
   state: "Todo",
   stateType: "unstarted",
   updatedAt: "2026-12-09T10:00:00Z",
@@ -59,15 +59,15 @@ describe("startListNotice", () => {
 
 describe("branches", () => {
   it("uses Linear's branch, else the key", () => {
-    expect(suggestedBranch(ticket({ branch: "rosa/sun-415-chestshop" }))).toBe(
-      "rosa/sun-415-chestshop",
+    expect(suggestedBranch(ticket({ branch: "rosa/nor-415-chestshop" }))).toBe(
+      "rosa/nor-415-chestshop",
     );
-    expect(suggestedBranch(ticket())).toBe("sun-415");
+    expect(suggestedBranch(ticket())).toBe("nor-415");
   });
 
   it("finds the first free name when the branch exists", () => {
-    expect(freeBranchName("sun-415", new Set())).toBe("sun-415");
-    expect(freeBranchName("sun-415", new Set(["sun-415", "sun-415-2"]))).toBe("sun-415-3");
+    expect(freeBranchName("nor-415", new Set())).toBe("nor-415");
+    expect(freeBranchName("nor-415", new Set(["nor-415", "nor-415-2"]))).toBe("nor-415-3");
   });
 });
 
@@ -75,11 +75,11 @@ describe("repositories", () => {
   it("preselects the first named repository, else the only one", () => {
     expect(
       preselectedRepo([
-        { name: "Sunny-SMP/core", mentioned: false },
-        { name: "Sunny-SMP/chestshops", mentioned: true },
+        { name: "acme/core", mentioned: false },
+        { name: "acme/chestshops", mentioned: true },
       ]),
-    ).toBe("Sunny-SMP/chestshops");
-    expect(preselectedRepo([{ name: "Sunny-SMP/core", mentioned: false }])).toBe("Sunny-SMP/core");
+    ).toBe("acme/chestshops");
+    expect(preselectedRepo([{ name: "acme/core", mentioned: false }])).toBe("acme/core");
     expect(
       preselectedRepo([
         { name: "a/b", mentioned: false },
@@ -90,12 +90,10 @@ describe("repositories", () => {
 
   it("matches local projects by owner and name, ignoring case", () => {
     const projects = [
-      { id: "1", repositoryIdentity: { canonicalKey: "github.com/sunny-smp/chestshops" } },
+      { id: "1", repositoryIdentity: { canonicalKey: "github.com/acme/chestshops" } },
       { id: "2", repositoryIdentity: null },
     ];
-    expect(projectsForRepo(projects as never, "Sunny-SMP/Chestshops").map((p) => p.id)).toEqual([
-      "1",
-    ]);
+    expect(projectsForRepo(projects as never, "acme/Chestshops").map((p) => p.id)).toEqual(["1"]);
   });
 });
 
@@ -104,10 +102,10 @@ describe("startFailure", () => {
     const closed = new CodeitorisApiError({
       status: 409,
       code: "linear.ticket-closed",
-      detail: "SUN-415 is Done, so there is nothing to start.",
+      detail: "NOR-415 is Done, so there is nothing to start.",
     });
     expect(startFailure(closed)).toEqual({
-      message: "SUN-415 is Done, so there is nothing to start.",
+      message: "NOR-415 is Done, so there is nothing to start.",
       stale: true,
     });
   });
@@ -116,7 +114,7 @@ describe("startFailure", () => {
     const unreachable = new CodeitorisApiError({
       status: 503,
       code: "linear.unreachable",
-      detail: "Linear did not answer, so SUN-415 was not started.",
+      detail: "Linear did not answer, so NOR-415 was not started.",
     });
     expect(startFailure(unreachable).stale).toBe(false);
   });
@@ -124,7 +122,7 @@ describe("startFailure", () => {
 
 describe("matchesSearch", () => {
   it("matches every word against key, title and network", () => {
-    expect(matchesSearch(ticket(), "sun chestshop")).toBe(true);
-    expect(matchesSearch(ticket(), "cutecraft")).toBe(false);
+    expect(matchesSearch(ticket(), "nor chestshop")).toBe(true);
+    expect(matchesSearch(ticket(), "south")).toBe(false);
   });
 });

@@ -94,14 +94,14 @@ const signedIn: CodeitorisStatus = {
 };
 
 const ticket: TicketView = {
-  key: "SUN-415",
+  key: "NOR-415",
   title: "Chestshop signs lose their owner",
-  network: "sunnysmp",
+  network: "north",
   state: "Todo",
   stateType: "unstarted",
-  branch: "sun-415-chestshop-signs",
+  branch: "nor-415-chestshop-signs",
   priority: 2,
-  url: "https://linear.app/sun/issue/SUN-415",
+  url: "https://linear.app/acme/issue/NOR-415",
   updatedAt: "2026-12-09T10:00:00Z",
 };
 
@@ -142,14 +142,14 @@ describe("TicketsPage", () => {
     resetState();
     state.start.mockResolvedValue({
       ticket: { ...ticket, state: "In Progress", stateType: "started" },
-      project: "sunnysmp",
+      project: "north",
       branch: ticket.branch!,
-      prompt: "SUN-415: Chestshop signs lose their owner\n\nSigns forget the owner.",
+      prompt: "NOR-415: Chestshop signs lose their owner\n\nSigns forget the owner.",
       repos: [],
     });
     state.handleNewThread.mockResolvedValue({ draftId: "d1", threadId: "t1" });
     await using _screen = await renderPage();
-    await userEvent.click(page.getByRole("button", { name: "Start a session on SUN-415" }));
+    await userEvent.click(page.getByRole("button", { name: "Start a session on NOR-415" }));
     await expect
       .element(page.getByRole("radio", { name: /^acme\/chestshops/ }))
       .toHaveAttribute("aria-checked", "true");
@@ -158,17 +158,17 @@ describe("TicketsPage", () => {
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.click(page.getByRole("button", { name: "Start session" }));
     await vi.waitFor(() => expect(state.handleNewThread).toHaveBeenCalled());
-    expect(state.start).toHaveBeenCalledWith("SUN-415");
+    expect(state.start).toHaveBeenCalledWith("NOR-415");
     expect(state.handleNewThread.mock.calls[0]![1]).toEqual({
       envMode: "worktree",
-      prompt: "SUN-415: Chestshop signs lose their owner\n\nSigns forget the owner.",
+      prompt: "NOR-415: Chestshop signs lose their owner\n\nSigns forget the owner.",
     });
   });
 
   it("names the branch for the draft only when the prompt landed in it", async () => {
     resetState();
-    const prompt = "SUN-415: Chestshop signs lose their owner";
-    state.start.mockResolvedValue({ ticket, project: "sunnysmp", branch: "x", prompt, repos: [] });
+    const prompt = "NOR-415: Chestshop signs lose their owner";
+    state.start.mockResolvedValue({ ticket, project: "north", branch: "x", prompt, repos: [] });
     const { useComposerDraftStore } = await import("~/composerDraftStore");
     const original = useComposerDraftStore.getState().getComposerDraft;
     useComposerDraftStore.setState({
@@ -177,24 +177,24 @@ describe("TicketsPage", () => {
     });
     state.handleNewThread.mockResolvedValue({ draftId: "d2", threadId: "t2" });
     await using _screen = await renderPage();
-    await userEvent.click(page.getByRole("button", { name: "Start a session on SUN-415" }));
+    await userEvent.click(page.getByRole("button", { name: "Start a session on NOR-415" }));
     await userEvent.click(page.getByRole("button", { name: "Start session" }));
     await vi.waitFor(() =>
-      expect(ticketWorktreeBranch("d2" as never)).toEqual({ branch: "sun-415-chestshop-signs" }),
+      expect(ticketWorktreeBranch("d2" as never)).toEqual({ branch: "nor-415-chestshop-signs" }),
     );
     useComposerDraftStore.setState({ getComposerDraft: original });
   });
 
   it("asks for another branch when Linear's already exists here", async () => {
     resetState();
-    state.localBranches = ["sun-415-chestshop-signs"];
+    state.localBranches = ["nor-415-chestshop-signs"];
     await using _screen = await renderPage();
-    await userEvent.click(page.getByRole("button", { name: "Start a session on SUN-415" }));
+    await userEvent.click(page.getByRole("button", { name: "Start a session on NOR-415" }));
     await expect.element(page.getByRole("button", { name: "Start session" })).toBeDisabled();
-    await userEvent.click(page.getByRole("button", { name: "Use sun-415-chestshop-signs-2" }));
+    await userEvent.click(page.getByRole("button", { name: "Use nor-415-chestshop-signs-2" }));
     await expect
       .element(page.getByRole("textbox", { name: "Branch" }))
-      .toHaveValue("sun-415-chestshop-signs-2");
+      .toHaveValue("nor-415-chestshop-signs-2");
     await expect.element(page.getByRole("button", { name: "Start session" })).toBeEnabled();
   });
 
@@ -202,7 +202,7 @@ describe("TicketsPage", () => {
     resetState();
     state.description = null;
     await using _screen = await renderPage();
-    await userEvent.click(page.getByRole("button", { name: "Start a session on SUN-415" }));
+    await userEvent.click(page.getByRole("button", { name: "Start a session on NOR-415" }));
     await expect.element(page.getByText("No description.")).toBeVisible();
     await expect
       .element(page.getByText(/The ticket has no description, so the first message is only/))
@@ -216,14 +216,14 @@ describe("TicketsPage", () => {
       throw new CodeitorisApiError({
         status: 409,
         code: "linear.ticket-closed",
-        detail: "SUN-415 is Done, so there is nothing to start.",
+        detail: "NOR-415 is Done, so there is nothing to start.",
       });
     });
     await using _screen = await renderPage();
-    await userEvent.click(page.getByRole("button", { name: "Start a session on SUN-415" }));
+    await userEvent.click(page.getByRole("button", { name: "Start a session on NOR-415" }));
     await userEvent.click(page.getByRole("button", { name: "Start session" }));
     await expect
-      .element(page.getByText("SUN-415 is Done, so there is nothing to start."))
+      .element(page.getByText("NOR-415 is Done, so there is nothing to start."))
       .toBeVisible();
     await expect.element(page.getByText("Nothing waiting for you")).toBeVisible();
     expect(state.handleNewThread).not.toHaveBeenCalled();
