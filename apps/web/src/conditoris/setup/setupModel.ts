@@ -80,12 +80,12 @@ function gitHubRows(check: Check<AuthorisationView>): [SetupRow, SetupRow] {
           detail: "An admin has not set up GitHub on this backend yet.",
           action: null,
         },
-        { ...APP, status: "unavailable", detail: null, action: null },
+        { ...APP, status: "unavailable", detail: "Waits on the same admin step.", action: null },
       ];
     case "links-unavailable":
       return [
         { ...GITHUB, status: "unavailable", detail: LINKS_UNAVAILABLE, action: null },
-        { ...APP, status: "unavailable", detail: null, action: null },
+        { ...APP, status: "unavailable", detail: "Waits on your GitHub link.", action: null },
       ];
     case "not-linked":
       return [

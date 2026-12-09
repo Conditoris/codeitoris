@@ -149,7 +149,7 @@ describe("TicketsPage", () => {
     state.all = [];
     await using _screen = await renderPage();
     await expect.element(page.getByText("Link Linear to see your tickets")).toBeVisible();
-    await expect.element(page.getByText("Nothing waiting for you")).toBeVisible();
+    await expect.element(page.getByText("Nothing waiting for you")).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Link Linear" }));
     await vi.waitFor(() =>
       expect(state.openExternal).toHaveBeenCalledWith(

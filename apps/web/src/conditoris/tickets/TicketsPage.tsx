@@ -130,6 +130,8 @@ function Tickets({
   const list = filter === "mine" ? data.mine.tickets : data.all;
   const shown = list.filter((ticket) => matchesSearch(ticket, query));
   const searching = query.trim() !== "";
+  const nothingToList =
+    data.mine.state !== "ready" && data.mine.tickets.length === 0 && data.all.length === 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -145,67 +147,69 @@ function Tickets({
 
           <Notice list={data.mine} onRetry={reload} />
 
-          <section aria-labelledby="ticket-list" className="flex flex-col gap-2">
-            <h3 id="ticket-list" className="sr-only">
-              Tickets
-            </h3>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <ToggleGroup
-                aria-label="Show"
-                value={[filter]}
-                onValueChange={(next) => {
-                  const value = next[0];
-                  if (value !== undefined) setFilter(value as ListFilter);
-                }}
-              >
-                <ToggleGroupItem value="mine">
-                  Assigned to you · {data.mine.tickets.length}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="all">All open · {data.all.length}</ToggleGroupItem>
-              </ToggleGroup>
-              <Input
-                aria-label="Search tickets"
-                type="search"
-                placeholder="Search tickets"
-                className="w-56"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </div>
-            {shown.length === 0 ? (
-              <Empty size="compact" className="min-h-40">
-                <EmptyHeader>
-                  <EmptyTitle>
-                    {searching
-                      ? "No ticket matches"
-                      : filter === "mine"
-                        ? "Nothing waiting for you"
-                        : "No open tickets"}
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {searching
-                      ? "Try fewer words, or the other list."
-                      : filter === "mine"
-                        ? "No ticket assigned to you is in Triage, Backlog or Todo."
-                        : "The networks you can see have no open tickets in Linear."}
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <ul aria-label={filter === "mine" ? "Assigned to you" : "All open tickets"}>
-                {shown.map((ticket) => (
-                  <TicketRow
-                    key={ticket.key}
-                    ticket={ticket}
-                    selected={ticket.key === selectedKey}
-                    showState={filter === "all"}
-                    startable={filter === "mine"}
-                    onSelect={() => setSelectedKey(ticket.key)}
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
+          {nothingToList ? null : (
+            <section aria-labelledby="ticket-list" className="flex flex-col gap-2">
+              <h3 id="ticket-list" className="sr-only">
+                Tickets
+              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <ToggleGroup
+                  aria-label="Show"
+                  value={[filter]}
+                  onValueChange={(next) => {
+                    const value = next[0];
+                    if (value !== undefined) setFilter(value as ListFilter);
+                  }}
+                >
+                  <ToggleGroupItem value="mine">
+                    Assigned to you · {data.mine.tickets.length}
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="all">All open · {data.all.length}</ToggleGroupItem>
+                </ToggleGroup>
+                <Input
+                  aria-label="Search tickets"
+                  type="search"
+                  placeholder="Search tickets"
+                  className="w-56"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </div>
+              {shown.length === 0 ? (
+                <Empty size="compact" className="min-h-40">
+                  <EmptyHeader>
+                    <EmptyTitle>
+                      {searching
+                        ? "No ticket matches"
+                        : filter === "mine"
+                          ? "Nothing waiting for you"
+                          : "No open tickets"}
+                    </EmptyTitle>
+                    <EmptyDescription>
+                      {searching
+                        ? "Try fewer words, or the other list."
+                        : filter === "mine"
+                          ? "No ticket assigned to you is in Triage, Backlog or Todo."
+                          : "The networks you can see have no open tickets in Linear."}
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ) : (
+                <ul aria-label={filter === "mine" ? "Assigned to you" : "All open tickets"}>
+                  {shown.map((ticket) => (
+                    <TicketRow
+                      key={ticket.key}
+                      ticket={ticket}
+                      selected={ticket.key === selectedKey}
+                      showState={filter === "all"}
+                      startable={filter === "mine"}
+                      onSelect={() => setSelectedKey(ticket.key)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
         </WorkspacePageContainer>
       </ScrollArea>
       {selectedKey === null ? null : (
