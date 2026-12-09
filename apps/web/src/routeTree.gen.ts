@@ -29,6 +29,7 @@ import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-reques
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatLearningsRouteImport } from './routes/_chat.learnings'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
+import { Route as ChatIdeRouteImport } from './routes/_chat.ide'
 import { Route as ChatCodeitorisRouteImport } from './routes/_chat.codeitoris'
 import { Route as ChatBoardRouteImport } from './routes/_chat.board'
 import { Route as ChatReviewsIndexRouteImport } from './routes/_chat.reviews.index'
@@ -163,6 +164,11 @@ const ChatLearningsRoute = ChatLearningsRouteImport.update({
 const ChatIssuesRoute = ChatIssuesRouteImport.update({
   id: '/issues',
   path: '/issues',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatIdeRoute = ChatIdeRouteImport.update({
+  id: '/ide',
+  path: '/ide',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatCodeitorisRoute = ChatCodeitorisRouteImport.update({
@@ -366,6 +372,7 @@ export interface FileRoutesByFullPath {
   '/welcome': typeof WelcomeRoute
   '/board': typeof ChatBoardRoute
   '/codeitoris': typeof ChatCodeitorisRoute
+  '/ide': typeof ChatIdeRoute
   '/issues': typeof ChatIssuesRoute
   '/learnings': typeof ChatLearningsRoute
   '/new': typeof ChatNewRoute
@@ -422,6 +429,7 @@ export interface FileRoutesByTo {
   '/welcome': typeof WelcomeRoute
   '/board': typeof ChatBoardRoute
   '/codeitoris': typeof ChatCodeitorisRoute
+  '/ide': typeof ChatIdeRoute
   '/issues': typeof ChatIssuesRoute
   '/learnings': typeof ChatLearningsRoute
   '/new': typeof ChatNewRoute
@@ -481,6 +489,7 @@ export interface FileRoutesById {
   '/welcome': typeof WelcomeRoute
   '/_chat/board': typeof ChatBoardRoute
   '/_chat/codeitoris': typeof ChatCodeitorisRoute
+  '/_chat/ide': typeof ChatIdeRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/learnings': typeof ChatLearningsRoute
   '/_chat/new': typeof ChatNewRoute
@@ -541,6 +550,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/board'
     | '/codeitoris'
+    | '/ide'
     | '/issues'
     | '/learnings'
     | '/new'
@@ -597,6 +607,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/board'
     | '/codeitoris'
+    | '/ide'
     | '/issues'
     | '/learnings'
     | '/new'
@@ -655,6 +666,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/_chat/board'
     | '/_chat/codeitoris'
+    | '/_chat/ide'
     | '/_chat/issues'
     | '/_chat/learnings'
     | '/_chat/new'
@@ -856,6 +868,13 @@ declare module '@tanstack/react-router' {
       path: '/issues'
       fullPath: '/issues'
       preLoaderRoute: typeof ChatIssuesRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/ide': {
+      id: '/_chat/ide'
+      path: '/ide'
+      fullPath: '/ide'
+      preLoaderRoute: typeof ChatIdeRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/codeitoris': {
@@ -1182,6 +1201,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 interface ChatRouteChildren {
   ChatBoardRoute: typeof ChatBoardRoute
   ChatCodeitorisRoute: typeof ChatCodeitorisRoute
+  ChatIdeRoute: typeof ChatIdeRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatLearningsRoute: typeof ChatLearningsRoute
   ChatNewRoute: typeof ChatNewRoute
@@ -1204,6 +1224,7 @@ interface ChatRouteChildren {
 const ChatRouteChildren: ChatRouteChildren = {
   ChatBoardRoute: ChatBoardRoute,
   ChatCodeitorisRoute: ChatCodeitorisRoute,
+  ChatIdeRoute: ChatIdeRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatLearningsRoute: ChatLearningsRoute,
   ChatNewRoute: ChatNewRoute,

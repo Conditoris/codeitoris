@@ -235,9 +235,10 @@ stream as the machine (`apps/server/src/conditoris/taskWakes.ts`): a `wake` even
 in the thread working in that folder once `POST /v1/sessions/{id}/wake` confirms it, and the
 session is marked idle when a turn ends.
 
-| File                                   | Why                                                                                                                                                       | Patch                                                                                                                                     |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/ChatView.tsx` | A chat shows the task it belongs to. Inside the banner lane the task banner floated over the first message, so it sits in the chat column on its own row. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) between `ChatBannerLane` and the conversation area. |
+| File                                                      | Why                                                                                                                                                       | Patch                                                                                                                                                    |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/ChatView.tsx`                    | A chat shows the task it belongs to. Inside the banner lane the task banner floated over the first message, so it sits in the chat column on its own row. | Renders `<ThreadTaskBanner />` (`apps/web/src/conditoris/board/ThreadTaskBanner.tsx`) between `ChatBannerLane` and the conversation area.                |
+| `apps/web/src/components/chat/TimelineUserMessageRow.tsx` | A teammate agent's message starts a turn as a user message. It must name that teammate, so it never reads as the person's own prompt.                     | Renders `<WakeSenderLabel />` (`apps/web/src/conditoris/board/WakeSenderLabel.tsx`) above the message, in place of "Sent by T3 Code" for a wake message. |
 
 ## Setup and tickets
 
@@ -293,6 +294,43 @@ second-confirmer waits join it once the backend has routes for them.
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `apps/web/src/components/ChatMarkdown.tsx` | The review pages render pull request and comment text that anyone on GitHub wrote. Its local file, editor, sandbox and thread links would act on this machine. | Adds an `untrustedLinks` prop. With it, only `http`, `https` and `mailto` links stay links and any other link renders as text, through a second renderer cache and anchor component. |
 
+## IDE page
+
+The IDE page (`apps/web/src/conditoris/ide/`, route `apps/web/src/routes/_chat.ide.tsx`) patches
+no upstream file. The drawer mounts upstream's `ChatView` with `embedded` inside a
+`data-side-chat-pane` element, as upstream's side chat panel does, and upstream's
+`PersistentThreadTerminalDrawer` with the thread's terminal marked open in its store. The file
+tree is upstream's `@pierre/trees` model with upstream's directory listing, and the viewer is
+upstream's `ReadOnlySourcePreview`. The keymap registers a capture scope with upstream's shortcut
+dispatcher (`registerCommands`), so it runs ahead of upstream's own scopes while the page is open.
+
+The change markers come from the environment server's `GET /api/conditoris/worktree?folder=`
+(`apps/server/src/conditoris/worktreeChanges.ts`), which runs `git status` in every repository in
+the session's folder. It answers only for a project's folders and the worktrees this server made. Only the primary environment's server answers it, so sessions in WSL or a
+remote environment show their files without markers.
+
+The app opens on the IDE page once per run when it starts on `/`, unless the person turns that off
+on the Codeitoris page. A render failure on the IDE page switches to the chat view.
+
+IntelliJ's keymap applies inside the IDE page only, by physical key so Option on macOS works, and
+never to keys typed into a field, the composer or a terminal. Where its keys collide, `IDE_KEYMAP` in
+`ideKeymap.ts` records it and this table follows it.
+
+| Keys           | IntelliJ                 | Collides with                                             | Inside the IDE page                              |
+| -------------- | ------------------------ | --------------------------------------------------------- | ------------------------------------------------ |
+| Shift Shift    | Search Everywhere        | Nothing                                                   | Opens Go to file until the symbol index exists   |
+| Ctrl+Shift+N   | Go to File               | Upstream's new local chat; the browser's incognito window | The page, except a browser still opens incognito |
+| Ctrl+E         | Recent Files             | The browser's address bar search                          | The page                                         |
+| Ctrl+F4        | Close Tab                | The browser closing its tab, which a page cannot block    | The page in the desktop app                      |
+| Alt+Left/Right | Select previous/next tab | The browser's back and forward                            | The page while two or more files are open        |
+| Alt+Home       | Jump to Navigation Bar   | The browser's home page                                   | The page                                         |
+| Escape         | Focus Editor             | Closing menus and dialogs                                 | Upstream, except in the session list and tree    |
+| Ctrl+B         | Go to Declaration        | Upstream's sidebar toggle                                 | Upstream until go-to-definition exists           |
+| Ctrl+N         | Go to Class              | Upstream's new chat                                       | Upstream until the symbol index exists           |
+| Ctrl+Shift+F   | Find in Path             | Upstream's project search, which does the same            | Upstream                                         |
+| Ctrl+K         | Commit                   | Upstream's command palette                                | Upstream; agents commit                          |
+| Ctrl+Tab       | Switcher                 | The browser and the system switching tabs                 | The browser                                      |
+
 ## Look
 
 Codeitoris uses Geist and Geist Mono, a grey sidebar and a teal primary, in light and dark
@@ -309,23 +347,23 @@ and popover, writes it to `--ring` on the root, and falls back to the theme's te
 step does.
 
 `look/contrast.test.ts` fails the build when a pair drops below WCAG 2 AA, and
-`look.browser.test.ts` applies three of upstream's themes in both modes. Measured ratios against
+`look.browser.test.ts` applies every built-in theme in both modes and checks teal text and the markers on its own surfaces. Measured ratios against
 upstream's default surfaces:
 
-| Pair                          | Light            | Dark               |
-| ----------------------------- | ---------------- | ------------------ |
-| Primary text on primary       | 5.47             | 7.68               |
-| Button text on hover          | 7.58             | 9.37               |
-| Sidebar text                  | 15.08            | 13.62              |
-| Sidebar muted text            | 5.66             | 7.04               |
-| Sidebar text on active row    | 16.91            | 10.55              |
-| Sidebar text on hovered row   | 14.15            | 12.09              |
-| Focus ring on sidebar         | 4.88             | 7.58               |
-| Focus ring on background      | 5.35             | 9.44               |
-| Focus ring on card            | 5.47             | 8.48               |
-| Teal text on background       | 7.46             | 12.39              |
-| M, A, D markers on background | 5.79, 5.22, 6.43 | 10.77, 10.81, 8.64 |
-| M, A, D markers on card       | 5.93, 5.35, 6.57 | 9.68, 9.72, 7.77   |
+| Pair                          | Light            | Dark                |
+| ----------------------------- | ---------------- | ------------------- |
+| Primary text on primary       | 5.47             | 7.68                |
+| Button text on hover          | 7.58             | 9.37                |
+| Sidebar text                  | 15.08            | 13.62               |
+| Sidebar muted text            | 5.66             | 7.04                |
+| Sidebar text on active row    | 16.91            | 10.55               |
+| Sidebar text on hovered row   | 14.15            | 12.09               |
+| Focus ring on sidebar         | 4.88             | 7.58                |
+| Focus ring on background      | 5.35             | 9.44                |
+| Focus ring on card            | 5.47             | 8.48                |
+| Teal text on background       | 7.46             | 12.39               |
+| M, A, D markers on background | 5.79, 6.66, 6.43 | 12.31, 12.49, 11.84 |
+| M, A, D markers on card       | 5.93, 6.82, 6.57 | 11.07, 11.23, 10.64 |
 
 Indigo that upstream writes as a class rather than a token stays indigo, and is not patched: a
 thread status in `Sidebar.logic.ts` (`colorClass` and `dotClass` near line 1023) and its icon in

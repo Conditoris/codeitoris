@@ -18,6 +18,8 @@ import { codeitorisApi } from "./codeitorisApi";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { CodeitorisMark } from "./CodeitorisMark";
 import { connectionPresentation, isSigningIn } from "./connectionPresentation";
+import { IdeNavItem } from "./ide/IdeNavItem";
+import { useStartOnIde } from "./ide/startPage";
 import { ReviewsNavItem } from "./review/ReviewsNavItem";
 import { latestNoticeTime, noticeToasts, sessionEndedNow } from "./signInNotices";
 import { SetupNavItem } from "./setup/SetupNavItem";
@@ -97,10 +99,8 @@ function useSignInNotices(signedIn: boolean, openPage: () => void) {
 }
 
 /**
- * The Conditoris entries in the app sidebar: the Board, the Codeitoris page with the
- * connection's state, and the reminder of accounts still to link. It also tells the person when the backend signs this machine out or when
- * their account signs in somewhere else, without leaving the page they are on. The ask dialog
- * and its shortcut live here because the sidebar stays mounted on every page.
+ * The Conditoris sidebar entries, plus what must run on every page: sign-out notices, the ask
+ * dialog and its shortcut, and the move to the IDE page when the app opens on its start page.
  */
 export function ConditorisNav() {
   const navigate = useNavigate();
@@ -119,6 +119,7 @@ export function ConditorisNav() {
   useStatusPolling();
   useSignInNotices(status?.account.state === "signed-in", openPage);
   useBoardFeed(status?.account.state === "signed-in");
+  useStartOnIde();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows an imperative toast when the backend ends this machine's session.
   useEffect(() => {
@@ -139,6 +140,7 @@ export function ConditorisNav() {
   return (
     <SidebarGroup>
       <SidebarMenu>
+        <IdeNavItem />
         {status?.account.state === "signed-in" ? (
           <>
             <BoardNavItem />

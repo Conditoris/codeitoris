@@ -12,6 +12,7 @@ import {
 import { type BackendError, isBackendProblem, isSessionEnded } from "@conditoris/client/problem";
 import {
   type AuthEnvironmentScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
@@ -21,6 +22,7 @@ import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -36,6 +38,10 @@ import * as ProjectService from "../project/ProjectService.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 import { makeFolderRepos } from "./folderRepos.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
+import { isInsideAny, worktreeView } from "./worktreeChanges.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const PROBLEM_JSON = "application/problem+json";
@@ -455,12 +461,62 @@ const folderReposRoute = (
     }),
   );
 
+/**
+ * The repositories in a session's folder, with branches and uncommitted changes, for the IDE
+ * page's file tree. It reads only a project's folders and the worktrees this server made.
+ */
+const worktreeRoute = (
+  diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
+  projects: Option.Option<ProjectService.ProjectService["Service"]>,
+  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+) =>
+  route(
+    "GET",
+    "/worktree",
+    AuthFilesystemReadScope,
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const folder = searchParams(request).get("folder") ?? "";
+      const path = yield* Path.Path.pipe(Effect.provide(diskContext));
+      const known =
+        path.isAbsolute(folder) &&
+        (isInsideAny(folder, yield* allProjectFolders(projects), path) ||
+          (yield* isManagedWorktreePath(path.resolve(folder))));
+      if (!known) {
+        return problem(
+          403,
+          "codeitoris.unknown-folder",
+          "That folder is not in one of your projects.",
+        );
+      }
+      const view = yield* worktreeView(folder).pipe(Effect.provide(diskContext));
+      if (view === null) {
+        return problem(400, "codeitoris.bad-folder", "Name the folder by its absolute path.");
+      }
+      return HttpServerResponse.jsonUnsafe(view, { headers: NO_STORE });
+    }),
+  );
+
+/** Whether a folder is a worktree this server made. False where the server's settings are absent. */
+const managedWorktreeCheck = Effect.gen(function* () {
+  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  if (Option.isNone(config) || Option.isNone(settings)) {
+    return (_folder: string) => Effect.succeed(false);
+  }
+  return yield* makeIsManagedWorktreePath.pipe(
+    Effect.provideService(ServerConfig.ServerConfig, config.value),
+    Effect.provideService(ServerSettings.ServerSettingsService, settings.value),
+  );
+});
+
 // Route handlers read request-level services, so the connection is handed to them here.
 export const routes = Layer.unwrap(
   Effect.gen(function* () {
     const connection = yield* CodeitorisConnection;
     const diskContext = yield* Effect.context<Effect.Services<ReturnType<LocalRepos>>>();
     const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+    const isManagedWorktreePath = yield* managedWorktreeCheck;
     return Layer.mergeAll(
       statusRoute,
       setBackendRoute,
@@ -471,6 +527,7 @@ export const routes = Layer.unwrap(
       signOutRoute,
       skillDiskRoute(makeLocalRepos(), diskContext, projects),
       folderReposRoute(makeFolderRepos(), diskContext, projects),
+      worktreeRoute(diskContext, projects, isManagedWorktreePath),
       proxyRoute,
     ).pipe(HttpRouter.provideRequest(Layer.succeed(CodeitorisConnection, connection)));
   }),
