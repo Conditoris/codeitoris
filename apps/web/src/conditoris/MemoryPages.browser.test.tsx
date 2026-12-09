@@ -327,7 +327,7 @@ describe("Tidy-up suggestions", () => {
     },
   });
 
-  it("lets a developer merge two learnings with edited text", async () => {
+  it("shows a developer what a merge replaces before it merges with edited text", async () => {
     await using _screen = await renderAs(
       "develop",
       <LearningsPage />,
@@ -342,6 +342,13 @@ describe("Tidy-up suggestions", () => {
       "Reload prices with /shop reload.",
     );
     await userEvent.click(page.getByRole("button", { name: "Merge" }));
+    expect(state.acceptSuggestion).not.toHaveBeenCalled();
+    const review = page.getByRole("group", { name: "Check the merge" });
+    await expect
+      .element(review.getByText("Shop prices reload with the shop reload command."))
+      .toBeVisible();
+    await expect.element(review.getByText("By this new learning, with your edits")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Confirm merge" }));
     expect(state.acceptSuggestion).toHaveBeenCalledWith("s1", {
       text: "Reload prices with /shop reload.",
     });

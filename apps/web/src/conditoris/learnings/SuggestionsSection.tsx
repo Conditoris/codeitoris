@@ -77,6 +77,64 @@ function VetoReason({
   );
 }
 
+function MergeReview({
+  originals,
+  merged,
+  edited,
+  pending,
+  onConfirm,
+  onBack,
+}: {
+  readonly originals: ReadonlyArray<LearningView>;
+  readonly merged: string;
+  readonly edited: boolean;
+  readonly pending: boolean;
+  readonly onConfirm: () => void;
+  readonly onBack: () => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Check the merge"
+      className="flex flex-col gap-2.5 rounded-lg border p-3"
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <span className="font-semibold text-xs">These are replaced</span>
+          <ul aria-label="Replaced learnings" className="flex flex-col gap-1.5">
+            {originals.map((learning) => (
+              <li key={learning.id} className="text-muted-foreground text-sm">
+                {learning.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="font-semibold text-xs">
+            {edited
+              ? "By this new learning, with your edits"
+              : "By this new learning, as the model wrote it"}
+          </span>
+          <p className="text-sm">{merged}</p>
+        </div>
+      </div>
+      <span className="text-muted-foreground text-xs">
+        Check that nothing from the left is missing on the right. Vetoing the new learning later
+        puts these back.
+      </span>
+      <div className="flex gap-1.5">
+        <Button size="sm" variant="outline" disabled={pending} onClick={onConfirm}>
+          {pending ? <Spinner /> : null}
+          Confirm merge
+        </Button>
+        <Button size="sm" variant="ghost-muted" disabled={pending} onClick={onBack}>
+          Back
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function SuggestionRow({
   suggestion,
   access,
@@ -91,6 +149,7 @@ function SuggestionRow({
   const action = useAction<SuggestionAction>();
   const [text, setText] = useState(suggestion.proposedText ?? "");
   const [reason, setReason] = useState(suggestion.reason);
+  const [reviewing, setReviewing] = useState(false);
   const busy = action.pending !== null;
   const first = suggestion.learnings[0];
   const canMerge =
@@ -155,6 +214,7 @@ function SuggestionRow({
           <Textarea
             id={fieldId}
             value={text}
+            readOnly={reviewing}
             maxLength={MAX_TEXT}
             onChange={(event) => setText(event.target.value)}
           />
@@ -162,18 +222,27 @@ function SuggestionRow({
             Merging records this as a new learning that the team sees, and a global one waits for a
             second look. The learnings above are marked replaced.
           </span>
-          {canMerge ? (
+          {!canMerge ? null : reviewing ? (
+            <MergeReview
+              originals={suggestion.learnings}
+              merged={text.trim()}
+              edited={text.trim() !== (suggestion.proposedText ?? "").trim()}
+              pending={action.pending === "accept"}
+              onConfirm={() => accept({ text: text.trim() })}
+              onBack={() => setReviewing(false)}
+            />
+          ) : (
             <Button
               size="sm"
               variant="outline"
               className="self-start"
               disabled={busy || text.trim() === ""}
-              onClick={() => accept({ text: text.trim() })}
+              onClick={() => setReviewing(true)}
             >
-              {action.pending === "accept" ? <Spinner /> : null}
               Merge
             </Button>
-          ) : (
+          )}
+          {canMerge ? null : (
             <span className="text-muted-foreground text-xs">
               Merging needs develop access where these apply. You can still dismiss it.
             </span>
