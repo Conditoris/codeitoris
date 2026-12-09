@@ -3,6 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ReviewView, ThreadView } from "./githubSchemas";
 import {
+  EMPTY_REVIEW,
+  fromSavedDraft,
+  isEmptyReview,
+  toDraftRequest,
   type DraftComment,
   gitHubRepoOfRemote,
   latestVerdicts,
@@ -166,5 +170,29 @@ describe("gitHubRepoOfRemote", () => {
     expect(gitHubRepoOfRemote("https://github.com/Conditoris/claims")).toBe("conditoris/claims");
     expect(gitHubRepoOfRemote("https://gitlab.com/Conditoris/claims")).toBeNull();
     expect(gitHubRepoOfRemote(undefined)).toBeNull();
+  });
+});
+
+describe("saved drafts", () => {
+  it("round-trip a review as the member typed it", () => {
+    const saved = {
+      event: "request_changes",
+      body: "  Nearly ",
+      comments: [
+        { path: "src/A.kt", line: 4, side: "LEFT", body: " why? ", startLine: 2 },
+        { path: "src/B.kt", line: 9, side: "RIGHT", body: "", suggestion: "val b = 1" },
+      ],
+    };
+    const review = fromSavedDraft(saved);
+    expect(review.event).toBe("request_changes");
+    expect(review.drafts.map((draft) => draft.startLine)).toEqual([2, null]);
+    expect(toDraftRequest(review)).toEqual(saved);
+  });
+
+  it("start from a comment when nothing or an unknown event is saved", () => {
+    expect(fromSavedDraft({ body: "", comments: [] })).toEqual(EMPTY_REVIEW);
+    expect(fromSavedDraft({ event: "merge", body: "", comments: [] }).event).toBe("comment");
+    expect(isEmptyReview(EMPTY_REVIEW)).toBe(true);
+    expect(isEmptyReview({ ...EMPTY_REVIEW, event: "approve" })).toBe(false);
   });
 });

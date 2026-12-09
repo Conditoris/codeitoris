@@ -9,6 +9,7 @@ import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 
+import { LoadingRows } from "../ConditorisPageShell";
 import { useAction } from "../useAction";
 import type { ReviewEvent, ReviewPreview, ReviewSubmission } from "./githubSchemas";
 import {
@@ -18,6 +19,7 @@ import {
   lineRangeLabel,
   submissionBlocker,
   toSubmission,
+  type WrittenReview,
 } from "./reviewModel";
 
 const EVENTS: ReadonlyArray<{ readonly value: ReviewEvent; readonly hint: string }> = [
@@ -78,8 +80,11 @@ function PreviewView({ preview }: { readonly preview: ReviewPreview }) {
  */
 export function ReviewPanel({
   commitId,
-  drafts,
+  review,
+  ready,
+  saveProblem,
   blocked,
+  onChange,
   onJump,
   onRemoveDraft,
   preview,
@@ -87,16 +92,19 @@ export function ReviewPanel({
   onSubmitted,
 }: {
   readonly commitId: string;
-  readonly drafts: ReadonlyArray<DraftComment>;
+  readonly review: WrittenReview;
+  /** False until the saved draft has loaded. */
+  readonly ready: boolean;
+  readonly saveProblem: string | null;
   readonly blocked: string | null;
+  readonly onChange: (review: WrittenReview) => void;
   readonly onJump: (draft: DraftComment) => void;
   readonly onRemoveDraft: (id: string) => void;
   readonly preview: (submission: ReviewSubmission) => Promise<ReviewPreview>;
   readonly submit: (submission: ReviewSubmission) => Promise<unknown>;
   readonly onSubmitted: () => void;
 }) {
-  const [event, setEvent] = useState<ReviewEvent>("comment");
-  const [body, setBody] = useState("");
+  const { event, body, drafts } = review;
   const [shown, setShown] = useState<ReviewPreview | null>(null);
   const action = useAction<"preview" | "submit">();
   const blocker = blocked ?? submissionBlocker(event, body, drafts);
@@ -127,8 +135,6 @@ export function ReviewPanel({
                 .then((done) => {
                   if (done === null) return;
                   setShown(null);
-                  setBody("");
-                  setEvent("comment");
                   onSubmitted();
                 })
             }
@@ -149,11 +155,18 @@ export function ReviewPanel({
     );
   }
 
+  if (!ready) return <LoadingRows />;
+
   return (
     <section aria-labelledby="review-yours" className="flex flex-col gap-3">
       <h3 id="review-yours" className="font-semibold text-sm">
         Your review
       </h3>
+      {saveProblem === null ? null : (
+        <p role="alert" className="text-warning-foreground text-xs">
+          {saveProblem}
+        </p>
+      )}
       {drafts.length === 0 ? (
         <p className="text-muted-foreground text-xs">
           Select lines in the diff to comment on them, or write a summary below.
@@ -190,12 +203,12 @@ export function ReviewPanel({
         aria-label="Review summary"
         placeholder="Summary (optional for an approval)"
         value={body}
-        onChange={(change) => setBody(change.target.value)}
+        onChange={(change) => onChange({ ...review, body: change.target.value })}
       />
       <RadioGroup
         aria-label="Verdict"
         value={event}
-        onValueChange={(value) => setEvent(value as ReviewEvent)}
+        onValueChange={(value) => onChange({ ...review, event: value as ReviewEvent })}
       >
         {EVENTS.map((option) => (
           <label key={option.value} className="flex items-start gap-2.5 text-sm">

@@ -9,6 +9,8 @@ import type {
   AuthorisationView,
   PullSummaryView,
   PullView,
+  ReviewDraftRequest,
+  ReviewDraftView,
   ReviewPreview,
   ReviewSubmission,
 } from "./githubSchemas";
@@ -19,6 +21,8 @@ const state = vi.hoisted(() => ({
   pull: null as PullView | null,
   previews: [] as ReviewSubmission[],
   submitted: [] as ReviewSubmission[],
+  saved: { body: "", comments: [] } as ReviewDraftView,
+  saves: [] as ReviewDraftRequest[],
   merged: [] as string[],
   started: 0,
   opened: [] as string[],
@@ -91,6 +95,12 @@ vi.mock(import("./reviewApi"), async (original) => ({
         submittedAt: null,
       };
     },
+    draft: async () => state.saved,
+    saveDraft: async (_key: unknown, draft: ReviewDraftRequest) => {
+      state.saves.push(draft);
+      return { ...draft, updatedAt: "2026-12-09T10:00:00Z" };
+    },
+    discardDraft: async () => undefined,
     reply: async () => ({ id: 2, author: "ana", body: "ok", createdAt: "2026-12-09T10:00:00Z" }),
     setResolved: async () => state.pull!.threads[0]!,
     merge: async (_key: unknown, sha: string) => {
@@ -132,6 +142,8 @@ function reset() {
   state.pull = { pull: summary, reviews: [], threads: [] };
   state.previews = [];
   state.submitted = [];
+  state.saved = { body: "", comments: [] };
+  state.saves = [];
   state.merged = [];
   state.started = 0;
   state.opened = [];
@@ -210,6 +222,31 @@ describe("PullReviewPage", () => {
       body: "Looks right",
       commitId: "a".repeat(40),
     });
+  });
+
+  it("picks up the saved draft and saves what the member writes", async () => {
+    reset();
+    state.saved = {
+      event: "request_changes",
+      body: "Half done",
+      comments: [{ path: "src/Claims.kt", line: 12, side: "RIGHT", body: "Check the edge" }],
+    };
+    await using _screen = await render(<PullReviewPage pullKey={key} />, {
+      router: "/reviews/conditoris/claims/88",
+    });
+    const summaryBox = page.getByRole("textbox", { name: "Review summary" });
+    await expect.element(summaryBox).toHaveValue("Half done");
+    await expect.element(page.getByRole("radio", { name: /Request changes/ })).toBeChecked();
+    await expect.element(page.getByText("line 12: Check the edge")).toBeVisible();
+
+    await userEvent.fill(summaryBox, "All done");
+    await expect
+      .poll(() => state.saves.at(-1), { timeout: 3000 })
+      .toEqual({
+        event: "request_changes",
+        body: "All done",
+        comments: [{ path: "src/Claims.kt", line: 12, side: "RIGHT", body: "Check the edge" }],
+      });
   });
 
   it("shows why an approval would be refused and won't send it", async () => {

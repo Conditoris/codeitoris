@@ -8,6 +8,8 @@ import {
   MergeView,
   PullSummaryView,
   PullView,
+  type ReviewDraftRequest,
+  ReviewDraftView,
   ReviewPreview,
   type ReviewSubmission,
   ReviewView,
@@ -30,6 +32,8 @@ const decodeReview = decodeWith(Schema.decodeUnknownSync(ReviewView));
 const decodeComment = decodeWith(Schema.decodeUnknownSync(CommentView));
 const decodeThread = decodeWith(Schema.decodeUnknownSync(ThreadView));
 const decodeMerge = decodeWith(Schema.decodeUnknownSync(MergeView));
+const decodeDraft = decodeWith(Schema.decodeUnknownSync(ReviewDraftView));
+const nothing = () => undefined;
 
 const pullPath = ({ owner, name, number }: PullKey) =>
   `/github/pulls/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${number}`;
@@ -53,6 +57,10 @@ export const reviewApi = {
       `${pullPath(key)}/threads/${rootCommentId}/${resolved ? "resolve" : "unresolve"}`,
       decodeThread,
     ),
+  draft: (key: PullKey) => callBackend("GET", `${pullPath(key)}/draft`, decodeDraft),
+  saveDraft: (key: PullKey, draft: ReviewDraftRequest) =>
+    callBackend("PUT", `${pullPath(key)}/draft`, decodeDraft, { body: draft }),
+  discardDraft: (key: PullKey) => callBackend("DELETE", `${pullPath(key)}/draft`, nothing),
   merge: (key: PullKey, expectedHeadSha: string) =>
     callBackend("POST", `${pullPath(key)}/merge`, decodeMerge, { body: { expectedHeadSha } }),
 };

@@ -6,6 +6,8 @@ import type { ConnectionGlyph, ConnectionTone } from "../connectionPresentation"
 import type {
   PullSummaryView,
   ReviewCommentRequest,
+  ReviewDraftRequest,
+  ReviewDraftView,
   ReviewEvent,
   ReviewSubmission,
   ReviewView,
@@ -91,16 +93,54 @@ export function submissionBlocker(
     : "Write a summary or a comment on a line first.";
 }
 
-export const EVENT_LABEL: Record<ReviewEvent, string> = {
-  approve: "Approve",
-  request_changes: "Request changes",
-  comment: "Comment",
-};
-
 const GITHUB_EVENT: Record<string, ReviewEvent> = {
   APPROVE: "approve",
   REQUEST_CHANGES: "request_changes",
   COMMENT: "comment",
+};
+
+/** What the member has written and not yet submitted. */
+export interface WrittenReview {
+  readonly event: ReviewEvent;
+  readonly body: string;
+  readonly drafts: ReadonlyArray<DraftComment>;
+}
+
+export const EMPTY_REVIEW: WrittenReview = { event: "comment", body: "", drafts: [] };
+
+export const isEmptyReview = (review: WrittenReview) =>
+  review.body.trim() === "" && review.drafts.length === 0 && review.event === "comment";
+
+export function fromSavedDraft(saved: ReviewDraftView): WrittenReview {
+  const event = saved.event == null ? undefined : GITHUB_EVENT[saved.event.toUpperCase()];
+  return {
+    event: event ?? "comment",
+    body: saved.body,
+    drafts: saved.comments.map((comment, index) => ({
+      id: `saved-${index}`,
+      path: comment.path,
+      side: comment.side === "LEFT" ? "LEFT" : "RIGHT",
+      line: comment.line,
+      startLine: comment.startLine ?? null,
+      body: comment.body,
+      suggestion: comment.suggestion ?? null,
+    })),
+  };
+}
+
+/** Unlike a submission, keeps the text as typed so reopening the draft shows it unchanged. */
+export function toDraftRequest(review: WrittenReview): ReviewDraftRequest {
+  return {
+    event: review.event,
+    body: review.body,
+    comments: review.drafts.map((draft) => ({ ...toRequest(draft), body: draft.body })),
+  };
+}
+
+export const EVENT_LABEL: Record<ReviewEvent, string> = {
+  approve: "Approve",
+  request_changes: "Request changes",
+  comment: "Comment",
 };
 
 export const eventLabelOf = (githubEvent: string) => {

@@ -29,14 +29,12 @@ import { type DiffState, PullDiffSource, useLocalCheckout } from "./PullDiffSour
 import { type PullKey, reviewApi } from "./reviewApi";
 import { fileEntries, FileList, SelectedFile } from "./ReviewFiles";
 import { type DraftComment, latestVerdicts, pullRefLabel, pullState } from "./reviewModel";
+import { useReviewDraft } from "./useReviewDraft";
 import { ReviewPanel } from "./ReviewPanel";
 import { ThreadCard } from "./ThreadCard";
 
 // A reply written on GitHub reaches the backend by webhook; this keeps it within 30 seconds here.
 const REFRESH_MS = 20_000;
-
-// Unsent comments per pull request, kept for this run of the app so leaving the page loses none.
-const draftsByPull = new Map<string, ReadonlyArray<DraftComment>>();
 
 /** Null for a pull request the backend doesn't track or the member can't see. */
 const loadPull = (ref: string): Promise<PullView | null> => {
@@ -47,21 +45,6 @@ const loadPull = (ref: string): Promise<PullView | null> => {
   });
 };
 const loadAccess = () => loadMemberAccess().then((member) => member.access);
-
-function useDrafts(ref: string) {
-  const [drafts, setDrafts] = useState(() => draftsByPull.get(ref) ?? []);
-  const update = (next: ReadonlyArray<DraftComment>) => {
-    if (next.length === 0) draftsByPull.delete(ref);
-    else draftsByPull.set(ref, next);
-    setDrafts(next);
-  };
-  return {
-    drafts,
-    add: (draft: DraftComment) => update([...drafts, draft]),
-    remove: (id: string) => update(drafts.filter((draft) => draft.id !== id)),
-    clear: () => update([]),
-  };
-}
 
 function repoProjectOf(access: MemberAccess | null, repo: string): string | null {
   return access?.repoProjects.get(repo.toLowerCase()) ?? null;
@@ -126,11 +109,9 @@ function ReviewBody({
   readonly view: PullView;
   readonly reload: () => void;
 }) {
-  const ref = pullRefLabel(pullKey);
   const setup = useGitHubSetup();
   const { state: accessState } = useBackendData(null, loadAccess);
   const access = accessState.kind === "loaded" ? accessState.data : null;
-  const drafts = useDrafts(ref);
   const checkout = useLocalCheckout(view.pull.repo);
   // The commit the diff and every comment are anchored to. It moves only when the person asks.
   const [reviewedSha, setReviewedSha] = useState(view.pull.headSha);
@@ -143,6 +124,12 @@ function ReviewBody({
     view.pull.state === "open"
       ? cannotDevelop
       : `This pull request is ${view.pull.state}, so it takes no more reviews.`;
+  const written = useReviewDraft(pullKey, blocker === null);
+  const { review } = written;
+  const addDraft = (draft: DraftComment) =>
+    written.update({ ...review, drafts: [...review.drafts, draft] });
+  const removeDraft = (id: string) =>
+    written.update({ ...review, drafts: review.drafts.filter((draft) => draft.id !== id) });
   const actBlocked = setupReady ? cannotDevelop : "Set up GitHub first, in the review panel.";
   const project = repoProjectOf(access, view.pull.repo);
   const canMerge =
@@ -220,11 +207,11 @@ function ReviewBody({
             diff={diff}
             entry={current}
             view={view}
-            drafts={drafts.drafts}
-            canComment={blocker === null && diff.kind === "loaded"}
+            drafts={review.drafts}
+            canComment={blocker === null && diff.kind === "loaded" && written.ready}
             renderThread={renderThread}
-            onAddDraft={drafts.add}
-            onRemoveDraft={drafts.remove}
+            onAddDraft={addDraft}
+            onRemoveDraft={removeDraft}
           />
         </ScrollArea>
         <aside aria-label="Review" className="flex min-h-0 flex-col border-s">
@@ -249,17 +236,20 @@ function ReviewBody({
               {/* Stays mounted through a setup problem, so fixing it keeps what the member wrote. */}
               <ReviewPanel
                 commitId={reviewedSha}
-                drafts={drafts.drafts}
+                review={review}
+                ready={written.ready}
+                saveProblem={written.problem}
                 blocked={setupReady ? blocker : "Set up GitHub first, above."}
+                onChange={written.update}
                 onJump={(draft) => setSelected(draft.path)}
-                onRemoveDraft={drafts.remove}
+                onRemoveDraft={removeDraft}
                 preview={(submission: ReviewSubmission) =>
                   guarded(reviewApi.preview(pullKey, submission))
                 }
                 submit={(submission: ReviewSubmission) =>
                   afterChange(reviewApi.submit(pullKey, submission))
                 }
-                onSubmitted={drafts.clear}
+                onSubmitted={written.clear}
               />
               {canMerge ? (
                 <section

@@ -106,6 +106,24 @@ export type MergeView = typeof MergeView.Type;
 
 export type ReviewEvent = "approve" | "request_changes" | "comment";
 
+/** The member's saved, unsubmitted review. `updatedAt` is null when nothing is saved. */
+export const ReviewDraftView = Schema.Struct({
+  event: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  body: Schema.String,
+  comments: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      line: Schema.Number,
+      body: Schema.String,
+      side: Schema.String,
+      startLine: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+      suggestion: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
+  updatedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type ReviewDraftView = typeof ReviewDraftView.Type;
+
 export interface ReviewCommentRequest {
   readonly path: string;
   readonly line: number;
@@ -113,6 +131,13 @@ export interface ReviewCommentRequest {
   readonly side: "RIGHT" | "LEFT";
   readonly startLine?: number;
   readonly suggestion?: string;
+}
+
+/** A review saved before it is submitted. It may be incomplete. */
+export interface ReviewDraftRequest {
+  readonly event: ReviewEvent;
+  readonly body: string;
+  readonly comments: ReadonlyArray<ReviewCommentRequest>;
 }
 
 export interface ReviewSubmission {
