@@ -83,9 +83,8 @@ export const PendingActionView = Schema.Struct({
   rules: Schema.Array(RuleHit),
   confirmations: Schema.Array(Confirmation),
   youConfirmed: Schema.Boolean,
-  // TODO(api): make it required once the backend sends it. Conditoris/codeitoris-backend#43
   /** Whether the viewer holds `deploy` on this action's network now. */
-  viewerCanDeploy: Schema.optionalKey(Schema.Boolean),
+  viewerCanDeploy: Schema.Boolean,
   /** Peak hour and player threshold warnings from when it was proposed. Never a block. */
   warnings: Schema.Array(Schema.String),
   createdAt: Schema.String,
@@ -219,9 +218,140 @@ export const ReleaseContentView = Schema.Struct({
   network: Schema.String,
   release: Schema.String,
   classification: optional(ClassificationView),
+  /** A classifier run a deployer asked for. It sets confirmers only once a deployer accepts it. */
+  pendingClassification: optional(ClassificationView),
   changelog: optional(ChangelogView),
 });
 export type ReleaseContentView = typeof ReleaseContentView.Type;
+
+/** When a production deploy is warned as peak time. `from` and `to` are `HH:mm` in `zone`. */
+export const PeakHours = Schema.Struct({
+  zone: Schema.String,
+  from: Schema.String,
+  to: Schema.String,
+});
+export type PeakHours = typeof PeakHours.Type;
+
+/** How many of a network's servers in one environment report heartbeats. */
+export const EnvironmentHealthView = Schema.Struct({
+  environment: Schema.String,
+  serversReporting: Schema.Number,
+  serversSilent: Schema.Number,
+  /** When the longest-quiet server was last heard. Absent while every server reports. */
+  staleSince: optional(Schema.String),
+});
+export type EnvironmentHealthView = typeof EnvironmentHealthView.Type;
+
+/** One network the member can deploy: players, the limits a production deploy is warned against. */
+export const NetworkOverviewView = Schema.Struct({
+  network: Schema.String,
+  displayName: Schema.String,
+  /** Players on production now. Absent when the heartbeats cannot say. */
+  playersOnline: optional(Schema.Number),
+  playerThreshold: optional(Schema.Number),
+  peakHours: optional(PeakHours),
+  environments: Schema.Array(EnvironmentHealthView),
+});
+export type NetworkOverviewView = typeof NetworkOverviewView.Type;
+
+export const SmokeRun = Schema.Struct({
+  state: Schema.Literals(["pending", "passed", "failed"]),
+  since: Schema.String,
+  summary: optional(Schema.String),
+  reportedByName: optional(Schema.String),
+});
+export type SmokeRun = typeof SmokeRun.Type;
+
+export const ReleaseRecord = Schema.Struct({
+  id: Schema.String,
+  network: Schema.String,
+  name: Schema.String,
+  hotfix: Schema.Boolean,
+  registeredAt: Schema.String,
+  smoke: optional(SmokeRun),
+  /** Why error tracking gave no reading of the release, written by the backend. */
+  signal: optional(Schema.String),
+  productionAt: optional(Schema.String),
+});
+export type ReleaseRecord = typeof ReleaseRecord.Type;
+
+/** What a production deploy of the release needs now. */
+export const ConfirmerRequirement = Schema.Struct({
+  confirmers: Schema.Number,
+  rules: Schema.Array(RuleHit),
+  /** Why production refuses the release, such as a failed smoke run. */
+  blocked: optional(Schema.String),
+});
+export type ConfirmerRequirement = typeof ConfirmerRequirement.Type;
+
+export const ReleaseView = Schema.Struct({
+  release: ReleaseRecord,
+  production: ConfirmerRequirement,
+});
+export type ReleaseView = typeof ReleaseView.Type;
+
+export const PromotedPull = Schema.Struct({
+  repo: Schema.String,
+  number: Schema.Number,
+  /** From the pull request, so plain text. */
+  title: Schema.String,
+});
+export type PromotedPull = typeof PromotedPull.Type;
+
+export const PromotionStepView = Schema.Struct({
+  repo: Schema.String,
+  ahead: Schema.Number,
+  phase: Schema.String,
+});
+export type PromotionStepView = typeof PromotionStepView.Type;
+
+/** The promotion set that made a release: the repos it moved and the pull requests it carried. */
+export const PromotionSetView = Schema.Struct({
+  id: Schema.String,
+  state: Schema.String,
+  steps: Schema.Array(PromotionStepView),
+  pulls: Schema.Array(PromotedPull),
+  /** Pull requests past the first 100, not listed. */
+  morePulls: Schema.Number,
+  blockers: Schema.Array(Schema.String),
+  /** The pending action that confirms the promotion. */
+  actionId: optional(Schema.String),
+  failure: optional(
+    Schema.Struct({ repo: Schema.String, reason: Schema.String, next: Schema.String }),
+  ),
+});
+export type PromotionSetView = typeof PromotionSetView.Type;
+
+export const SignalVerdict = Schema.Literals([
+  "clear",
+  "noisy",
+  "spike",
+  "not-configured",
+  "unknown",
+]);
+export type SignalVerdict = typeof SignalVerdict.Type;
+
+/**
+ * What Sentry says about a release on one environment since it got there, from the reads the
+ * backend stored. Its lines quote Sentry, which quotes crash text, so they are plain text.
+ */
+export const ReleaseSignalView = Schema.Struct({
+  release: Schema.String,
+  environment: Schema.String,
+  since: Schema.String,
+  verdict: SignalVerdict,
+  newIssues: Schema.Number,
+  regressions: Schema.Number,
+  spikes: Schema.Number,
+  readAt: optional(Schema.String),
+  reason: optional(Schema.String),
+  lines: Schema.Array(Schema.String),
+  /** The incident an error spike on the release opened. */
+  incident: optional(Schema.String),
+  /** The Sentry server's origin, absent when the network names no Sentry projects. */
+  sentryUrl: optional(Schema.String),
+});
+export type ReleaseSignalView = typeof ReleaseSignalView.Type;
 
 /**
  * One call to the backend's `/v1`, through whatever carries the member's session. `decode` turns
@@ -239,10 +369,17 @@ const decodeActions = Schema.decodeUnknownSync(Schema.Array(PendingActionView));
 const decodeState = Schema.decodeUnknownSync(RolloutStateView);
 const decodeContent = Schema.decodeUnknownSync(ReleaseContentView);
 const decodeChangelog = Schema.decodeUnknownSync(ChangelogView);
+const decodeOverview = Schema.decodeUnknownSync(Schema.Array(NetworkOverviewView));
+const decodeReleases = Schema.decodeUnknownSync(Schema.Array(ReleaseView));
+const decodePromotion = Schema.decodeUnknownSync(PromotionSetView);
+const decodeSignal = Schema.decodeUnknownSync(ReleaseSignalView);
+const decodeClassification = Schema.decodeUnknownSync(ClassificationView);
 
 const actionPath = (id: string, rest = "") => `/actions/${encodeURIComponent(id)}${rest}`;
 const contentPath = (network: string, release: string, rest = "") =>
   `/releases/${encodeURIComponent(network)}/${encodeURIComponent(release)}${rest}`;
+const releaseIdPath = (releaseId: string, rest: string) =>
+  `/deploy/releases/${encodeURIComponent(releaseId)}${rest}`;
 
 export function makeDeployClient(call: BackendCall) {
   return {
@@ -258,6 +395,23 @@ export function makeDeployClient(call: BackendCall) {
     watch: (id: string) => call("POST", actionPath(id, "/watch"), decodeAction),
     releaseState: (network: string) =>
       call("GET", "/releases", decodeState, { query: { network } }),
+    /** Every network the member can deploy, with its players and how its servers report. */
+    overview: () => call("GET", "/deploy/overview", decodeOverview),
+    /** A network's releases, newest first. */
+    releases: (network: string) =>
+      call("GET", "/deploy/releases", decodeReleases, { query: { network } }),
+    /** 404 for a release no promotion set made. */
+    promotion: (releaseId: string) =>
+      call("GET", releaseIdPath(releaseId, "/promotion"), decodePromotion),
+    /** 409 for a release that has not reached the environment. */
+    signal: (releaseId: string, environment: "staging" | "production") =>
+      call("GET", releaseIdPath(releaseId, "/signal"), decodeSignal, { query: { environment } }),
+    /** Keeps the result as pending until a deployer accepts it. 429 within 10 minutes of the last run. */
+    reclassify: (releaseId: string) =>
+      call("POST", releaseIdPath(releaseId, "/classify"), decodeClassification),
+    /** Sets confirmers for actions proposed from now on. 409 when nothing is pending. */
+    acceptClassification: (releaseId: string) =>
+      call("POST", releaseIdPath(releaseId, "/classify/accept"), decodeClassification),
     releaseContent: (network: string, release: string) =>
       call("GET", contentPath(network, release), decodeContent),
     /** Blank text goes back to the draft. */

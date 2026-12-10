@@ -1,7 +1,8 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { RolloutStateView } from "@conditoris/client/deploy";
+import type { NetworkOverviewView, ReleaseView, RolloutStateView } from "@conditoris/client/deploy";
 import type { NetworkView } from "@conditoris/client/memory";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
@@ -20,11 +21,12 @@ import { ConditorisPageShell, LoadingRows, LoadProblem } from "../ConditorisPage
 import { useVisibleInterval } from "../devservers/useVisibleInterval";
 import { holds, loadMemberAccess } from "../memberAccess";
 import { SummariesProblem } from "../summaries/SummariesProblem";
-import { useBackendData } from "../useBackendData";
+import { type BackendData, useBackendData } from "../useBackendData";
 import { DEPLOY_DATA_SOURCE, deployApi } from "./deployApi";
 import {
   Environments,
   Incidents,
+  Releases,
   Rollbacks,
   Rollouts,
   Scheduled,
@@ -32,6 +34,8 @@ import {
 } from "./DeployOverviewSections";
 import { PendingActionRow } from "./PendingActionRow";
 import { useActionsToConfirm } from "./pendingActionsStore";
+import { loadNetworkOverview, loadNetworkReleases } from "./releaseContent";
+import { limitsLine } from "./releaseModel";
 
 // The backend reconciles every 30 seconds, so a faster poll would show nothing new.
 const REFRESH_MS = 30_000;
@@ -78,12 +82,22 @@ function productionReleases(state: RolloutStateView): string {
   return names.size === 0 ? "no tracked release" : [...names].join(" and ");
 }
 
+const loadedOr = <T, F>(state: BackendData<T>, fallback: F): T | F =>
+  state.kind === "loaded" ? state.data : fallback;
+
 function Overview({
   state,
+  overview,
+  releases,
   displayName,
+  children,
 }: {
   readonly state: RolloutStateView;
+  readonly overview: NetworkOverviewView | null;
+  readonly releases: ReadonlyArray<ReleaseView>;
   readonly displayName: string;
+  /** Why a part of the page is missing or old. */
+  readonly children: ReactNode;
 }) {
   const now = useNow();
   return (
@@ -92,14 +106,17 @@ function Overview({
         <h2 className="font-semibold text-xl">
           Players on {displayName} have {productionReleases(state)}
         </h2>
+        {overview === null ? null : <p className="text-sm">{limitsLine(overview)}</p>}
         <p className="text-muted-foreground text-sm">
           Read from release records and server heartbeats, never from the agent.
         </p>
       </div>
       <SampleDataNote />
+      {children}
       <NeedsYou network={state.network} now={now} />
       <Rollouts rollouts={state.rollouts} />
-      <Environments state={state} now={now} />
+      <Environments state={state} health={overview?.environments ?? []} now={now} />
+      <Releases releases={releases} now={now} />
       <Scheduled scheduled={state.scheduled} />
       <Incidents incidents={state.incidents} now={now} />
       <Rollbacks rollbacks={state.rollbacks} now={now} />
@@ -109,7 +126,13 @@ function Overview({
 
 function NetworkDeploy({ network }: { readonly network: NetworkView }) {
   const { state, reload } = useBackendData(network.slug, deployApi.releaseState);
-  useVisibleInterval(() => void reload(), REFRESH_MS);
+  const overview = useBackendData(network.slug, loadNetworkOverview);
+  const releases = useBackendData(network.slug, loadNetworkReleases);
+  useVisibleInterval(() => {
+    void reload();
+    void overview.reload();
+    void releases.reload();
+  }, REFRESH_MS);
   return (
     <ScrollArea className="min-h-0 flex-1">
       {state.kind === "loaded" ? (
@@ -119,7 +142,23 @@ function NetworkDeploy({ network }: { readonly network: NetworkView }) {
               <SummariesProblem state={state} what="deploy state" onRetry={() => void reload()} />
             </div>
           )}
-          <Overview state={state.data} displayName={network.displayName} />
+          <Overview
+            state={state.data}
+            overview={loadedOr(overview.state, null)}
+            releases={loadedOr(releases.state, [])}
+            displayName={network.displayName}
+          >
+            <SummariesProblem
+              state={overview.state}
+              what="player counts and heartbeats"
+              onRetry={() => void overview.reload()}
+            />
+            <SummariesProblem
+              state={releases.state}
+              what="releases"
+              onRetry={() => void releases.reload()}
+            />
+          </Overview>
         </>
       ) : (
         <WorkspacePageContainer width="wide">

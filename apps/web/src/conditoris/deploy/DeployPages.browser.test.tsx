@@ -57,6 +57,12 @@ vi.mock(import("./deployApi"), async (original) => {
       },
       watch: forward("watch"),
       releaseState: forward("releaseState"),
+      overview: forward("overview"),
+      releases: forward("releases"),
+      promotion: forward("promotion"),
+      signal: forward("signal"),
+      reclassify: forward("reclassify"),
+      acceptClassification: forward("acceptClassification"),
       releaseContent: forward("releaseContent"),
       saveChangelog: forward("saveChangelog"),
     },
@@ -358,7 +364,7 @@ describe("the Deploy tab", () => {
     await expect.element(slots.getByText("gamemode:survival")).toBeVisible();
     await expect
       .element(slots.getByRole("link", { name: "Changelog" }).first())
-      .toHaveAttribute("href", "/deploy/changelog/2026.12.02-1?network=north");
+      .toHaveAttribute("href", "/deploy/changelog/2026.12.02-1?network=north&id=rel-1202");
     await expect.element(page.getByText(/^Staging runs 2026.12.09-1/)).toBeVisible();
     await expect
       .element(page.getByRole("region", { name: "Scheduled deploys" }).getByText(/^Deploy 2026/))
@@ -369,14 +375,47 @@ describe("the Deploy tab", () => {
       .toBeVisible();
   });
 
+  it("shows players, the deploy limits, quiet servers and each release's requirement", async () => {
+    await using _screen = await deployTab();
+    await expect
+      .element(
+        page.getByText(
+          "112 players online. Production deploys are warned above 80 players and 18:00 to 22:00 Europe/London.",
+        ),
+      )
+      .toBeVisible();
+    const heartbeats = page.getByRole("list", { name: "Server heartbeats" });
+    await expect.element(heartbeats.getByText("3 servers reporting")).toBeVisible();
+    await expect
+      .element(heartbeats.getByText(/^5 servers reporting, 1 quiet, last heard/))
+      .toBeVisible();
+    const releases = page.getByRole("list", { name: "Releases" });
+    await expect.element(releases.getByText("Smoke test passed").first()).toBeVisible();
+    await expect.element(releases.getByText(/Production needs two confirmers\./)).toBeVisible();
+    await expect
+      .element(releases.getByRole("link", { name: "Details" }).first())
+      .toHaveAttribute("href", "/deploy/changelog/2026.12.09-1?network=north&id=rel-1209");
+  });
+
+  it("says why player counts are missing and still lists the releases", async () => {
+    setUp();
+    state.api = { ...state.api!, overview: () => Promise.reject(new Error("Backend down.")) };
+    await using _screen = await render(<DeployPage />, { router: "/deploy" });
+    await expect.element(page.getByText("Backend down.")).toBeVisible();
+    await expect.element(page.getByRole("list", { name: "Releases" })).toBeVisible();
+  });
+
   it("is empty for a member without deploy anywhere", async () => {
     await using _screen = await deployTab("view");
     await expect.element(page.getByText("No network to deploy")).toBeVisible();
   });
 });
 
-const changelog = (path = "/deploy") =>
-  render(<ChangelogPage network="north" release="2026.12.09-1" />, { router: path });
+const changelog = (path = "/deploy", releaseId = "") =>
+  render(<ChangelogPage network="north" release="2026.12.09-1" releaseId={releaseId} />, {
+    router: path,
+  });
+const releasePage = () => changelog("/deploy", "rel-1209");
 
 describe("the changelog screen", () => {
   it("adds a left-out PR, saves the edit and offers a copy", async () => {
@@ -407,9 +446,12 @@ describe("the changelog screen", () => {
     setUp();
     const releaseContent = vi.fn(state.api!.releaseContent);
     state.api = { ...state.api!, releaseContent };
-    await using _screen = await render(<ChangelogPage network="" release="2026.12.09-1" />, {
-      router: "/deploy",
-    });
+    await using _screen = await render(
+      <ChangelogPage network="" release="2026.12.09-1" releaseId="rel-1209" />,
+      {
+        router: "/deploy",
+      },
+    );
     await expect.element(page.getByText("No network in the link")).toBeVisible();
     expect(releaseContent).not.toHaveBeenCalled();
   });
@@ -425,5 +467,108 @@ describe("the changelog screen", () => {
     await expect
       .element(page.getByRole("textbox", { name: "Discord text" }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("the release checks", () => {
+  it("offers a deployer a fresh classification and applies it only once accepted", async () => {
+    setUp();
+    await using _screen = await releasePage();
+    const section = page.getByRole("region", { name: "Classification" });
+    await expect
+      .element(section.getByText("Bigger change, two confirmers for production."))
+      .toBeVisible();
+    await section.getByRole("button", { name: "Classify again" }).click();
+    const proposed = page.getByRole("group", { name: "Proposed revision" });
+    await expect.element(proposed.getByText("Proposed revision, accept?")).toBeVisible();
+    await expect
+      .element(section.getByText("Bigger change, two confirmers for production."))
+      .toBeVisible();
+    await proposed.getByRole("button", { name: "Accept" }).click();
+    await expect
+      .element(section.getByText("Small change, one confirmer for production."))
+      .toBeVisible();
+    await expect.element(proposed).not.toBeInTheDocument();
+  });
+
+  it("shows no revision and no classify button to a member without deploy", async () => {
+    setUp("view");
+    await state.api!.reclassify("rel-1209");
+    await using _screen = await releasePage();
+    const section = page.getByRole("region", { name: "Classification" });
+    await expect
+      .element(section.getByText("Bigger change, two confirmers for production."))
+      .toBeVisible();
+    await expect.element(page.getByText("Proposed revision, accept?")).not.toBeInTheDocument();
+    await expect
+      .element(section.getByRole("button", { name: "Classify again" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows the server's message when a fresh classification is refused", async () => {
+    setUp();
+    state.api = {
+      ...state.api!,
+      reclassify: () =>
+        Promise.reject(
+          new CodeitorisApiError({
+            status: 429,
+            code: null,
+            detail: "Release rel-1209 was classified again less than 10 minutes ago.",
+          }),
+        ),
+    };
+    await using _screen = await releasePage();
+    await page.getByRole("button", { name: "Classify again" }).click();
+    await expect
+      .element(page.getByText(/classified again less than 10 minutes ago/))
+      .toHaveAttribute("role", "alert");
+  });
+
+  it("shows Sentry's lines as text and links only to the backend's Sentry origin", async () => {
+    setUp();
+    await using screen = await releasePage();
+    const signal = page.getByRole("region", { name: "Errors since it went out" });
+    await expect.element(signal.getByText("New errors")).toBeVisible();
+    await expect
+      .element(signal.getByText("NullPointerException in ShopMenu.open, 14 events"))
+      .toBeVisible();
+    await expect.element(signal.getByRole("button", { name: "Open Sentry" })).toBeVisible();
+    await expect.element(signal.getByText("Not on production yet.")).toBeVisible();
+    expect(screen.container.querySelectorAll("a[href*='sentry']")).toHaveLength(0);
+  });
+
+  it("offers no Sentry link when the backend's Sentry URL is not a bare https origin", async () => {
+    setUp();
+    const stub = state.api!;
+    state.api = {
+      ...stub,
+      signal: async (id, environment) => ({
+        ...(await stub.signal(id, "staging")),
+        environment,
+        sentryUrl: "https://sentry.example.com/organizations/x/",
+      }),
+    };
+    await using _screen = await releasePage();
+    await expect.element(page.getByText("New errors").first()).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Open Sentry" })).not.toBeInTheDocument();
+  });
+
+  it("lists the promotion's pull requests as plain text", async () => {
+    setUp();
+    await using _screen = await releasePage();
+    const pulls = page.getByRole("list", { name: "Pull requests" });
+    await expect
+      .element(pulls.getByText("acme/shop-plugin#44 Fix missing refunds when busy"))
+      .toBeVisible();
+  });
+
+  it("asks nothing about the release's checks without its id", async () => {
+    setUp();
+    const signal = vi.fn(state.api!.signal);
+    state.api = { ...state.api!, signal };
+    await using _screen = await changelog();
+    await expect.element(page.getByRole("textbox", { name: "Discord text" })).toBeVisible();
+    expect(signal).not.toHaveBeenCalled();
   });
 });

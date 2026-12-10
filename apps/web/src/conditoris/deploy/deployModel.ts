@@ -31,7 +31,7 @@ export interface Viewer {
  */
 export function viewerBlock(action: PendingActionView, viewer: Viewer): string | null {
   if (viewer.deployer === null) return "Checking access.";
-  if (!viewer.deployer || action.viewerCanDeploy === false) {
+  if (!viewer.deployer || !action.viewerCanDeploy) {
     return "You need deploy on this network.";
   }
   if (viewer.id === null) return "Checking access.";

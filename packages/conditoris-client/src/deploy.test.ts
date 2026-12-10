@@ -35,6 +35,7 @@ const ACTION = {
   rules: [{ rule: "schema-path", confirmers: 2, detail: "A schema file changed", path: "a.sql" }],
   confirmations: [{ memberId: "m-2", memberName: "Sam", at: "2026-12-11T10:00:00Z" }],
   youConfirmed: false,
+  viewerCanDeploy: true,
   warnings: ["112 players are online, above the threshold of 80."],
   createdAt: "2026-12-11T09:55:00Z",
   expiresAt: "2026-12-11T10:30:00Z",
@@ -175,6 +176,119 @@ describe("the deploy client", () => {
         body: { text: "edited" },
       },
     ]);
+  });
+
+  it("refuses an action without the viewer's deploy standing", async () => {
+    const { viewerCanDeploy: _, ...withoutStanding } = ACTION;
+    const { client } = clientAnswering(withoutStanding);
+    await expect(client.action("act/1")).rejects.toThrow();
+  });
+
+  it("reads the overview, with absent player counts and staleness left absent", async () => {
+    const { client, sent } = clientAnswering([
+      {
+        network: "north",
+        displayName: "North",
+        playerThreshold: 80,
+        peakHours: { zone: "Europe/London", from: "18:00", to: "22:00" },
+        environments: [
+          { environment: "staging", serversReporting: 3, serversSilent: 0 },
+          {
+            environment: "production",
+            serversReporting: 4,
+            serversSilent: 1,
+            staleSince: "2026-12-11T09:00:00Z",
+          },
+        ],
+      },
+    ]);
+    const [north] = await client.overview();
+    expect(sent).toEqual([{ method: "GET", path: "/deploy/overview" }]);
+    expect(north?.playersOnline).toBeUndefined();
+    expect(north?.environments[0]?.staleSince).toBeUndefined();
+    expect(north?.environments[1]?.staleSince).toBe("2026-12-11T09:00:00Z");
+  });
+
+  it("reads a network's releases by query", async () => {
+    const { client, sent } = clientAnswering([
+      {
+        release: {
+          id: "rel-1",
+          network: "north",
+          name: "2026.12.09-1",
+          images: [],
+          pulls: [],
+          hotfix: false,
+          registeredAt: "2026-12-09T10:00:00Z",
+          stagingDigests: {},
+          smoke: { state: "failed", rollout: "ro-1", since: "2026-12-09T11:00:00Z" },
+          productionHeard: false,
+          owed: [],
+          log: [],
+        },
+        production: { confirmers: 2, rules: [], blocked: "The smoke run failed." },
+      },
+    ]);
+    const [release] = await client.releases("north");
+    expect(sent).toEqual([
+      { method: "GET", path: "/deploy/releases", query: { network: "north" } },
+    ]);
+    expect(release?.release.smoke?.state).toBe("failed");
+    expect(release?.production.blocked).toBe("The smoke run failed.");
+  });
+
+  it("reads a release's promotion and signal, and runs and accepts a classification, by id", async () => {
+    const classification = {
+      verdict: "small",
+      confirmersRequired: 1,
+      hardRules: [],
+      agentReasons: [],
+      pulls: [],
+      classifiedAt: "2026-12-11T10:00:00Z",
+    };
+    const reclassify = clientAnswering(classification);
+    await reclassify.client.reclassify("rel/1");
+    await reclassify.client.acceptClassification("rel/1");
+    expect(reclassify.sent).toEqual([
+      { method: "POST", path: "/deploy/releases/rel%2F1/classify" },
+      { method: "POST", path: "/deploy/releases/rel%2F1/classify/accept" },
+    ]);
+
+    const signal = clientAnswering({
+      release: "rel-1",
+      environment: "staging",
+      since: "2026-12-11T09:00:00Z",
+      verdict: "not-configured",
+      newIssues: 0,
+      regressions: 0,
+      spikes: 0,
+      inRelease: 0,
+      reason: "North names no Sentry projects in the catalogue.",
+      lines: [],
+    });
+    const read = await signal.client.signal("rel-1", "staging");
+    expect(read.sentryUrl).toBeUndefined();
+    expect(signal.sent).toEqual([
+      {
+        method: "GET",
+        path: "/deploy/releases/rel-1/signal",
+        query: { environment: "staging" },
+      },
+    ]);
+
+    const promotion = clientAnswering({
+      id: "rel-1",
+      network: "north",
+      state: "released",
+      steps: [{ repo: "acme/shop", kind: "plugin", commit: "abc", ahead: 2, phase: "released" }],
+      pulls: [{ repo: "acme/shop", number: 12, title: "Fix refunds" }],
+      morePulls: 0,
+      tickets: [],
+      blockers: [],
+    });
+    const set = await promotion.client.promotion("rel-1");
+    expect(set.actionId).toBeUndefined();
+    expect(promotion.sent).toEqual([{ method: "GET", path: "/deploy/releases/rel-1/promotion" }]);
   });
 
   it("refuses an answer whose action state it does not know", async () => {

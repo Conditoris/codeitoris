@@ -1,5 +1,12 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { Incident, RolloutStateView, RolloutView, SlotView } from "@conditoris/client/deploy";
+import type {
+  EnvironmentHealthView,
+  Incident,
+  ReleaseView,
+  RolloutStateView,
+  RolloutView,
+  SlotView,
+} from "@conditoris/client/deploy";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -9,6 +16,7 @@ import { cn } from "~/lib/utils";
 import { whenLabel } from "../state/statePresentation";
 import { StatusPill } from "../StatusPill";
 import { serversByRelease } from "./deployModel";
+import { healthLine, productionLine, SMOKE_PILL } from "./releaseModel";
 
 export function Section({
   id,
@@ -117,7 +125,7 @@ function SlotRow({
         <Link
           to="/deploy/changelog/$releaseId"
           params={{ releaseId: slot.name }}
-          search={{ network }}
+          search={{ network, id: slot.release }}
           className={linkClass}
         >
           Changelog
@@ -128,11 +136,41 @@ function SlotRow({
   );
 }
 
+function Heartbeats({
+  health,
+  now,
+}: {
+  readonly health: ReadonlyArray<EnvironmentHealthView>;
+  readonly now: number;
+}) {
+  const lines = health.flatMap((one) => {
+    const line = healthLine(one, now);
+    return line === null ? [] : [{ one, line }];
+  });
+  if (lines.length === 0) return null;
+  return (
+    <ul aria-label="Server heartbeats" className="flex flex-col gap-1 text-sm">
+      {lines.map(({ one, line }) => (
+        <li key={one.environment} className="flex flex-wrap items-center gap-2">
+          <span className="font-medium capitalize">{one.environment}</span>
+          {one.serversSilent === 0 ? (
+            <span className="text-muted-foreground">{line}</span>
+          ) : (
+            <StatusPill tone="warning" glyph="attention" label={line} />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function Environments({
   state,
+  health,
   now,
 }: {
   readonly state: RolloutStateView;
+  readonly health: ReadonlyArray<EnvironmentHealthView>;
   readonly now: number;
 }) {
   return (
@@ -165,11 +203,68 @@ export function Environments({
           </ul>
         </div>
       )}
+      <Heartbeats health={health} now={now} />
       {state.notes.map((note) => (
         <p key={note} className="text-sm">
           {note}
         </p>
       ))}
+    </Section>
+  );
+}
+
+function ReleaseRow({ view, now }: { readonly view: ReleaseView; readonly now: number }) {
+  const release = view.release;
+  const smoke = release.smoke == null ? null : SMOKE_PILL[release.smoke.state];
+  return (
+    <li className="flex flex-col gap-1 border-b py-2.5 text-sm">
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">{release.name}</span>
+        {release.hotfix ? <Badge variant="secondary">Hot patch</Badge> : null}
+        {smoke === null ? null : (
+          <StatusPill
+            tone={smoke.tone}
+            glyph={release.smoke?.state === "pending" ? "in-progress" : "attention"}
+            label={smoke.label}
+          />
+        )}
+        <Link
+          to="/deploy/changelog/$releaseId"
+          params={{ releaseId: release.name }}
+          search={{ network: release.network, id: release.id }}
+          className={linkClass}
+        >
+          Details
+        </Link>
+      </span>
+      <span className="text-muted-foreground text-xs">
+        {release.productionAt == null
+          ? `Registered ${whenLabel(release.registeredAt, now)}`
+          : `On production since ${whenLabel(release.productionAt, now)}`}
+        . {productionLine(view)}
+      </span>
+      {release.signal == null ? null : (
+        <span className="text-muted-foreground text-xs">{release.signal}</span>
+      )}
+    </li>
+  );
+}
+
+export function Releases({
+  releases,
+  now,
+}: {
+  readonly releases: ReadonlyArray<ReleaseView>;
+  readonly now: number;
+}) {
+  if (releases.length === 0) return null;
+  return (
+    <Section id="deploy-releases" title="Releases">
+      <ul aria-label="Releases" className="flex flex-col">
+        {releases.map((view) => (
+          <ReleaseRow key={view.release.id} view={view} now={now} />
+        ))}
+      </ul>
     </Section>
   );
 }

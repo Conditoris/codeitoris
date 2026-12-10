@@ -33,6 +33,12 @@ function sampleDeployApi(): DeployApi {
     schedule: (id, startAt) => load().then((api) => api.schedule(id, startAt)),
     watch: (id) => load().then((api) => api.watch(id)),
     releaseState: (network) => load().then((api) => api.releaseState(network)),
+    overview: () => load().then((api) => api.overview()),
+    releases: (network) => load().then((api) => api.releases(network)),
+    promotion: (releaseId) => load().then((api) => api.promotion(releaseId)),
+    signal: (releaseId, environment) => load().then((api) => api.signal(releaseId, environment)),
+    reclassify: (releaseId) => load().then((api) => api.reclassify(releaseId)),
+    acceptClassification: (releaseId) => load().then((api) => api.acceptClassification(releaseId)),
     releaseContent: (network, release) =>
       load().then((api) => api.releaseContent(network, release)),
     saveChangelog: (network, release, text) =>

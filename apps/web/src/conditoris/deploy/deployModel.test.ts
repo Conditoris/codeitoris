@@ -37,6 +37,7 @@ const action = (overrides: Partial<PendingActionView> = {}): PendingActionView =
   rules: [],
   confirmations: [],
   youConfirmed: false,
+  viewerCanDeploy: true,
   warnings: [],
   createdAt: iso(-1),
   expiresAt: iso(9),

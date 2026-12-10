@@ -1,9 +1,14 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type {
   ChangelogView,
+  ClassificationView,
   ConfirmRequest,
+  NetworkOverviewView,
   PendingActionView,
+  PromotionSetView,
   ReleaseContentView,
+  ReleaseSignalView,
+  ReleaseView,
   RolloutStateView,
 } from "@conditoris/client/deploy";
 
@@ -50,6 +55,7 @@ function action(
     rules: [],
     confirmations: [],
     youConfirmed: false,
+    viewerCanDeploy: true,
     warnings: [],
     createdAt: at(-4),
     expiresAt: at(6),
@@ -251,6 +257,94 @@ function sampleChangelog(): ChangelogView {
   };
 }
 
+const SAMPLE_RELEASE_ID = "rel-1209";
+
+function sampleOverview(): Array<NetworkOverviewView> {
+  return [
+    {
+      network: SAMPLE_NETWORK,
+      displayName: "North",
+      playersOnline: 112,
+      playerThreshold: 80,
+      peakHours: { zone: "Europe/London", from: "18:00", to: "22:00" },
+      environments: [
+        { environment: "staging", serversReporting: 3, serversSilent: 0 },
+        { environment: "production", serversReporting: 5, serversSilent: 1, staleSince: at(-14) },
+      ],
+    },
+  ];
+}
+
+function sampleReleases(network: string): Array<ReleaseView> {
+  return [
+    {
+      release: {
+        id: SAMPLE_RELEASE_ID,
+        network,
+        name: RELEASE,
+        hotfix: false,
+        registeredAt: at(-200),
+        smoke: { state: "passed", since: at(-180), summary: "Joined, opened the shop, left." },
+      },
+      production: {
+        confirmers: 2,
+        rules: [{ rule: "schema-path", confirmers: 2, detail: "A schema file changed" }],
+      },
+    },
+    {
+      release: {
+        id: "rel-1202",
+        network,
+        name: "2026.12.02-1",
+        hotfix: false,
+        registeredAt: at(-9 * 24 * 60 - 200),
+        smoke: { state: "passed", since: at(-9 * 24 * 60 - 180) },
+        productionAt: at(-9 * 24 * 60),
+      },
+      production: { confirmers: 1, rules: [] },
+    },
+  ];
+}
+
+const SAMPLE_REVISION: ClassificationView = {
+  verdict: "small",
+  confirmersRequired: 1,
+  agentVerdict: "small",
+  agentReasons: ["The schema file only adds a comment."],
+};
+
+function sampleSignal(releaseId: string, environment: string): ReleaseSignalView {
+  return {
+    release: releaseId,
+    environment,
+    since: at(-180),
+    verdict: "noisy",
+    newIssues: 2,
+    regressions: 1,
+    spikes: 0,
+    readAt: at(-2),
+    lines: ["NullPointerException in ShopMenu.open, 14 events", "Regressed: claim border desync"],
+    sentryUrl: "https://sentry.example.com",
+  };
+}
+
+function samplePromotion(): PromotionSetView {
+  return {
+    id: SAMPLE_RELEASE_ID,
+    state: "released",
+    steps: [
+      { repo: "acme/shop-plugin", ahead: 3, phase: "released" },
+      { repo: "acme/survival-image", ahead: 1, phase: "released" },
+    ],
+    pulls: [
+      { repo: "acme/shop-plugin", number: 41, title: "Remember the last shop tab" },
+      { repo: "acme/shop-plugin", number: 44, title: "Fix missing refunds when busy" },
+    ],
+    morePulls: 0,
+    blockers: [],
+  };
+}
+
 function refuse(status: number, detail: string): never {
   throw new CodeitorisApiError({ status, code: null, detail });
 }
@@ -258,6 +352,8 @@ function refuse(status: number, detail: string): never {
 /** Holds the sample state between calls, so a confirm shows up on the next read. */
 export function createStubDeployApi(): DeployApi {
   let actions: Array<PendingActionView> | null = null;
+  let revision: ClassificationView | null = null;
+  let accepted: ClassificationView | null = null;
   const changelogs = new Map<string, ChangelogView>();
   const all = () => (actions ??= sampleActions());
   const find = (id: string) =>
@@ -327,19 +423,44 @@ export function createStubDeployApi(): DeployApi {
       });
     },
     releaseState: async (network) => sampleState(network),
+    overview: async () => sampleOverview(),
+    releases: async (network) => sampleReleases(network),
+    promotion: async (releaseId) =>
+      releaseId === SAMPLE_RELEASE_ID
+        ? samplePromotion()
+        : refuse(404, "This release was not made by a promotion set."),
+    signal: async (releaseId, environment) =>
+      environment === "production" && releaseId === SAMPLE_RELEASE_ID
+        ? refuse(409, "This release has not reached production.")
+        : sampleSignal(releaseId, environment),
+    reclassify: async () => {
+      revision = SAMPLE_REVISION;
+      return revision;
+    },
+    acceptClassification: async () => {
+      if (revision === null) refuse(409, "No classification is waiting to be accepted.");
+      accepted = revision;
+      revision = null;
+      return accepted;
+    },
     releaseContent: async (network, release): Promise<ReleaseContentView> => ({
       network,
       release,
-      ...(release === RELEASE
-        ? {
-            classification: {
-              verdict: "large",
-              confirmersRequired: 2,
-              agentVerdict: "small",
-              agentReasons: [HOSTILE_READING],
-            },
-          }
+      ...(revision !== null && release === SAMPLE_RELEASE_ID
+        ? { pendingClassification: revision }
         : {}),
+      ...(accepted !== null && release === SAMPLE_RELEASE_ID
+        ? { classification: accepted }
+        : release === RELEASE || release === SAMPLE_RELEASE_ID
+          ? {
+              classification: {
+                verdict: "large",
+                confirmersRequired: 2,
+                agentVerdict: "small",
+                agentReasons: [HOSTILE_READING],
+              },
+            }
+          : {}),
       changelog: changelogs.get(release) ?? sampleChangelog(),
     }),
     saveChangelog: async (_network, release, text) => {

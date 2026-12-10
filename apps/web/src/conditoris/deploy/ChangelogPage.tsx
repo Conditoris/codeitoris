@@ -22,6 +22,7 @@ import { deployApi } from "./deployApi";
 import { addChangelogLine } from "./deployModel";
 import { Section } from "./DeployOverviewSections";
 import { SampleDataNote } from "./DeployPage";
+import { ReleaseChecks } from "./ReleaseChecks";
 import { loadReleaseContent, releaseKey } from "./releaseContent";
 
 function CopyButton({ text }: { readonly text: string }) {
@@ -189,7 +190,11 @@ function NoNetwork() {
   );
 }
 
-function ChangelogContent({ network, release }: ReleaseKey) {
+function ChangelogContent({
+  network,
+  release,
+  releaseId,
+}: ReleaseKey & { readonly releaseId: string }) {
   const { state, reload } = useBackendData(releaseKey(network, release), loadReleaseContent);
   if (state.kind !== "loaded") {
     return (
@@ -220,6 +225,7 @@ function ChangelogContent({ network, release }: ReleaseKey) {
       ) : (
         <ChangelogEditor release={{ network, release }} initial={state.data.changelog} />
       )}
+      {releaseId === "" ? null : <ReleaseChecks network={network} releaseId={releaseId} />}
     </WorkspacePageContainer>
   );
 }
@@ -228,7 +234,11 @@ function ChangelogContent({ network, release }: ReleaseKey) {
  * The players' changelog for a release: edit it, save it, copy it for Discord. See plan 7.8. A
  * link without a network asks the backend nothing.
  */
-export function ChangelogPage({ network, release }: ReleaseKey) {
+export function ChangelogPage({
+  network,
+  release,
+  releaseId,
+}: ReleaseKey & { readonly releaseId: string }) {
   return (
     <ConditorisPageShell
       area="deploy"
@@ -244,7 +254,11 @@ export function ChangelogPage({ network, release }: ReleaseKey) {
       }
     >
       <ScrollArea className="min-h-0 flex-1">
-        {network === "" ? <NoNetwork /> : <ChangelogContent network={network} release={release} />}
+        {network === "" ? (
+          <NoNetwork />
+        ) : (
+          <ChangelogContent network={network} release={release} releaseId={releaseId} />
+        )}
       </ScrollArea>
     </ConditorisPageShell>
   );
