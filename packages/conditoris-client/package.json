@@ -27,6 +27,10 @@
       "types": "./src/corrections.ts",
       "import": "./src/corrections.ts"
     },
+    "./deploy": {
+      "types": "./src/deploy.ts",
+      "import": "./src/deploy.ts"
+    },
     "./desktopBridge": {
       "types": "./src/desktopBridge.ts",
       "import": "./src/desktopBridge.ts"

@@ -421,6 +421,14 @@ the same way the IDE page does, with a first message that has the agent pass the
 `session_open` as `fromSummary`. The board shows "from summary" on sessions and tasks that came
 from one.
 
+## Deploy
+
+The Deploy tab, the confirm screen and the changelog screen (`apps/web/src/conditoris/deploy/`,
+routes `/deploy`, `/deploy/actions/$actionId` and `/deploy/changelog/$releaseId`) patch no upstream
+file beyond `routeTree.gen.ts`. Pending actions join the inbox and its banner. Until the backend's
+deploy routes exist, `DEPLOY_DATA_SOURCE` in `deployApi.ts` reads sample data from
+`deployStub.ts`, and the pages say so. Every guessed field and route carries `TODO(api)`.
+
 ## TestPilot
 
 The environment server's bridge (`apps/server/src/conditoris/testpilot/`) answers the backend's
