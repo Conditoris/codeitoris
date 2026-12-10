@@ -71,6 +71,10 @@
       "types": "./src/state.ts",
       "import": "./src/state.ts"
     },
+    "./testpilot": {
+      "types": "./src/testpilot.ts",
+      "import": "./src/testpilot.ts"
+    },
     "./worktree": {
       "types": "./src/worktree.ts",
       "import": "./src/worktree.ts"

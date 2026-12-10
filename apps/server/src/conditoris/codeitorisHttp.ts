@@ -53,7 +53,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 
-const NO_STORE = { "cache-control": "no-store" };
+export const NO_STORE = { "cache-control": "no-store" };
 const PROBLEM_JSON = "application/problem+json";
 const MAX_BODY_BYTES = 1024 * 1024;
 // A draft of 200 corrections with notes and mockup code, or their originals with context.
@@ -63,7 +63,7 @@ const PROXIED_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "PAT
 
 const encodeStatus = Schema.encodeEffect(CodeitorisStatus);
 
-const problem = (status: number, code: string, detail: string, title = "Codeitoris") =>
+export const problem = (status: number, code: string, detail: string, title = "Codeitoris") =>
   HttpServerResponse.jsonUnsafe(
     { title, status, code, detail },
     { status, contentType: PROBLEM_JSON, headers: NO_STORE },
@@ -78,7 +78,7 @@ const statusResponse = (status: CodeitorisStatus) =>
     Effect.orDie,
   );
 
-const searchParams = (request: HttpServerRequest.HttpServerRequest) =>
+export const searchParams = (request: HttpServerRequest.HttpServerRequest) =>
   new URLSearchParams(request.url.split("?", 2)[1] ?? "");
 
 /** The request body, or null when it is over the limit, checked again for chunked bodies. */
@@ -129,7 +129,7 @@ const authenticateRequest = Effect.fnUntraced(function* (requiredScope: AuthEnvi
   return session;
 });
 
-const route = (
+export const route = (
   method: "GET" | "POST",
   path: string,
   scope: AuthEnvironmentScope,
@@ -178,7 +178,7 @@ const jsonBody = Effect.fn("Codeitoris.jsonBody")(function* <A, I>(
   return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(text.value).pipe(Effect.option);
 });
 
-const json = <A, I>(schema: Schema.Codec<A, I>, value: A) =>
+export const json = <A, I>(schema: Schema.Codec<A, I>, value: A) =>
   Schema.encodeEffect(schema)(value).pipe(
     Effect.map((body) => HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE })),
     Effect.orDie,

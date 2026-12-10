@@ -421,6 +421,22 @@ the same way the IDE page does, with a first message that has the agent pass the
 `session_open` as `fromSummary`. The board shows "from summary" on sessions and tasks that came
 from one.
 
+## TestPilot
+
+The environment server's bridge (`apps/server/src/conditoris/testpilot/`) answers the backend's
+`testpilot` calls from the board stream, runs the `testpilot` launcher, and serves the first-run
+steps and each client's video under `/api/conditoris/testpilot`. The drawer's TestPilot tab and
+its pop-out live in `apps/web/src/conditoris/testpilot/`.
+
+The desktop app opens a pop-out only for an `about:blank` page whose name the page registered
+first through `allowThreadPopout`. A plain `window.open` of a Codeitoris route is refused and
+lands in the system browser. The live view therefore opens the same registered empty window that
+thread pop-outs use and draws into it, so `apps/desktop` is not patched and no IPC channel is added.
+
+| File                                | Why                                                                            | Patch                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/threadPopoutStore.ts` | The live view's pop-out draws into an empty window the way thread pop-outs do. | Exports `mirrorDocumentStyles`, `makeNodesWithThisDocument`, `createPopoutContainer` and `stylesLoaded`. |
+
 ## Workspace
 
 | File                  | Why                                                                                        | Patch                                                                                             |
