@@ -68,9 +68,7 @@ export function ConfirmForm({
   );
   const second = action.confirmations.length > 0;
 
-  const submit = async () => {
-    if (blocker !== null || pending) return;
-    setPending(true);
+  const send = async (): Promise<string | null> => {
     try {
       const target = later
         ? await calls.schedule(action.id, new Date(scheduleAt).toISOString())
@@ -80,12 +78,18 @@ export function ConfirmForm({
         ...(needsTypedEnvironment(action) ? { typedEnvironment: typedEnvironment.trim() } : {}),
         ...(askForSecond ? { askForSecond: true } : {}),
       });
-      onSettled(null);
+      return null;
     } catch (error: unknown) {
-      onSettled(messageOf(error));
-    } finally {
-      setPending(false);
+      return messageOf(error);
     }
+  };
+
+  const submit = async () => {
+    if (blocker !== null || pending) return;
+    setPending(true);
+    const failure = await send();
+    onSettled(failure);
+    setPending(false);
   };
 
   return (
