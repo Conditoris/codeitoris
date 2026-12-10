@@ -1,6 +1,6 @@
 import type { Breadcrumb, ErrorEvent } from "@sentry/browser";
 
-export const REDACTED = "<redacted>";
+const REDACTED = "<redacted>";
 
 const REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
