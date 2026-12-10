@@ -41,8 +41,9 @@ function sampleDeployApi(): DeployApi {
     acceptClassification: (releaseId) => load().then((api) => api.acceptClassification(releaseId)),
     releaseContent: (network, release) =>
       load().then((api) => api.releaseContent(network, release)),
-    saveChangelog: (network, release, text) =>
-      load().then((api) => api.saveChangelog(network, release, text)),
+    changelog: (releaseId) => load().then((api) => api.changelog(releaseId)),
+    draftChangelog: (releaseId) => load().then((api) => api.draftChangelog(releaseId)),
+    saveChangelog: (releaseId, text) => load().then((api) => api.saveChangelog(releaseId, text)),
   };
 }
 

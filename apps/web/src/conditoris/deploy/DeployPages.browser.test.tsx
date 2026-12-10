@@ -66,6 +66,8 @@ vi.mock(import("./deployApi"), async (original) => {
       reclassify: forward("reclassify"),
       acceptClassification: forward("acceptClassification"),
       releaseContent: forward("releaseContent"),
+      changelog: forward("changelog"),
+      draftChangelog: forward("draftChangelog"),
       saveChangelog: forward("saveChangelog"),
     },
   };
@@ -405,7 +407,7 @@ describe("the Deploy tab", () => {
     await expect.element(slots.getByText("gamemode:survival")).toBeVisible();
     await expect
       .element(slots.getByRole("link", { name: "Changelog" }).first())
-      .toHaveAttribute("href", "/deploy/changelog/2026.12.02-1?network=north&id=rel-1202");
+      .toHaveAttribute("href", "/deploy/changelog/rel-1202?network=north");
     await expect.element(page.getByText(/^Staging runs 2026.12.09-1/)).toBeVisible();
     await expect
       .element(page.getByRole("region", { name: "Scheduled deploys" }).getByText(/^Deploy 2026/))
@@ -435,7 +437,7 @@ describe("the Deploy tab", () => {
     await expect.element(releases.getByText(/Production needs two confirmers\./)).toBeVisible();
     await expect
       .element(releases.getByRole("link", { name: "Details" }).first())
-      .toHaveAttribute("href", "/deploy/changelog/2026.12.09-1?network=north&id=rel-1209");
+      .toHaveAttribute("href", "/deploy/changelog/rel-1209?network=north");
   });
 
   it("says why player counts are missing and still lists the releases", async () => {
@@ -452,11 +454,9 @@ describe("the Deploy tab", () => {
   });
 });
 
-const changelog = (path = "/deploy", releaseId = "") =>
-  render(<ChangelogPage network="north" release="2026.12.09-1" releaseId={releaseId} />, {
-    router: path,
-  });
-const releasePage = () => changelog("/deploy", "rel-1209");
+const changelog = (path = "/deploy") =>
+  render(<ChangelogPage network="north" releaseId="rel-1209" />, { router: path });
+const releasePage = () => changelog();
 
 describe("the changelog screen", () => {
   it("adds a left-out PR, saves the edit and offers a copy", async () => {
@@ -473,7 +473,7 @@ describe("the changelog screen", () => {
 
   it("copies the saved text and holds Back while edits are unsaved", async () => {
     setUp();
-    await using _screen = await changelog("/deploy/changelog/2026.12.09-1?network=north");
+    await using _screen = await changelog("/deploy/changelog/rel-1209?network=north");
     const text = page.getByRole("textbox", { name: "Discord text" });
     await userEvent.fill(text, "Edited but not saved");
     await expect.element(page.getByText(/Copy gives the saved text/)).toBeVisible();
@@ -486,28 +486,68 @@ describe("the changelog screen", () => {
   it("shows an error and asks the backend nothing when the link has no network", async () => {
     setUp();
     const releaseContent = vi.fn(state.api!.releaseContent);
-    state.api = { ...state.api!, releaseContent };
-    await using _screen = await render(
-      <ChangelogPage network="" release="2026.12.09-1" releaseId="rel-1209" />,
-      {
-        router: "/deploy",
-      },
-    );
+    const changelogRead = vi.fn(state.api!.changelog);
+    state.api = { ...state.api!, releaseContent, changelog: changelogRead };
+    await using _screen = await render(<ChangelogPage network="" releaseId="rel-1209" />, {
+      router: "/deploy",
+    });
     await expect.element(page.getByText("No network in the link")).toBeVisible();
     expect(releaseContent).not.toHaveBeenCalled();
+    expect(changelogRead).not.toHaveBeenCalled();
   });
 
-  it("says there is no draft yet instead of an empty editor", async () => {
+  it("says there is no draft yet, and lets a deployer draft one by release id", async () => {
     setUp();
+    const stub = state.api!;
+    let drafted = false;
+    const draftChangelog = vi.fn(async (releaseId: string) => {
+      drafted = true;
+      return stub.draftChangelog(releaseId);
+    });
     state.api = {
-      ...state.api!,
-      releaseContent: async (network, release) => ({ network, release }),
+      ...stub,
+      changelog: (releaseId) =>
+        drafted
+          ? stub.changelog(releaseId)
+          : Promise.reject(new CodeitorisApiError({ status: 404, code: null, detail: "None." })),
+      draftChangelog,
     };
     await using _screen = await changelog();
     await expect.element(page.getByText("No changelog yet")).toBeVisible();
     await expect
       .element(page.getByRole("textbox", { name: "Discord text" }))
       .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Draft the changelog" }).click();
+    await expect.element(page.getByRole("textbox", { name: "Discord text" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Changelog for 2026.12.09-1" }))
+      .toBeVisible();
+    expect(draftChangelog).toHaveBeenCalledWith("rel-1209");
+  });
+
+  it("offers no draft button to a member without deploy", async () => {
+    setUp("view");
+    state.api = {
+      ...state.api!,
+      changelog: () =>
+        Promise.reject(new CodeitorisApiError({ status: 404, code: null, detail: "None." })),
+    };
+    await using _screen = await changelog();
+    await expect.element(page.getByText("No changelog yet")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Draft the changelog" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("saves the edit by release id", async () => {
+    setUp();
+    const saveChangelog = vi.fn(state.api!.saveChangelog);
+    state.api = { ...state.api!, saveChangelog };
+    await using _screen = await changelog();
+    await userEvent.fill(page.getByRole("textbox", { name: "Discord text" }), "Short note");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.element(page.getByText("Edited by You", { exact: false })).toBeVisible();
+    expect(saveChangelog).toHaveBeenCalledWith("rel-1209", "Short note");
   });
 });
 
@@ -638,14 +678,5 @@ describe("the release checks", () => {
     expect(spies.releaseContent).not.toHaveBeenCalled();
     expect(spies.signal).not.toHaveBeenCalled();
     expect(spies.promotion).not.toHaveBeenCalled();
-  });
-
-  it("asks nothing about the release's checks without its id", async () => {
-    setUp();
-    const signal = vi.fn(state.api!.signal);
-    state.api = { ...state.api!, signal };
-    await using _screen = await changelog();
-    await expect.element(page.getByRole("textbox", { name: "Discord text" })).toBeVisible();
-    expect(signal).not.toHaveBeenCalled();
   });
 });

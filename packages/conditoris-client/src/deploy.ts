@@ -202,6 +202,9 @@ export type LeftOutPull = typeof LeftOutPull.Type;
 
 /** The players' changelog for a release, in the network's Discord format. */
 export const ChangelogView = Schema.Struct({
+  /** The release's id, absent until promotion registers the release. */
+  id: optional(Schema.String),
+  name: Schema.String,
   /** What copying gives: the deployer's edit when there is one, else the draft. */
   copyText: Schema.String,
   draft: Schema.String,
@@ -216,7 +219,9 @@ export type ChangelogView = typeof ChangelogView.Type;
 /** What the backend knows about a release's contents. Each part is absent until it exists. */
 export const ReleaseContentView = Schema.Struct({
   network: Schema.String,
-  release: Schema.String,
+  /** The release's id, absent until promotion registers the release. */
+  id: optional(Schema.String),
+  name: Schema.String,
   classification: optional(ClassificationView),
   /** A classifier run a deployer asked for. It sets confirmers only once a deployer accepts it. */
   pendingClassification: optional(ClassificationView),
@@ -336,7 +341,8 @@ export type SignalVerdict = typeof SignalVerdict.Type;
  * backend stored. Its lines quote Sentry, which quotes crash text, so they are plain text.
  */
 export const ReleaseSignalView = Schema.Struct({
-  release: Schema.String,
+  id: Schema.String,
+  name: Schema.String,
   environment: Schema.String,
   since: Schema.String,
   verdict: SignalVerdict,
@@ -414,11 +420,15 @@ export function makeDeployClient(call: BackendCall) {
       call("POST", releaseIdPath(releaseId, "/classify/accept"), decodeClassification),
     releaseContent: (network: string, release: string) =>
       call("GET", contentPath(network, release), decodeContent),
+    /** 404 before a draft exists. */
+    changelog: (releaseId: string) =>
+      call("GET", releaseIdPath(releaseId, "/changelog"), decodeChangelog),
+    /** Drafts it from the release's own pull requests. 409 once a deployer edited it. */
+    draftChangelog: (releaseId: string) =>
+      call("POST", releaseIdPath(releaseId, "/changelog/draft"), decodeChangelog),
     /** Blank text goes back to the draft. */
-    saveChangelog: (network: string, release: string, text: string) =>
-      call("PUT", contentPath(network, release, "/changelog"), decodeChangelog, {
-        body: { text },
-      }),
+    saveChangelog: (releaseId: string, text: string) =>
+      call("PUT", releaseIdPath(releaseId, "/changelog"), decodeChangelog, { body: { text } }),
   };
 }
 

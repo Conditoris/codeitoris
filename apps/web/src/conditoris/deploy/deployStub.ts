@@ -32,6 +32,12 @@ const at = (offsetMinutes: number) => new Date(Date.now() + offsetMinutes * MINU
 
 const SAMPLE_NETWORK = "north";
 const RELEASE = "2026.12.09-1";
+const SAMPLE_RELEASE_ID = "rel-1209";
+/** Release ids and their names, as the backend registers them. */
+const RELEASE_NAMES: Readonly<Record<string, string>> = {
+  [SAMPLE_RELEASE_ID]: RELEASE,
+  "rel-1202": "2026.12.02-1",
+};
 
 /** The member the sample treats as signed in. */
 export const SAMPLE_VIEWER_ID = "m-you";
@@ -79,7 +85,7 @@ function sampleActions(): Array<PendingActionView> {
         network: SAMPLE_NETWORK,
         environment: "production",
         repo: "acme/survival-image",
-        release: RELEASE,
+        release: SAMPLE_RELEASE_ID,
         gamemode: "survival",
       },
       parameterHash: "c41f09e2",
@@ -252,8 +258,10 @@ Thanks for the reports, keep them coming.
 
 -# These changes are active! <@&1000000000000000000>`;
 
-function sampleChangelog(): ChangelogView {
+function sampleChangelog(releaseId: string): ChangelogView {
   return {
+    id: releaseId,
+    name: RELEASE_NAMES[releaseId] ?? releaseId,
     copyText: SAMPLE_CHANGELOG,
     draft: SAMPLE_CHANGELOG,
     leftOut: [
@@ -262,8 +270,6 @@ function sampleChangelog(): ChangelogView {
     ],
   };
 }
-
-const SAMPLE_RELEASE_ID = "rel-1209";
 
 function sampleOverview(): Array<NetworkOverviewView> {
   return [
@@ -321,7 +327,8 @@ const SAMPLE_REVISION: ClassificationView = {
 
 function sampleSignal(releaseId: string, environment: string): ReleaseSignalView {
   return {
-    release: releaseId,
+    id: releaseId,
+    name: RELEASE_NAMES[releaseId] ?? releaseId,
     environment,
     since: at(-180),
     verdict: "noisy",
@@ -451,13 +458,14 @@ export function createStubDeployApi(): DeployApi {
     },
     releaseContent: async (network, release): Promise<ReleaseContentView> => ({
       network,
-      release,
+      id: release,
+      name: RELEASE_NAMES[release] ?? release,
       ...(revision !== null && release === SAMPLE_RELEASE_ID
         ? { pendingClassification: revision }
         : {}),
       ...(accepted !== null && release === SAMPLE_RELEASE_ID
         ? { classification: accepted }
-        : release === RELEASE || release === SAMPLE_RELEASE_ID
+        : release === SAMPLE_RELEASE_ID
           ? {
               classification: {
                 verdict: "large",
@@ -467,15 +475,24 @@ export function createStubDeployApi(): DeployApi {
               },
             }
           : {}),
-      changelog: changelogs.get(release) ?? sampleChangelog(),
     }),
-    saveChangelog: async (_network, release, text) => {
-      const draft = sampleChangelog();
+    changelog: async (releaseId) =>
+      changelogs.get(releaseId) ??
+      (releaseId in RELEASE_NAMES
+        ? sampleChangelog(releaseId)
+        : refuse(404, `Release ${releaseId} has no changelog yet.`)),
+    draftChangelog: async (releaseId) => {
+      const draft = sampleChangelog(releaseId);
+      changelogs.set(releaseId, draft);
+      return draft;
+    },
+    saveChangelog: async (releaseId, text) => {
+      const draft = sampleChangelog(releaseId);
       const saved: ChangelogView =
         text.trim() === ""
           ? draft
           : { ...draft, copyText: text, edited: text, editedBy: "You", editedAt: at(0) };
-      changelogs.set(release, saved);
+      changelogs.set(releaseId, saved);
       return saved;
     },
   };

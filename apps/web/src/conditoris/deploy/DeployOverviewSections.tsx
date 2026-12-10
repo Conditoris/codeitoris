@@ -124,8 +124,8 @@ function SlotRow({
         )}
         <Link
           to="/deploy/changelog/$releaseId"
-          params={{ releaseId: slot.name }}
-          search={{ network, id: slot.release }}
+          params={{ releaseId: slot.release }}
+          search={{ network }}
           className={linkClass}
         >
           Changelog
@@ -230,8 +230,8 @@ function ReleaseRow({ view, now }: { readonly view: ReleaseView; readonly now: n
         )}
         <Link
           to="/deploy/changelog/$releaseId"
-          params={{ releaseId: release.name }}
-          search={{ network: release.network, id: release.id }}
+          params={{ releaseId: release.id }}
+          search={{ network: release.network }}
           className={linkClass}
         >
           Details

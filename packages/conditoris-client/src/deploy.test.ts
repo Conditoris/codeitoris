@@ -146,8 +146,10 @@ describe("the deploy client", () => {
     expect(state.incidents[0]?.ended).toBeUndefined();
   });
 
-  it("reads a release's contents and saves its changelog by network and name", async () => {
+  it("reads a release's contents by network, and its changelog by release id", async () => {
     const changelog = {
+      id: "rel-1",
+      name: "2026.12.09-1",
       copyText: "edited",
       draft: "draft",
       edited: "edited",
@@ -160,21 +162,23 @@ describe("the deploy client", () => {
       pulls: [],
       draftedAt: "2026-12-11T09:00:00Z",
     };
-    const content = clientAnswering({ network: "north", release: "2026.12.09-1", tickets: [] });
-    const read = await content.client.releaseContent("north", "2026.12.09-1");
+    const content = clientAnswering({ network: "north", name: "2026.12.09-1", tickets: [] });
+    const read = await content.client.releaseContent("north", "rel-1");
+    expect(read.id).toBeUndefined();
     expect(read.classification).toBeUndefined();
     expect(read.changelog).toBeUndefined();
+    expect(content.sent[0]?.path).toBe("/releases/north/rel-1");
 
-    const save = clientAnswering(changelog);
-    const saved = await save.client.saveChangelog("north", "2026.12.09-1", "edited");
+    const calls = clientAnswering(changelog);
+    const loaded = await calls.client.changelog("rel/1");
+    await calls.client.draftChangelog("rel/1");
+    const saved = await calls.client.saveChangelog("rel/1", "edited");
+    expect(loaded.name).toBe("2026.12.09-1");
     expect(saved.copyText).toBe("edited");
-    expect(content.sent[0]?.path).toBe("/releases/north/2026.12.09-1");
-    expect(save.sent).toEqual([
-      {
-        method: "PUT",
-        path: "/releases/north/2026.12.09-1/changelog",
-        body: { text: "edited" },
-      },
+    expect(calls.sent).toEqual([
+      { method: "GET", path: "/deploy/releases/rel%2F1/changelog" },
+      { method: "POST", path: "/deploy/releases/rel%2F1/changelog/draft" },
+      { method: "PUT", path: "/deploy/releases/rel%2F1/changelog", body: { text: "edited" } },
     ]);
   });
 
@@ -255,7 +259,8 @@ describe("the deploy client", () => {
     ]);
 
     const signal = clientAnswering({
-      release: "rel-1",
+      id: "rel-1",
+      name: "2026.12.09-1",
       environment: "staging",
       since: "2026-12-11T09:00:00Z",
       verdict: "not-configured",

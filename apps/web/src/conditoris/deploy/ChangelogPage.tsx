@@ -23,7 +23,7 @@ import { addChangelogLine } from "./deployModel";
 import { Section } from "./DeployOverviewSections";
 import { SampleDataNote } from "./DeployPage";
 import { ReleaseChecks } from "./ReleaseChecks";
-import { loadReleaseContent, releaseKey } from "./releaseContent";
+import { loadCanDeploy, loadChangelog } from "./releaseContent";
 
 function CopyButton({ text }: { readonly text: string }) {
   const [failed, setFailed] = useState(false);
@@ -51,14 +51,14 @@ function CopyButton({ text }: { readonly text: string }) {
 
 interface ReleaseKey {
   readonly network: string;
-  readonly release: string;
+  readonly releaseId: string;
 }
 
 function ChangelogEditor({
-  release,
+  releaseId,
   initial,
 }: {
-  readonly release: ReleaseKey;
+  readonly releaseId: string;
   readonly initial: ChangelogView;
 }) {
   const ids = useId();
@@ -79,9 +79,7 @@ function ChangelogEditor({
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void run("save", () =>
-            deployApi.saveChangelog(release.network, release.release, text),
-          ).then((next) => {
+          void run("save", () => deployApi.saveChangelog(releaseId, text)).then((next) => {
             if (next === null) return;
             setSaved(next);
             setText(next.copyText);
@@ -159,16 +157,41 @@ function ChangelogEditor({
   );
 }
 
-function NoDraft() {
+function NoDraft({
+  network,
+  releaseId,
+  onDrafted,
+}: ReleaseKey & { readonly onDrafted: () => void }) {
+  const { state: canDeploy } = useBackendData(network, loadCanDeploy);
+  const { pending, run, errorFor } = useAction<"draft">();
   return (
     <Empty size="compact" className="min-h-40">
       <EmptyHeader>
         <EmptyTitle>No changelog yet</EmptyTitle>
         <EmptyDescription>
-          The deployment agent drafts one from the release's PRs. Ask it to, then come back here to
-          edit and copy it.
+          Codeitoris drafts one from the release's PRs, then you edit and copy it here.
         </EmptyDescription>
       </EmptyHeader>
+      {canDeploy.kind === "loaded" && canDeploy.data ? (
+        <div className="flex flex-col items-center gap-2">
+          <Button
+            type="button"
+            disabled={pending !== null}
+            onClick={() =>
+              void run("draft", () => deployApi.draftChangelog(releaseId)).then((drafted) => {
+                if (drafted !== null) onDrafted();
+              })
+            }
+          >
+            Draft the changelog
+          </Button>
+          {errorFor("draft") === null ? null : (
+            <p role="alert" className="text-destructive-foreground text-sm">
+              {errorFor("draft")}
+            </p>
+          )}
+        </div>
+      ) : null}
     </Empty>
   );
 }
@@ -190,12 +213,8 @@ function NoNetwork() {
   );
 }
 
-function ChangelogContent({
-  network,
-  release,
-  releaseId,
-}: ReleaseKey & { readonly releaseId: string }) {
-  const { state, reload } = useBackendData(releaseKey(network, release), loadReleaseContent);
+function ChangelogContent({ network, releaseId }: ReleaseKey) {
+  const { state, reload } = useBackendData(releaseId, loadChangelog);
   if (state.kind !== "loaded") {
     return (
       <WorkspacePageContainer>
@@ -210,7 +229,9 @@ function ChangelogContent({
   return (
     <WorkspacePageContainer className="gap-6">
       <div className="flex flex-col gap-1">
-        <h2 className="font-semibold text-xl">Changelog for {release}</h2>
+        <h2 className="font-semibold text-xl">
+          {state.data === null ? "Changelog" : `Changelog for ${state.data.name}`}
+        </h2>
         <p className="text-muted-foreground text-sm">
           Drafted from the release's PRs for players. Read every line before you paste it. Mentions
           and links from PR text were removed.
@@ -220,12 +241,12 @@ function ChangelogContent({
       {state.staleBecause === null ? null : (
         <SummariesProblem state={state} what="the changelog" onRetry={() => void reload()} />
       )}
-      {state.data.changelog == null ? (
-        <NoDraft />
+      {state.data === null ? (
+        <NoDraft network={network} releaseId={releaseId} onDrafted={() => void reload()} />
       ) : (
-        <ChangelogEditor release={{ network, release }} initial={state.data.changelog} />
+        <ChangelogEditor releaseId={releaseId} initial={state.data} />
       )}
-      {releaseId === "" ? null : <ReleaseChecks network={network} releaseId={releaseId} />}
+      <ReleaseChecks network={network} releaseId={releaseId} />
     </WorkspacePageContainer>
   );
 }
@@ -234,11 +255,7 @@ function ChangelogContent({
  * The players' changelog for a release: edit it, save it, copy it for Discord. See plan 7.8. A
  * link without a network asks the backend nothing.
  */
-export function ChangelogPage({
-  network,
-  release,
-  releaseId,
-}: ReleaseKey & { readonly releaseId: string }) {
+export function ChangelogPage({ network, releaseId }: ReleaseKey) {
   return (
     <ConditorisPageShell
       area="deploy"
@@ -257,7 +274,7 @@ export function ChangelogPage({
         {network === "" ? (
           <NoNetwork />
         ) : (
-          <ChangelogContent network={network} release={release} releaseId={releaseId} />
+          <ChangelogContent network={network} releaseId={releaseId} />
         )}
       </ScrollArea>
     </ConditorisPageShell>
