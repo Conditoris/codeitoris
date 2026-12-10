@@ -446,10 +446,10 @@ from one.
 
 The Deploy tab, the confirm screen and the changelog screen live in
 `apps/web/src/conditoris/deploy/`, at routes `/deploy`, `/deploy/actions/$actionId` and
-`/deploy/changelog/$releaseId`. Sample data from `deployStub.ts` loads only in a dev build, through
-a dynamic import behind `import.meta.env.DEV`. A production build hides the tab, the banner section
-and the routes until `BACKEND_ROUTES_READY` in `deployApi.ts` is true. Every guessed field and
-route carries `TODO(api)`.
+`/deploy/changelog/$releaseId`. They read the backend's `/v1/actions` and `/v1/releases` routes
+through `makeDeployClient` in `packages/conditoris-client/src/deploy.ts`. Sample data from
+`deployStub.ts` loads only in a dev build started with `VITE_DEPLOY_SAMPLE=1`, through a dynamic
+import behind `import.meta.env.DEV`, so a production bundle never carries it.
 
 Files outside the deploy folder that this feature changes:
 

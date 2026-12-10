@@ -1,43 +1,74 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type {
-  ActionKind,
-  DeployOverview,
-  FailedCheck,
-  PendingAction,
-  RolloutState,
-  ScheduleCheck,
-  SentrySignal,
-  SmokeResult,
-} from "@conditoris/client/deploy";
+import type { ActionKind, PendingActionView, RolloutView } from "@conditoris/client/deploy";
 
 import type { ConnectionGlyph, ConnectionTone } from "../connectionPresentation";
 
 export const KIND_LABEL: Record<ActionKind, string> = {
-  DEPLOY: "Deploy",
-  PROMOTION: "Promotion",
-  ROLLBACK: "Rollback",
-  HOT_PATCH: "Hot patch",
-  DASHBOARD: "Dashboard change",
+  deploy: "Deploy",
+  promotion: "Promotion",
+  rollback: "Rollback",
+  "hot-patch": "Hot patch",
+  dashboard: "Dashboard change",
 };
 
-/** Actions someone has to act on: confirm, give the second confirmation, or reschedule. */
+export const isExpired = (action: PendingActionView, now: number) =>
+  action.state === "expired" || (action.state === "pending" && Date.parse(action.expiresAt) <= now);
+
+/** Pending, in time, and the viewer has not confirmed it yet. */
+export const takesConfirmation = (action: PendingActionView, now: number) =>
+  action.state === "pending" && !isExpired(action, now) && !action.youConfirmed;
+
+/** Who is looking: the member id and whether they hold `deploy`, each null until known. */
+export interface Viewer {
+  readonly id: string | null;
+  readonly deployer: boolean | null;
+}
+
+/**
+ * Why this viewer can't act on the action at all, or null. Fails closed: while the viewer's access
+ * or id is unknown, nobody gets a control.
+ */
+export function accessBlock(action: PendingActionView, viewer: Viewer): string | null {
+  if (viewer.deployer === null) return "Checking access.";
+  if (!viewer.deployer || !action.viewerCanDeploy) {
+    return "You need deploy on this network.";
+  }
+  if (viewer.id === null) return "Checking access.";
+  return null;
+}
+
+/**
+ * Why this viewer can't confirm, whatever they type, or null. The backend refuses the proposer
+ * only when the action needs two confirmers.
+ */
+export function viewerBlock(action: PendingActionView, viewer: Viewer): string | null {
+  const access = accessBlock(action, viewer);
+  if (access !== null) return access;
+  if (action.youConfirmed) {
+    return "You confirmed this already. A second member with deploy has to give the other confirmation.";
+  }
+  if (action.required >= 2 && action.proposer.memberId === viewer.id) {
+    return "You proposed this, and it needs two confirmers, so two other members with deploy have to confirm it.";
+  }
+  return null;
+}
+
+/** Actions the viewer can move on: confirm one, or say they're watching a scheduled one. */
 export function needsYou(
-  actions: ReadonlyArray<PendingAction>,
+  actions: ReadonlyArray<PendingActionView>,
   now: number,
-): ReadonlyArray<PendingAction> {
+  viewer: Viewer,
+): ReadonlyArray<PendingActionView> {
   return actions
     .filter(
       (action) =>
-        !isExpired(action, now) &&
-        viewerBlock(action) === null &&
-        (action.state === "OPEN" ||
-          action.state === "DID_NOT_START" ||
-          (action.state === "WAITING_SECOND" && !action.confirmations.some((c) => c.mine))),
+        (action.state === "watching" && accessBlock(action, viewer) === null) ||
+        (takesConfirmation(action, now) && viewerBlock(action, viewer) === null),
     )
     .toSorted((a, b) => a.expiresAt.localeCompare(b.expiresAt));
 }
 
-/** "23 minutes left", for the countdown on an open action. */
+/** "23 minutes left", for the countdown on a pending action. */
 export function timeLeft(expiresAt: string, now: number): string {
   const minutes = Math.floor((Date.parse(expiresAt) - now) / 60_000);
   if (minutes < 1) return "under a minute left";
@@ -45,17 +76,12 @@ export function timeLeft(expiresAt: string, now: number): string {
   return `${Math.floor(minutes / 60)} hours left`;
 }
 
-export const isExpired = (action: PendingAction, now: number) =>
-  action.state === "EXPIRED" ||
-  ((action.state === "OPEN" || action.state === "WAITING_SECOND") &&
-    Date.parse(action.expiresAt) <= now);
-
 const READING_CAP = 600;
 
-/** The classifier's reading, cut to a length that can't push the backend's findings off screen. */
-export function readingText(reasons: string): string {
-  const trimmed = reasons.trim();
-  return trimmed.length <= READING_CAP ? trimmed : `${trimmed.slice(0, READING_CAP)}...`;
+/** The classifier's reasons, cut to a length that can't push the backend's findings off screen. */
+export function readingText(reasons: ReadonlyArray<string>): string {
+  const joined = reasons.join("\n").trim();
+  return joined.length <= READING_CAP ? joined : `${joined.slice(0, READING_CAP)}...`;
 }
 
 /** The frozen parameters as label and plain text, in the order the backend sent them. */
@@ -68,42 +94,35 @@ export function parameterRows(
   ]);
 }
 
+/** The release whose classification set the action's base requirement, if it names one. */
+export function releaseOf(action: PendingActionView): string | null {
+  const release = action.parameters["release"];
+  return typeof release === "string" && release !== "" ? release : null;
+}
+
+/** The backend asks for the environment typed only on production, and never for a dashboard change. */
+export const needsTypedEnvironment = (action: PendingActionView) =>
+  action.environment === "production" && action.kind !== "dashboard";
+
+/** Scheduling is offered only with a warning, and the backend takes it only before any confirmation. */
+export const canSchedule = (action: PendingActionView) =>
+  action.warnings.length > 0 && action.confirmations.length === 0;
+
 export interface ConfirmInput {
   readonly typedEnvironment: string;
-  readonly smokeOverrideReason: string;
-  readonly rollbackReason: string;
-  /** A `datetime-local` value, or null to deploy now. */
+  /** A `datetime-local` value, or null to start on the last confirmation. */
   readonly scheduleAt: string | null;
 }
 
-/** What still stops the person from confirming, or null when they can. */
-/** Why this viewer can never confirm the action, whatever they type. */
-export function viewerBlock(action: PendingAction): string | null {
-  if (!action.viewerCanDeploy) return "You need deploy on this network to confirm it.";
-  if (action.viewerIsProposer) return "You proposed this, so someone else has to confirm it.";
-  return null;
-}
-
-/** Every environment but development makes the confirmer type its name. */
-export const needsTypedEnvironment = (action: PendingAction) =>
-  action.environment !== "development";
-
+/**
+ * What still stops the person from sending the confirmation, or null when they can. The form shows
+ * only once `viewerBlock` is null.
+ */
 export function confirmBlocker(
-  action: PendingAction,
+  action: PendingActionView,
   input: ConfirmInput,
   now: number,
 ): string | null {
-  const blocked = viewerBlock(action);
-  if (blocked !== null) return blocked;
-  if (action.confirmations.some((confirmation) => confirmation.mine)) {
-    return "You confirmed this already. A second person with deploy has to give the other confirmation.";
-  }
-  if (action.smokeFailed === true && input.smokeOverrideReason.trim() === "") {
-    return "Write why the failed smoke run should be overridden.";
-  }
-  if (action.kind === "ROLLBACK" && input.rollbackReason.trim() === "") {
-    return "Write one line on why you're rolling back.";
-  }
   if (needsTypedEnvironment(action) && input.typedEnvironment.trim() !== action.environment) {
     return `Type ${action.environment} to confirm.`;
   }
@@ -115,105 +134,50 @@ export function confirmBlocker(
   return null;
 }
 
-const CHECK_LABEL: Record<ScheduleCheck, string> = {
-  no_watcher: "nobody with deploy confirmed they were watching within 2 hours",
-  release_changed: "the release changed after it was confirmed",
-  confirmer_lost_deploy: "a confirmer no longer holds deploy",
-  newer_release_live: "a newer release went out in the meantime",
-  drift_blocks: "new drift blocks it",
-  smoke_result_changed: "the smoke result no longer stands",
-  players_above_threshold: "too many players were online",
-};
-
-export function failedCheckLine(failed: FailedCheck): string {
-  return `It didn't start because ${CHECK_LABEL[failed.check]}. ${failed.detail}`;
-}
-
-/** Which servers run which release in a job, so a half-done rollout reads at a glance. */
-export function serversByRelease(
-  rollout: RolloutState,
-): ReadonlyArray<{ readonly release: string; readonly servers: ReadonlyArray<string> }> {
-  const groups = new Map<string, Array<string>>();
-  for (const server of rollout.servers) {
-    const release = server.release ?? "Not reporting";
-    groups.set(release, [...(groups.get(release) ?? []), server.name]);
-  }
-  return [...groups.entries()].map(([release, servers]) => ({ release, servers }));
-}
-
-/** The one step that can't make a stuck rollout worse. */
-export function safeNextStep(rollout: RolloutState): string | null {
-  if (rollout.state === "finished" || rollout.state === "running") return null;
-  const failed = rollout.servers.filter((server) => server.step === "failed");
-  const moved = rollout.servers.filter((server) => server.release === rollout.release).length;
-  const back = rollout.previousRelease ?? "the previous release";
-  if (failed.length > 0) {
-    const names = failed.map((server) => server.name).join(", ");
-    return moved === 0
-      ? `Find out why ${names} failed before trying again. No server runs ${rollout.release} yet, so players are unaffected.`
-      : `Leave the job paused and look at ${names} first. Resume once it reports ${rollout.release}, or roll the ${moved} moved ${moved === 1 ? "server" : "servers"} back to ${back}.`;
-  }
-  return `Resume to move the rest to ${rollout.release}, or roll the ${moved} moved ${moved === 1 ? "server" : "servers"} back to ${back}.`;
-}
-
-/** One line comparing staging with production. */
-export function stagingVsProduction(overview: DeployOverview): string | null {
-  const find = (name: string) => overview.environments.find((env) => env.environment === name);
-  const production = find("production");
-  const staging = find("staging");
-  if (staging?.release == null) return null;
-  if (staging.release === production?.release)
-    return "Staging runs the same release as production.";
-  const release = overview.releases.find((candidate) => candidate.name === staging.release);
-  const smoke = release === undefined ? "" : ` Smoke run: ${SMOKE_LABEL[release.smoke]}.`;
-  const behind =
-    release?.behindProduction === true
-      ? " It was built before a fix that is already live, so it needs a rebuild."
-      : "";
-  return `Staging is ahead of production with ${staging.release}.${smoke}${behind}`;
-}
-
-export const SMOKE_LABEL: Record<SmokeResult, string> = {
-  passed: "passed",
-  failed: "failed",
-  running: "running",
-  not_run: "not run",
-};
-
-export const SMOKE_PILL: Record<
-  SmokeResult,
-  { readonly tone: ConnectionTone; readonly glyph: ConnectionGlyph }
-> = {
-  passed: { tone: "success", glyph: "done" },
-  failed: { tone: "error", glyph: "ended" },
-  running: { tone: "info", glyph: "in-progress" },
-  not_run: { tone: "neutral", glyph: "not-started" },
+type Pill = {
+  readonly tone: ConnectionTone;
+  readonly glyph: ConnectionGlyph;
+  readonly label: string;
 };
 
 /** The pill for an action's state on its confirm screen and in lists. */
-export function actionPill(
-  action: PendingAction,
-  now: number,
-): { readonly tone: ConnectionTone; readonly glyph: ConnectionGlyph; readonly label: string } {
+export function actionPill(action: PendingActionView, now: number): Pill {
   if (isExpired(action, now)) return { tone: "neutral", glyph: "ended", label: "Expired" };
   switch (action.state) {
-    case "OPEN":
-      return { tone: "warning", glyph: "attention", label: "Waiting for you" };
-    case "WAITING_SECOND":
-      return { tone: "info", glyph: "in-progress", label: "Waiting for a second confirmer" };
-    case "SCHEDULED":
+    case "pending":
+      return action.confirmations.length === 0
+        ? { tone: "warning", glyph: "attention", label: "Waiting for a confirmer" }
+        : { tone: "info", glyph: "in-progress", label: "Waiting for a second confirmer" };
+    case "scheduled":
       return { tone: "info", glyph: "not-started", label: "Scheduled" };
-    case "DID_NOT_START":
+    case "watching":
+      return { tone: "warning", glyph: "attention", label: "Waiting for a watcher" };
+    case "ready":
+      return { tone: "info", glyph: "in-progress", label: "Starting" };
+    case "executed":
+      return { tone: "success", glyph: "done", label: "Started" };
+    case "failed":
+      return { tone: "error", glyph: "ended", label: "Failed" };
+    case "rejected":
+      return { tone: "neutral", glyph: "ended", label: "Rejected" };
+    case "stopped":
       return { tone: "error", glyph: "attention", label: "Didn't start" };
-    case "EXECUTED":
-      return action.outcome?.result === "Failed"
-        ? { tone: "error", glyph: "ended", label: "Failed" }
-        : { tone: "success", glyph: "done", label: "Started" };
-    case "CANCELLED":
-      return { tone: "neutral", glyph: "ended", label: "Cancelled" };
-    case "EXPIRED":
+    case "lapsed":
+      return { tone: "neutral", glyph: "ended", label: "Lapsed" };
+    case "expired":
       return { tone: "neutral", glyph: "ended", label: "Expired" };
   }
+}
+
+/** Which servers run which release in a rollout, so a half-done one reads at a glance. */
+export function serversByRelease(
+  rollout: RolloutView,
+): ReadonlyArray<{ readonly release: string; readonly servers: ReadonlyArray<string> }> {
+  const groups = new Map<string, Array<string>>();
+  for (const server of rollout.servers) {
+    groups.set(server.release, [...(groups.get(server.release) ?? []), server.name]);
+  }
+  return [...groups.entries()].map(([release, servers]) => ({ release, servers }));
 }
 
 /** A `datetime-local` value for an ISO time, in the viewer's time zone. */
@@ -250,20 +214,3 @@ export function addChangelogLine(text: string, line: string): string {
   while (end < lines.length && lines[end]!.startsWith("> ")) end += 1;
   return [...lines.slice(0, end), entry, ...lines.slice(end)].join("\n");
 }
-
-/** "Error spike, 3 new issues, 1 regression", or null when Sentry saw nothing new. */
-export function sentryLine(signal: SentrySignal): string | null {
-  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-  const parts = [
-    signal.spike ? "Error spike" : null,
-    signal.newIssues === 0 ? null : plural(signal.newIssues, "new issue"),
-    signal.regressions === 0 ? null : plural(signal.regressions, "regression"),
-  ].filter((part) => part !== null);
-  return parts.length === 0 ? null : parts.join(", ");
-}
-
-export const signalFor = (
-  signals: ReadonlyArray<SentrySignal>,
-  release: string | null | undefined,
-  environment: string,
-) => signals.find((signal) => signal.release === release && signal.environment === environment);

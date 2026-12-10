@@ -1,11 +1,13 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { Classification, PendingAction } from "@conditoris/client/deploy";
+import type { ClassificationView, PendingActionView, Verdict } from "@conditoris/client/deploy";
 
+import { useBackendData } from "../useBackendData";
 import { Section } from "./DeployOverviewSections";
 import { parameterRows, readingText } from "./deployModel";
+import { loadReleaseContent, releaseKey } from "./releaseContent";
 
-/** The parameters the agent proposed, frozen. Every value is plain text. */
-export function FrozenParameters({ action }: { readonly action: PendingAction }) {
+/** The parameters as proposed, frozen. Every value is plain text. */
+export function FrozenParameters({ action }: { readonly action: PendingActionView }) {
   const rows = parameterRows(action.parameters);
   return (
     <Section id="confirm-parameters" title="What will run">
@@ -16,22 +18,17 @@ export function FrozenParameters({ action }: { readonly action: PendingAction })
             <dd className="break-words">{value}</dd>
           </div>
         ))}
-        <dt className="text-muted-foreground">network</dt>
-        <dd>{action.network}</dd>
-        <dt className="text-muted-foreground">environment</dt>
-        <dd>{action.environment}</dd>
       </dl>
       <p className="text-muted-foreground text-xs">
-        Frozen when the agent proposed it, as{" "}
-        <span className="font-mono">{action.parameterHash}</span>. If anything changes, this
-        confirmation is refused.
+        Frozen when it was proposed, as <span className="font-mono">{action.parameterHash}</span>.
+        If anything changes, this confirmation is refused.
       </p>
     </Section>
   );
 }
 
-/** The backend's own findings first: how many confirmers, and each hard rule with its file. */
-export function Requirement({ action }: { readonly action: PendingAction }) {
+/** The backend's own findings first: how many confirmers, and each rule with what fired it. */
+export function Requirement({ action }: { readonly action: PendingActionView }) {
   const two = action.required >= 2;
   return (
     <Section id="confirm-requirement" title={two ? "Needs two confirmers" : "Needs one confirmer"}>
@@ -39,16 +36,16 @@ export function Requirement({ action }: { readonly action: PendingAction }) {
         <p className="text-muted-foreground text-sm">
           {two
             ? "Someone asked for a second confirmer."
-            : "No hard rule fired. Anyone confirming can still ask for a second confirmer."}
+            : "No hard rule fired. Whoever confirms can still ask for a second confirmer."}
         </p>
       ) : (
         <ul aria-label="Rules that fired" className="flex flex-col gap-1.5 text-sm">
           {action.rules.map((hit) => (
-            <li key={`${hit.rule}:${hit.file ?? ""}`} className="flex flex-col">
-              <span>{hit.rule}</span>
-              {hit.file == null ? null : (
+            <li key={`${hit.rule}:${hit.path ?? ""}`} className="flex flex-col">
+              <span>{hit.detail}</span>
+              {hit.path == null ? null : (
                 <span className="break-all font-mono text-muted-foreground text-xs">
-                  {hit.file}
+                  {hit.path}
                 </span>
               )}
             </li>
@@ -59,7 +56,7 @@ export function Requirement({ action }: { readonly action: PendingAction }) {
   );
 }
 
-const VERDICT: Record<"small" | "large", string> = {
+const VERDICT: Record<Verdict, string> = {
   small: "Small change",
   large: "Bigger change",
 };
@@ -68,7 +65,8 @@ const VERDICT: Record<"small" | "large", string> = {
  * The classifier's reading. Its text comes from PR bodies, which anyone with a PR can write, so it
  * renders as one plain text node: never markdown, never a link.
  */
-export function AgentReading({ classification }: { readonly classification: Classification }) {
+function AgentReading({ classification }: { readonly classification: ClassificationView }) {
+  const verdict = classification.agentVerdict;
   return (
     <Section id="confirm-reading" title="The agent's reading">
       <p className="text-muted-foreground text-sm">
@@ -79,13 +77,26 @@ export function AgentReading({ classification }: { readonly classification: Clas
         data-testid="agent-reading"
         className="rounded-lg border bg-muted/40 px-3 py-2.5 text-sm"
       >
-        <p className="font-medium">
-          {classification.verdict === null ? "No verdict" : VERDICT[classification.verdict]}
-        </p>
+        <p className="font-medium">{verdict == null ? "No verdict" : VERDICT[verdict]}</p>
         <p className="mt-1 whitespace-pre-wrap break-words">
-          {readingText(classification.reasons)}
+          {classification.agentReasons.length === 0
+            ? (classification.agentProblem ?? "")
+            : readingText(classification.agentReasons)}
         </p>
       </div>
     </Section>
   );
+}
+
+/** The reading of the release the action ships. Shows nothing until the release was classified. */
+export function ReleaseReading({
+  network,
+  release,
+}: {
+  readonly network: string;
+  readonly release: string;
+}) {
+  const { state } = useBackendData(releaseKey(network, release), loadReleaseContent);
+  const classification = state.kind === "loaded" ? state.data.classification : null;
+  return classification == null ? null : <AgentReading classification={classification} />;
 }

@@ -212,8 +212,8 @@ jobs:
               exit 1
             fi
           done
-          # Deploy sample data loads only in dev builds. A fixture string in the web bundle means
-          # the stub leaked into a release.
+          # Deploy sample data loads only in dev builds. SAMPLE_DATA_MARKER from deployStub.ts in
+          # the web bundle means the stub leaked into a release.
           web_dirs=()
           for candidate in apps/web/dist apps/server/dist/client; do
             if [[ -d "$candidate" ]]; then web_dirs+=("$candidate"); fi
@@ -222,7 +222,7 @@ jobs:
             echo "::error::No web bundle at apps/web/dist or apps/server/dist/client, so the sample data check has nothing to read."
             exit 1
           fi
-          if grep -rlF "Trivial typo fix, safe to ship" "${web_dirs[@]}"; then
+          if grep -rlF "codeitoris-deploy-sample-data-3f9c1e" "${web_dirs[@]}"; then
             echo "::error::The web bundle carries the deploy sample data from deployStub.ts."
             exit 1
           fi

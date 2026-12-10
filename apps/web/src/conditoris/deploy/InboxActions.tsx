@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { PendingAction } from "@conditoris/client/deploy";
+import type { PendingActionView } from "@conditoris/client/deploy";
 
 import { DEPLOY_DATA_SOURCE } from "./deployApi";
 import { PendingActionRow } from "./PendingActionRow";
@@ -12,7 +12,7 @@ export function InboxActions({
   now,
   onOpen,
 }: {
-  readonly waiting: ReadonlyArray<PendingAction>;
+  readonly waiting: ReadonlyArray<PendingActionView>;
   readonly reachable: boolean;
   readonly now: number;
   readonly onOpen: () => void;

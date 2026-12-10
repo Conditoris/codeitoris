@@ -20,7 +20,7 @@ import { usePendingActionsStore } from "./pendingActionsStore";
 function signIn(reachable: boolean) {
   useCodeitorisStatusStore.setState({
     status: {
-      account: { state: "signed-in" },
+      account: { state: "signed-in", session: { member: { id: "m-other" } } },
       reachability: { reachable },
     } as unknown as CodeitorisStatus,
   });
@@ -40,8 +40,20 @@ describe("actions to confirm in the inbox", () => {
     await page.getByRole("button", { name: "Inbox: 7 actions to confirm waiting on you" }).click();
     const list = page.getByRole("region", { name: "Actions to confirm" });
     await expect
-      .element(list.getByRole("link", { name: /Send 2026.12.09-1 to players/ }).first())
-      .toHaveAttribute("href", "/deploy/actions/act-deploy");
+      .element(list.getByRole("link", { name: /Hot patch 2 PRs to production/ }))
+      .toHaveAttribute("href", "/deploy/actions/act-hotpatch");
+  });
+
+  it("keeps the last list and says it may be out of date when a reload fails", async () => {
+    signIn(false);
+    usePendingActionsStore.setState({
+      deployer: true,
+      actions: await createStubDeployApi().actions(),
+      loadError: "offline",
+    });
+    await using _screen = await render(<InboxButton />);
+    await page.getByRole("button", { name: /^Inbox: 7 actions to confirm/ }).click();
+    await expect.element(page.getByText(/This list may be out of date/)).toBeVisible();
   });
 
   it("says nothing waits when there is nothing", async () => {

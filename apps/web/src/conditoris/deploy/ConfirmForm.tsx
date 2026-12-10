@@ -1,100 +1,95 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { ConfirmRequest, LoadWarning, PendingAction } from "@conditoris/client/deploy";
+import type { ConfirmRequest, PendingActionView } from "@conditoris/client/deploy";
 import { TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Radio, RadioGroup } from "~/components/ui/radio-group";
-import { Textarea } from "~/components/ui/textarea";
 
-import { useAction } from "../useAction";
-import { confirmBlocker, needsTypedEnvironment, toLocalInput } from "./deployModel";
+import { messageOf } from "../useBackendData";
+import { canSchedule, confirmBlocker, needsTypedEnvironment, toLocalInput } from "./deployModel";
 
 const HOUR = 3_600_000;
 
-function warningText(warning: LoadWarning): string {
-  const above = warning.playersOnline > warning.playerThreshold;
-  const parts = [
-    above
-      ? `${warning.playersOnline} players are online, above the threshold of ${warning.playerThreshold}.`
-      : null,
-    warning.inPeakHours
-      ? `It's peak hours${warning.peakWindow == null ? "" : ` (${warning.peakWindow})`}.`
-      : null,
-  ].filter((part) => part !== null);
-  return parts.join(" ");
-}
-
-/** A warning for production during peak hours or above the player threshold. Never a block. */
-function LoadWarningRow({ warning }: { readonly warning: LoadWarning }) {
+/** The backend's peak hour and player warnings. Never a block. */
+function Warnings({ warnings }: { readonly warnings: ReadonlyArray<string> }) {
   return (
-    <p className="flex items-start gap-2 text-sm">
-      <TriangleAlertIcon
-        aria-hidden="true"
-        className="mt-0.5 size-4 shrink-0 text-warning-foreground"
-      />
-      <span>
-        {warningText(warning)} Players will notice the restart. You can still deploy now, or
-        schedule it for a quieter time.
-      </span>
-    </p>
+    <ul aria-label="Warnings" className="flex flex-col gap-1.5 text-sm">
+      {warnings.map((warning) => (
+        <li key={warning} className="flex items-start gap-2">
+          <TriangleAlertIcon
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-warning-foreground"
+          />
+          <span>{warning}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-const needsWarning = (warning: LoadWarning | null | undefined): warning is LoadWarning =>
-  warning != null && (warning.inPeakHours || warning.playersOnline > warning.playerThreshold);
+export interface ConfirmCalls {
+  readonly confirm: (id: string, request: ConfirmRequest) => Promise<PendingActionView>;
+  /** Sets the start time, which gives the action a new parameter hash. */
+  readonly schedule: (id: string, startAt: string) => Promise<PendingActionView>;
+}
 
 /**
- * The confirm step: the reasons a confirmer must write, the typed environment name, and
- * deploy now or schedule for later. Everything works from the keyboard; Enter submits.
+ * The confirm step: the typed environment name, start now or at a later time, and the ask for a
+ * second confirmer. Everything works from the keyboard; Enter submits.
  */
 export function ConfirmForm({
   action,
   now,
-  onDone,
-  confirm,
-  askSecond,
+  calls,
+  onSettled,
 }: {
-  readonly action: PendingAction;
+  readonly action: PendingActionView;
   readonly now: number;
-  readonly onDone: () => void;
-  readonly confirm: (request: ConfirmRequest) => Promise<PendingAction>;
-  readonly askSecond: () => Promise<PendingAction>;
+  readonly calls: ConfirmCalls;
+  /** Called with the backend's refusal, or null once it took the confirmation. */
+  readonly onSettled: (refusal: string | null) => void;
 }) {
   const ids = useId();
   const [typedEnvironment, setTyped] = useState("");
-  const [smokeOverrideReason, setSmokeReason] = useState("");
-  const [rollbackReason, setRollbackReason] = useState("");
+  const [askForSecond, setAskForSecond] = useState(false);
   const [when, setWhen] = useState<"now" | "later">("now");
   const [scheduleAt, setScheduleAt] = useState(() => toLocalInput(now + 3 * HOUR));
-  const { pending, run, errorFor } = useAction<"confirm" | "second">();
-  const warning = needsWarning(action.loadWarning) ? action.loadWarning : null;
-  const later = warning !== null && when === "later";
+  const [pending, setPending] = useState(false);
+  const schedulable = canSchedule(action);
+  const later = schedulable && when === "later";
   const blocker = confirmBlocker(
     action,
-    {
-      typedEnvironment,
-      smokeOverrideReason,
-      rollbackReason,
-      scheduleAt: later ? scheduleAt : null,
-    },
+    { typedEnvironment, scheduleAt: later ? scheduleAt : null },
     now,
   );
   const second = action.confirmations.length > 0;
 
+  const send = async (): Promise<string | null> => {
+    try {
+      const target = later
+        ? await calls.schedule(action.id, new Date(scheduleAt).toISOString())
+        : action;
+      await calls.confirm(target.id, {
+        parameterHash: target.parameterHash,
+        ...(needsTypedEnvironment(action) ? { typedEnvironment: typedEnvironment.trim() } : {}),
+        ...(askForSecond ? { askForSecond: true } : {}),
+      });
+      return null;
+    } catch (error: unknown) {
+      return messageOf(error);
+    }
+  };
+
   const submit = async () => {
-    if (blocker !== null) return;
-    const request: ConfirmRequest = {
-      parameterHash: action.parameterHash,
-      ...(needsTypedEnvironment(action) ? { typedEnvironment: typedEnvironment.trim() } : {}),
-      ...(later ? { startAt: new Date(scheduleAt).toISOString() } : {}),
-      ...(action.smokeFailed === true ? { smokeOverrideReason: smokeOverrideReason.trim() } : {}),
-      ...(action.kind === "ROLLBACK" ? { rollbackReason: rollbackReason.trim() } : {}),
-    };
-    const next = await run("confirm", () => confirm(request));
-    if (next !== null) onDone();
+    if (blocker !== null || pending) return;
+    setPending(true);
+    const failure = await send();
+    onSettled(failure);
+    setPending(false);
   };
 
   return (
@@ -106,46 +101,29 @@ export function ConfirmForm({
         void submit();
       }}
     >
-      {action.smokeFailed === true ? (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${ids}-smoke`}>Why override the failed smoke run?</Label>
-          <Textarea
-            id={`${ids}-smoke`}
-            rows={2}
-            value={smokeOverrideReason}
-            onChange={(event) => setSmokeReason(event.target.value)}
-          />
-          <p className="text-muted-foreground text-xs">
-            Stored on the release and shown on every later screen for it.
-          </p>
-        </div>
-      ) : null}
-      {action.kind === "ROLLBACK" ? (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${ids}-rollback`}>Why roll back?</Label>
-          <Input
-            id={`${ids}-rollback`}
-            value={rollbackReason}
-            onChange={(event) => setRollbackReason(event.target.value)}
-          />
-          <p className="text-muted-foreground text-xs">One line. It becomes the rollback's why.</p>
-        </div>
-      ) : null}
-      {warning === null ? null : (
+      {action.warnings.length === 0 ? null : (
         <div className="flex flex-col gap-2.5">
-          <LoadWarningRow warning={warning} />
-          <RadioGroup
-            aria-label="When"
-            value={when}
-            onValueChange={(value) => setWhen(value === "later" ? "later" : "now")}
-          >
-            <Label>
-              <Radio value="now" /> Deploy now
-            </Label>
-            <Label>
-              <Radio value="later" /> Schedule for later
-            </Label>
-          </RadioGroup>
+          <Warnings warnings={action.warnings} />
+          {schedulable ? (
+            <>
+              <p className="text-sm">
+                Players will notice the restart. You can still start it now, or schedule it for a
+                quieter time.
+              </p>
+              <RadioGroup
+                aria-label="When"
+                value={when}
+                onValueChange={(value) => setWhen(value === "later" ? "later" : "now")}
+              >
+                <Label>
+                  <Radio value="now" /> Start now
+                </Label>
+                <Label>
+                  <Radio value="later" /> Schedule for later
+                </Label>
+              </RadioGroup>
+            </>
+          ) : null}
           {later ? (
             <div className="flex flex-col gap-1.5 ps-6">
               <Label htmlFor={`${ids}-at`}>Start at</Label>
@@ -179,42 +157,29 @@ export function ConfirmForm({
           />
         </div>
       ) : null}
+      {action.required < 2 ? (
+        <Label>
+          <Checkbox
+            checked={askForSecond}
+            onCheckedChange={(checked) => setAskForSecond(checked === true)}
+          />
+          Ask for a second confirmer too
+        </Label>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="submit"
-          disabled={pending !== null}
+          disabled={pending}
           aria-disabled={blocker !== null}
           aria-describedby={blocker === null ? undefined : `${ids}-blocker`}
         >
           {later ? "Schedule" : second ? "Give the second confirmation" : "Confirm"}
         </Button>
-        {action.required < 2 && !second ? (
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            disabled={pending !== null}
-            onClick={() => {
-              void run("second", askSecond).then((next) => {
-                if (next !== null) onDone();
-              });
-            }}
-          >
-            Ask for a second confirmer
-          </Button>
-        ) : null}
       </div>
       {blocker === null ? null : (
         <p id={`${ids}-blocker`} className="text-muted-foreground text-xs">
           {blocker}
         </p>
-      )}
-      {[errorFor("confirm"), errorFor("second")].map((message) =>
-        message === null ? null : (
-          <p key={message} role="alert" className="text-destructive-foreground text-sm">
-            {message}
-          </p>
-        ),
       )}
     </form>
   );

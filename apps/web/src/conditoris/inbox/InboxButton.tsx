@@ -11,9 +11,8 @@ import { useBoardStore } from "../board/boardStore";
 import { QuestionRow } from "../board/QuestionRow";
 import { useNow } from "../board/useNow";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
-import { needsYou } from "../deploy/deployModel";
 import { InboxActions } from "../deploy/InboxActions";
-import { usePendingActionsPolling, usePendingActionsStore } from "../deploy/pendingActionsStore";
+import { useActionsToConfirm, usePendingActionsPolling } from "../deploy/pendingActionsStore";
 import { extensionsDue } from "../devservers/devServerModel";
 import { ExtensionRow } from "../devservers/ExtensionRow";
 import { useMyLeasesPolling, useMyLeasesStore } from "../devservers/myLeasesStore";
@@ -33,8 +32,8 @@ export function InboxButton() {
     (state) => state.status?.reachability?.reachable !== false,
   );
   const mine = useMyLeasesStore((state) => state.mine);
-  const actions = usePendingActionsStore((state) => state.actions);
   const now = useNow();
+  const toConfirm = useActionsToConfirm(now);
   const [open, setOpen] = useState(false);
   useMyLeasesPolling(signedIn);
   usePendingActionsPolling(signedIn);
@@ -42,7 +41,6 @@ export function InboxButton() {
   const inbox = inboxState({ waiting: board?.waiting ?? null, loadError, feed, reachable });
   const waiting = inbox.kind === "loaded" ? inbox.waiting : [];
   const extensions = extensionsDue(mine);
-  const toConfirm = needsYou(actions ?? [], now);
   const line = waitingLine(waiting, extensions.length, toConfirm.length);
   return (
     <Popover open={open} onOpenChange={setOpen}>

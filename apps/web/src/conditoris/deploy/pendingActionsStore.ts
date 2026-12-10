@@ -1,10 +1,12 @@
-import type { PendingAction } from "@conditoris/client/deploy";
+import type { PendingActionView } from "@conditoris/client/deploy";
 import { useEffect } from "react";
 import { create } from "zustand";
 
+import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { holdsAnywhere, loadMemberAccess } from "../memberAccess";
 import { messageOf } from "../useBackendData";
-import { DEPLOY_PAGES_ON, deployApi } from "./deployApi";
+import { deployApi } from "./deployApi";
+import { needsYou, type Viewer } from "./deployModel";
 
 // An action expires 10 minutes after it is proposed, so a 30 second delay still leaves time.
 const POLL_MS = 30_000;
@@ -13,7 +15,7 @@ export const DEPLOYER_RECHECK_MS = 5 * 60_000;
 
 interface PendingActionsState {
   /** Null until the first load, and for members without `deploy` anywhere. */
-  actions: ReadonlyArray<PendingAction> | null;
+  actions: ReadonlyArray<PendingActionView> | null;
   deployer: boolean | null;
   deployerCheckedAt: number;
   loadError: string | null;
@@ -29,10 +31,6 @@ export const usePendingActionsStore = create<PendingActionsState>((set, get) => 
   deployerCheckedAt: 0,
   loadError: null,
   load: async () => {
-    if (!DEPLOY_PAGES_ON) {
-      set({ deployer: false, actions: null });
-      return;
-    }
     try {
       let deployer = get().deployer;
       if (deployer === null || Date.now() - get().deployerCheckedAt >= DEPLOYER_RECHECK_MS) {
@@ -89,4 +87,21 @@ export function usePendingActionsPolling(signedIn: boolean) {
       }
     };
   }, [signedIn]);
+}
+
+/** The signed-in member's id and whether they hold `deploy`, each null until known. */
+export function useViewer(): Viewer {
+  const id = useCodeitorisStatusStore((state) =>
+    state.status?.account.state === "signed-in"
+      ? (state.status.account.session?.member.id ?? null)
+      : null,
+  );
+  const deployer = usePendingActionsStore((state) => state.deployer);
+  return { id, deployer };
+}
+
+/** The actions the signed-in member can move on now, soonest to expire first. */
+export function useActionsToConfirm(now: number): ReadonlyArray<PendingActionView> {
+  const actions = usePendingActionsStore((state) => state.actions);
+  return needsYou(actions ?? [], now, useViewer());
 }

@@ -1,311 +1,435 @@
 import * as Schema from "effect/Schema";
 
 /**
- * Bodies of the backend's deploy and pending action routes. Timestamps are ISO-8601. See plan
- * sections 7.8, 8.1, 8.10 and 9.4. Names taken from the backend's `PendingAction` record are
- * final. Every field or route marked `TODO(api)` is a guess until #50 swaps in the real routes.
+ * The backend's pending action and release routes under `/v1`, as the Deploy tab, the confirm
+ * screen and the inbox read them. Timestamps are ISO-8601, and the backend leaves null fields out.
+ * Each schema carries the fields the app reads; decoding ignores the rest. See plan sections 7.8,
+ * 8.1, 8.10 and 9.4.
  */
 
 const optional = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.NullOr(schema));
 
 export const ActionKind = Schema.Literals([
-  "DEPLOY",
-  "PROMOTION",
-  "ROLLBACK",
-  "HOT_PATCH",
-  "DASHBOARD",
+  "deploy",
+  "promotion",
+  "rollback",
+  "hot-patch",
+  "dashboard",
 ]);
 export type ActionKind = typeof ActionKind.Type;
 
 export const ActionEnvironment = Schema.Literals(["development", "staging", "production"]);
 export type ActionEnvironment = typeof ActionEnvironment.Type;
 
-// TODO(api): the backend has an `ActionState`, but its values are not published yet. #50
+/**
+ * Only `pending` takes confirmations. `scheduled` waits for its start time, then `watching` waits
+ * for a deployer to say they are watching. `stopped` means a check failed at run time, and
+ * `lapsed` that nobody said they were watching in time.
+ */
 export const ActionState = Schema.Literals([
-  "OPEN",
-  "WAITING_SECOND",
-  "SCHEDULED",
-  "DID_NOT_START",
-  "EXECUTED",
-  "EXPIRED",
-  "CANCELLED",
+  "pending",
+  "scheduled",
+  "watching",
+  "ready",
+  "executed",
+  "failed",
+  "rejected",
+  "expired",
+  "stopped",
+  "lapsed",
 ]);
 export type ActionState = typeof ActionState.Type;
 
-/** A hard rule that raised the requirement to two confirmers, and the file that made it fire. */
+export const ActionProposer = Schema.Struct({
+  memberId: Schema.String,
+  memberName: Schema.String,
+  /** The agent session that proposed it, absent when the member proposed it themselves. */
+  session: optional(Schema.String),
+});
+export type ActionProposer = typeof ActionProposer.Type;
+
+/** One reason the action needs the confirmers it does, written by the backend. */
 export const RuleHit = Schema.Struct({
   rule: Schema.String,
-  // TODO(api): confirm the name, and that rules fired by a record and not a file send null. #50
-  file: optional(Schema.String),
+  confirmers: Schema.Number,
+  detail: Schema.String,
+  /** The file or record that fired it. It comes from a pull request, so it is plain text. */
+  path: optional(Schema.String),
 });
 export type RuleHit = typeof RuleHit.Type;
 
-// TODO(api): field names of a confirmation are assumed. #50
 export const Confirmation = Schema.Struct({
-  member: Schema.String,
+  memberId: Schema.String,
+  memberName: Schema.String,
   at: Schema.String,
-  /** The viewer gave this confirmation, so they cannot give the second. */
-  mine: Schema.Boolean,
 });
 export type Confirmation = typeof Confirmation.Type;
 
-// TODO(api): the backend has `Started(ref, note)` and `Failed(note)`; the tag field is assumed. #50
-export const ActionOutcome = Schema.Union([
-  Schema.Struct({ result: Schema.Literal("Started"), ref: Schema.String, note: Schema.String }),
-  Schema.Struct({ result: Schema.Literal("Failed"), note: Schema.String }),
-]);
-export type ActionOutcome = typeof ActionOutcome.Type;
-
-/** The classifier subagent's answer. Text from PR bodies flows into `reasons`, so it is hostile. */
-// TODO(api): shape of the classification on an action. #50
-export const Classification = Schema.Struct({
-  verdict: Schema.NullOr(Schema.Literals(["small", "large"])),
-  reasons: Schema.String,
-});
-export type Classification = typeof Classification.Type;
-
-/** Why a production deploy may be a bad idea right now. A warning, never a block. */
-// TODO(api): shape of the peak hour and player threshold warning. #50
-export const LoadWarning = Schema.Struct({
-  playersOnline: Schema.Number,
-  playerThreshold: Schema.Number,
-  /** Today's peak window in the network's catalogue, as "18:00 to 22:00". */
-  peakWindow: optional(Schema.String),
-  inPeakHours: Schema.Boolean,
-});
-export type LoadWarning = typeof LoadWarning.Type;
-
-/** The run-time check that stopped a scheduled deploy, as plan 7.8 lists them. */
-// TODO(api): check names are assumed. #50
-export const ScheduleCheck = Schema.Literals([
-  "no_watcher",
-  "release_changed",
-  "confirmer_lost_deploy",
-  "newer_release_live",
-  "drift_blocks",
-  "smoke_result_changed",
-  "players_above_threshold",
-]);
-export type ScheduleCheck = typeof ScheduleCheck.Type;
-
-export const FailedCheck = Schema.Struct({ check: ScheduleCheck, detail: Schema.String });
-export type FailedCheck = typeof FailedCheck.Type;
-
-export const PendingAction = Schema.Struct({
+export const PendingActionView = Schema.Struct({
   id: Schema.String,
   kind: ActionKind,
-  /** Frozen when the agent proposed it. `parameterHash` proves nobody changed them since. */
+  network: Schema.String,
+  environment: ActionEnvironment,
+  state: ActionState,
+  /** One plain line the backend wrote, such as "Deploy 2026.12.09-1 to production". */
+  summary: Schema.String,
+  proposer: ActionProposer,
+  /** Frozen when it was proposed. `parameterHash` proves nobody changed them since. */
   parameters: Schema.Record(Schema.String, Schema.Unknown),
   parameterHash: Schema.String,
-  network: Schema.String,
-  environment: ActionEnvironment,
-  proposer: Schema.String,
-  /** How many confirmers the action needs: 1 or 2. */
+  /** How many members must confirm: 1 or 2. */
   required: Schema.Number,
+  waitingFor: Schema.Number,
   rules: Schema.Array(RuleHit),
   confirmations: Schema.Array(Confirmation),
-  startAt: optional(Schema.String),
-  ref: optional(Schema.String),
-  outcome: optional(ActionOutcome),
-  // TODO(api): every field below is assumed. #50
-  state: ActionState,
-  /** One plain line, such as "Send 2026.12.09-1 to players". */
-  title: Schema.String,
-  createdAt: Schema.String,
-  /** 10 minutes after creation, or 30 minutes after the first of two confirmations. */
-  expiresAt: Schema.String,
-  classification: optional(Classification),
-  loadWarning: optional(LoadWarning),
-  /** The release's smoke run failed, so confirming overrides it and needs a written reason. */
-  smokeFailed: Schema.optionalKey(Schema.Boolean),
-  failedCheck: optional(FailedCheck),
-  // TODO(api): the viewer's standing on this action, so the screen can say why they can't confirm. #50
-  viewerIsProposer: Schema.Boolean,
+  youConfirmed: Schema.Boolean,
+  /** Whether the viewer holds `deploy` on this action's network now. */
   viewerCanDeploy: Schema.Boolean,
+  /** Peak hour and player threshold warnings from when it was proposed. Never a block. */
+  warnings: Schema.Array(Schema.String),
+  createdAt: Schema.String,
+  expiresAt: Schema.String,
+  startAt: optional(Schema.String),
+  watcher: optional(Confirmation),
+  /** What the executor or a failed check said, for a person to read. */
+  outcome: optional(Schema.String),
+  /** What the executor started, such as a rollout id. */
+  ref: optional(Schema.String),
 });
-export type PendingAction = typeof PendingAction.Type;
+export type PendingActionView = typeof PendingActionView.Type;
 
-/** What the person adds when they confirm. The backend refuses a stale `parameterHash`. */
-// TODO(api): request body of the confirm route. #50
+/** The backend refuses a stale `parameterHash`, and a production action without `typedEnvironment`. */
 export interface ConfirmRequest {
   readonly parameterHash: string;
-  /** The environment name the person typed, for production. */
   readonly typedEnvironment?: string;
-  /** Set to schedule for later. */
-  readonly startAt?: string;
-  readonly smokeOverrideReason?: string;
-  readonly rollbackReason?: string;
+  /** Raises the action to two confirmers. Nothing lowers it again. */
+  readonly askForSecond?: boolean;
 }
 
-export const SmokeResult = Schema.Literals(["passed", "failed", "running", "not_run"]);
-export type SmokeResult = typeof SmokeResult.Type;
+/** What one slot runs: staging as `all`, production per `gamemode:<slug>` and `proxies`. */
+export const SlotView = Schema.Struct({
+  environment: Schema.String,
+  slot: Schema.String,
+  release: Schema.String,
+  name: Schema.String,
+  since: Schema.String,
+  /** The release before, which a rollback goes back to. */
+  previous: optional(Schema.String),
+});
+export type SlotView = typeof SlotView.Type;
 
-export const ReleasePull = Schema.Struct({
+/** One server of a rollout and the release its heartbeat reports. */
+export const ServerView = Schema.Struct({
+  name: Schema.String,
   repo: Schema.String,
-  number: Schema.Number,
-  title: Schema.String,
+  release: Schema.String,
+  updated: Schema.Boolean,
 });
-export type ReleasePull = typeof ReleasePull.Type;
+export type ServerView = typeof ServerView.Type;
 
-// TODO(api): shape of a release as the Deploy tab reads it. #50
-export const Release = Schema.Struct({
+export const RolloutView = Schema.Struct({
   id: Schema.String,
+  kind: Schema.Literals(["deploy", "rollback", "hot-patch"]),
+  release: Schema.String,
   name: Schema.String,
-  network: Schema.String,
-  lane: Schema.Literals(["release", "hotfix", "content"]),
-  digests: Schema.Array(Schema.Struct({ repo: Schema.String, digest: Schema.String })),
-  pulls: Schema.Array(ReleasePull),
-  required: Schema.Number,
-  smoke: SmokeResult,
-  smokeOverrideReason: optional(Schema.String),
-  /** Staging holds a release built before a hotfix or content change went live. */
-  behindProduction: Schema.optionalKey(Schema.Boolean),
+  environment: Schema.String,
+  scope: Schema.String,
+  state: Schema.Literals(["running", "completed", "failed", "refused"]),
+  /** The member's display name. */
+  requestedBy: Schema.String,
   createdAt: Schema.String,
+  servers: Schema.Array(ServerView),
+  /** The safe next step, written by the backend. */
+  next: Schema.String,
+  previous: optional(Schema.String),
+  /** A rollback's typed reason. */
+  reason: optional(Schema.String),
+  attention: optional(Schema.String),
 });
-export type Release = typeof Release.Type;
+export type RolloutView = typeof RolloutView.Type;
 
-/** What one environment runs, and whether the backend's picture of it is current. */
-// TODO(api): shape of an environment's line. #50
-export const EnvironmentState = Schema.Struct({
-  environment: ActionEnvironment,
-  release: optional(Schema.String),
-  since: optional(Schema.String),
-  serversReporting: Schema.Number,
-  servers: Schema.Number,
-  /** Set when a source went quiet for longer than its reconcile interval. */
-  staleSince: optional(Schema.String),
-});
-export type EnvironmentState = typeof EnvironmentState.Type;
-
-// TODO(api): shape of the promotion set. #50
-export const PromotionSet = Schema.Struct({
-  id: Schema.String,
-  network: Schema.String,
-  /** In dependency order. */
-  repos: Schema.Array(
-    Schema.Struct({ repo: Schema.String, commit: Schema.String, pulls: Schema.Number }),
-  ),
-  /** The pending action that confirms it, while one is open. */
-  actionId: optional(Schema.String),
-});
-export type PromotionSet = typeof PromotionSet.Type;
-
-// TODO(api): shape of a scheduled deploy. #50
-export const ScheduledDeploy = Schema.Struct({
-  actionId: Schema.String,
-  release: Schema.String,
-  environment: ActionEnvironment,
-  startAt: Schema.String,
-  state: Schema.Literals(["waiting", "waiting_for_watcher", "did_not_start", "lapsed"]),
-  failedCheck: optional(FailedCheck),
-});
-export type ScheduledDeploy = typeof ScheduledDeploy.Type;
-
-// TODO(api): shape of a rollback record. #50
-export const Rollback = Schema.Struct({
-  from: Schema.String,
-  to: Schema.String,
-  environment: ActionEnvironment,
-  at: Schema.String,
-  by: Schema.String,
-  reason: Schema.String,
-});
-export type Rollback = typeof Rollback.Type;
-
-export const RolloutServer = Schema.Struct({
-  name: Schema.String,
-  proxy: Schema.Boolean,
-  /** The release its heartbeat reports, or null while it is down. */
-  release: optional(Schema.String),
-  step: Schema.Literals(["waiting", "draining", "restarting", "verifying", "done", "failed"]),
-  detail: optional(Schema.String),
-});
-export type RolloutServer = typeof RolloutServer.Type;
-
-/** A deploy job in flight, paused or failed, server by server. */
-// TODO(api): shape of a deploy job's state. #50
-export const RolloutState = Schema.Struct({
-  jobId: Schema.String,
-  release: Schema.String,
-  previousRelease: optional(Schema.String),
-  environment: ActionEnvironment,
-  state: Schema.Literals(["running", "paused", "failed", "finished"]),
-  servers: Schema.Array(RolloutServer),
-});
-export type RolloutState = typeof RolloutState.Type;
-
-/** Sentry's error signal for one release on one environment. Issue titles are plain text. */
-// TODO(api): shape of the Sentry signal, from the Sentry integration being built. #50
-export const SentrySignal = Schema.Struct({
-  release: Schema.String,
-  environment: ActionEnvironment,
-  newIssues: Schema.Number,
-  regressions: Schema.Number,
-  /** Errors jumped after the deploy. */
-  spike: Schema.Boolean,
-  topIssues: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      title: Schema.String,
-      count: Schema.Number,
-      url: Schema.String,
-    }),
-  ),
-});
-export type SentrySignal = typeof SentrySignal.Type;
-
-// TODO(api): shape of an incident, from the `Incident` record in plan section 6. #50
 export const Incident = Schema.Struct({
   id: Schema.String,
-  network: Schema.String,
   title: Schema.String,
-  startedAt: Schema.String,
-  endedAt: optional(Schema.String),
+  started: Schema.String,
+  openedByName: Schema.String,
   releases: Schema.Array(Schema.String),
   servers: Schema.Array(Schema.String),
-  openedBy: Schema.String,
-  closedBy: optional(Schema.String),
-  /** The error spike that opened it, when Sentry opened it. */
-  // TODO(api): how an incident links to the spike that opened it. #50
-  spike: optional(SentrySignal),
+  ended: optional(Schema.String),
+  closedByName: optional(Schema.String),
 });
 export type Incident = typeof Incident.Type;
 
-/** One network's deploy state, read from records and heartbeats, never from the agent. */
-// TODO(api): route and shape of the Deploy tab's state panel. #50
-export const DeployOverview = Schema.Struct({
+/** A network's releases per environment, read from records and heartbeats, never from the agent. */
+export const RolloutStateView = Schema.Struct({
   network: Schema.String,
-  displayName: Schema.String,
-  checkedAt: Schema.String,
-  playersOnline: Schema.Number,
-  playerThreshold: Schema.Number,
-  inPeakHours: Schema.Boolean,
-  environments: Schema.Array(EnvironmentState),
-  releases: Schema.Array(Release),
-  promotion: optional(PromotionSet),
-  scheduled: Schema.Array(ScheduledDeploy),
-  rollbacks: Schema.Array(Rollback),
-  rollouts: Schema.Array(RolloutState),
+  live: Schema.Array(SlotView),
+  /** Plain lines comparing staging with production. */
+  notes: Schema.Array(Schema.String),
+  /** Running rollouts and the latest failed or refused ones. */
+  rollouts: Schema.Array(RolloutView),
+  rollbacks: Schema.Array(RolloutView),
+  /** Deploys confirmed for later, one line each. */
+  scheduled: Schema.Array(Schema.String),
   incidents: Schema.Array(Incident),
-  // TODO(api): where the Sentry signals arrive, per release and environment. #50
-  sentry: Schema.Array(SentrySignal),
-  /** Sentry's base URL from the backend's config. Issue links outside it never open. */
-  // TODO(api): where the Sentry base URL comes from. #50
-  sentryBaseUrl: optional(Schema.String),
 });
-export type DeployOverview = typeof DeployOverview.Type;
+export type RolloutStateView = typeof RolloutStateView.Type;
+
+export const Verdict = Schema.Literals(["small", "large"]);
+export type Verdict = typeof Verdict.Type;
+
+/**
+ * The classifier's reading of a release. Its reasons come from PR bodies, which anyone with a PR can
+ * write, so they are plain text.
+ */
+export const ClassificationView = Schema.Struct({
+  verdict: Verdict,
+  confirmersRequired: Schema.Number,
+  agentVerdict: optional(Verdict),
+  agentReasons: Schema.Array(Schema.String),
+  agentProblem: optional(Schema.String),
+});
+export type ClassificationView = typeof ClassificationView.Type;
+
+/** A pull request the draft leaves out because players would not notice it. */
+export const LeftOutPull = Schema.Struct({
+  /** `owner/name#number`. */
+  pull: Schema.String,
+  title: Schema.String,
+  reason: Schema.String,
+});
+export type LeftOutPull = typeof LeftOutPull.Type;
 
 /** The players' changelog for a release, in the network's Discord format. */
-// TODO(api): shape of the changelog draft and its edited text. #50
-export const ChangelogDraft = Schema.Struct({
-  releaseId: Schema.String,
-  releaseName: Schema.String,
-  network: Schema.String,
-  /** The deployer's edited text when there is one, else the agent's draft. */
-  text: Schema.String,
+export const ChangelogView = Schema.Struct({
+  /** The release's id, absent until promotion registers the release. */
+  id: optional(Schema.String),
+  name: Schema.String,
+  /** What copying gives: the deployer's edit when there is one, else the draft. */
+  copyText: Schema.String,
+  draft: Schema.String,
+  edited: optional(Schema.String),
+  /** The editor's display name. */
   editedBy: optional(Schema.String),
   editedAt: optional(Schema.String),
-  /** PRs players can't see, which the draft left out. */
-  leftOut: Schema.Array(ReleasePull),
+  leftOut: Schema.Array(LeftOutPull),
 });
-export type ChangelogDraft = typeof ChangelogDraft.Type;
+export type ChangelogView = typeof ChangelogView.Type;
+
+/** What the backend knows about a release's contents. Each part is absent until it exists. */
+export const ReleaseContentView = Schema.Struct({
+  network: Schema.String,
+  /** The release's id, absent until promotion registers the release. */
+  id: optional(Schema.String),
+  name: Schema.String,
+  classification: optional(ClassificationView),
+  /** A classifier run a deployer asked for. It sets confirmers only once a deployer accepts it. */
+  pendingClassification: optional(ClassificationView),
+  changelog: optional(ChangelogView),
+});
+export type ReleaseContentView = typeof ReleaseContentView.Type;
+
+/** When a production deploy is warned as peak time. `from` and `to` are `HH:mm` in `zone`. */
+export const PeakHours = Schema.Struct({
+  zone: Schema.String,
+  from: Schema.String,
+  to: Schema.String,
+});
+export type PeakHours = typeof PeakHours.Type;
+
+/** How many of a network's servers in one environment report heartbeats. */
+export const EnvironmentHealthView = Schema.Struct({
+  environment: Schema.String,
+  serversReporting: Schema.Number,
+  serversSilent: Schema.Number,
+  /** When the longest-quiet server was last heard. Absent while every server reports. */
+  staleSince: optional(Schema.String),
+});
+export type EnvironmentHealthView = typeof EnvironmentHealthView.Type;
+
+/** One network the member can deploy: players, the limits a production deploy is warned against. */
+export const NetworkOverviewView = Schema.Struct({
+  network: Schema.String,
+  displayName: Schema.String,
+  /** Players on production now. Absent when the heartbeats cannot say. */
+  playersOnline: optional(Schema.Number),
+  playerThreshold: optional(Schema.Number),
+  peakHours: optional(PeakHours),
+  environments: Schema.Array(EnvironmentHealthView),
+});
+export type NetworkOverviewView = typeof NetworkOverviewView.Type;
+
+export const SmokeRun = Schema.Struct({
+  state: Schema.Literals(["pending", "passed", "failed"]),
+  since: Schema.String,
+  summary: optional(Schema.String),
+  reportedByName: optional(Schema.String),
+});
+export type SmokeRun = typeof SmokeRun.Type;
+
+export const ReleaseRecord = Schema.Struct({
+  id: Schema.String,
+  network: Schema.String,
+  name: Schema.String,
+  hotfix: Schema.Boolean,
+  registeredAt: Schema.String,
+  smoke: optional(SmokeRun),
+  /** Why error tracking gave no reading of the release, written by the backend. */
+  signal: optional(Schema.String),
+  productionAt: optional(Schema.String),
+});
+export type ReleaseRecord = typeof ReleaseRecord.Type;
+
+/** What a production deploy of the release needs now. */
+export const ConfirmerRequirement = Schema.Struct({
+  confirmers: Schema.Number,
+  rules: Schema.Array(RuleHit),
+  /** Why production refuses the release, such as a failed smoke run. */
+  blocked: optional(Schema.String),
+});
+export type ConfirmerRequirement = typeof ConfirmerRequirement.Type;
+
+export const ReleaseView = Schema.Struct({
+  release: ReleaseRecord,
+  production: ConfirmerRequirement,
+});
+export type ReleaseView = typeof ReleaseView.Type;
+
+export const PromotedPull = Schema.Struct({
+  repo: Schema.String,
+  number: Schema.Number,
+  /** From the pull request, so plain text. */
+  title: Schema.String,
+});
+export type PromotedPull = typeof PromotedPull.Type;
+
+export const PromotionStepView = Schema.Struct({
+  repo: Schema.String,
+  ahead: Schema.Number,
+  phase: Schema.String,
+});
+export type PromotionStepView = typeof PromotionStepView.Type;
+
+/** The promotion set that made a release: the repos it moved and the pull requests it carried. */
+export const PromotionSetView = Schema.Struct({
+  id: Schema.String,
+  state: Schema.String,
+  steps: Schema.Array(PromotionStepView),
+  pulls: Schema.Array(PromotedPull),
+  /** Pull requests past the first 100, not listed. */
+  morePulls: Schema.Number,
+  blockers: Schema.Array(Schema.String),
+  /** The pending action that confirms the promotion. */
+  actionId: optional(Schema.String),
+  failure: optional(
+    Schema.Struct({ repo: Schema.String, reason: Schema.String, next: Schema.String }),
+  ),
+});
+export type PromotionSetView = typeof PromotionSetView.Type;
+
+export const SignalVerdict = Schema.Literals([
+  "clear",
+  "noisy",
+  "spike",
+  "not-configured",
+  "unknown",
+]);
+export type SignalVerdict = typeof SignalVerdict.Type;
+
+/**
+ * What Sentry says about a release on one environment since it got there, from the reads the
+ * backend stored. Its lines quote Sentry, which quotes crash text, so they are plain text.
+ */
+export const ReleaseSignalView = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  environment: Schema.String,
+  since: Schema.String,
+  verdict: SignalVerdict,
+  newIssues: Schema.Number,
+  regressions: Schema.Number,
+  spikes: Schema.Number,
+  readAt: optional(Schema.String),
+  reason: optional(Schema.String),
+  lines: Schema.Array(Schema.String),
+  /** The incident an error spike on the release opened. */
+  incident: optional(Schema.String),
+  /** The Sentry server's origin, absent when the network names no Sentry projects. */
+  sentryUrl: optional(Schema.String),
+});
+export type ReleaseSignalView = typeof ReleaseSignalView.Type;
+
+/**
+ * One call to the backend's `/v1`, through whatever carries the member's session. `decode` turns
+ * the answer into the result.
+ */
+export type BackendCall = <A>(
+  method: "GET" | "POST" | "PUT",
+  path: string,
+  decode: (json: unknown) => A,
+  options?: { readonly body?: unknown; readonly query?: Record<string, string> },
+) => Promise<A>;
+
+const decodeAction = Schema.decodeUnknownSync(PendingActionView);
+const decodeActions = Schema.decodeUnknownSync(Schema.Array(PendingActionView));
+const decodeState = Schema.decodeUnknownSync(RolloutStateView);
+const decodeContent = Schema.decodeUnknownSync(ReleaseContentView);
+const decodeChangelog = Schema.decodeUnknownSync(ChangelogView);
+const decodeOverview = Schema.decodeUnknownSync(Schema.Array(NetworkOverviewView));
+const decodeReleases = Schema.decodeUnknownSync(Schema.Array(ReleaseView));
+const decodePromotion = Schema.decodeUnknownSync(PromotionSetView);
+const decodeSignal = Schema.decodeUnknownSync(ReleaseSignalView);
+const decodeClassification = Schema.decodeUnknownSync(ClassificationView);
+
+const actionPath = (id: string, rest = "") => `/actions/${encodeURIComponent(id)}${rest}`;
+const contentPath = (network: string, release: string, rest = "") =>
+  `/releases/${encodeURIComponent(network)}/${encodeURIComponent(release)}${rest}`;
+const releaseIdPath = (releaseId: string, rest: string) =>
+  `/deploy/releases/${encodeURIComponent(releaseId)}${rest}`;
+
+export function makeDeployClient(call: BackendCall) {
+  return {
+    /** The open actions on every network where the member holds `deploy`, newest first. */
+    actions: () => call("GET", "/actions", decodeActions),
+    action: (id: string) => call("GET", actionPath(id), decodeAction),
+    confirm: (id: string, request: ConfirmRequest) =>
+      call("POST", actionPath(id, "/confirm"), decodeAction, { body: request }),
+    /** Only before the first confirmation. The action gets a new parameter hash. */
+    schedule: (id: string, startAt: string) =>
+      call("POST", actionPath(id, "/schedule"), decodeAction, { body: { startAt } }),
+    /** Says the member is watching a scheduled action whose time has come. */
+    watch: (id: string) => call("POST", actionPath(id, "/watch"), decodeAction),
+    releaseState: (network: string) =>
+      call("GET", "/releases", decodeState, { query: { network } }),
+    /** Every network the member can deploy, with its players and how its servers report. */
+    overview: () => call("GET", "/deploy/overview", decodeOverview),
+    /** A network's releases, newest first. */
+    releases: (network: string) =>
+      call("GET", "/deploy/releases", decodeReleases, { query: { network } }),
+    /** 404 for a release no promotion set made. */
+    promotion: (releaseId: string) =>
+      call("GET", releaseIdPath(releaseId, "/promotion"), decodePromotion),
+    /** 409 for a release that has not reached the environment. */
+    signal: (releaseId: string, environment: "staging" | "production") =>
+      call("GET", releaseIdPath(releaseId, "/signal"), decodeSignal, { query: { environment } }),
+    /** Keeps the result as pending until a deployer accepts it. 429 within 10 minutes of the last run. */
+    reclassify: (releaseId: string) =>
+      call("POST", releaseIdPath(releaseId, "/classify"), decodeClassification),
+    /** Sets confirmers for actions proposed from now on. 409 when nothing is pending. */
+    acceptClassification: (releaseId: string) =>
+      call("POST", releaseIdPath(releaseId, "/classify/accept"), decodeClassification),
+    releaseContent: (network: string, release: string) =>
+      call("GET", contentPath(network, release), decodeContent),
+    /** 404 before a draft exists. */
+    changelog: (releaseId: string) =>
+      call("GET", releaseIdPath(releaseId, "/changelog"), decodeChangelog),
+    /** Drafts it from the release's own pull requests. 409 once a deployer edited it. */
+    draftChangelog: (releaseId: string) =>
+      call("POST", releaseIdPath(releaseId, "/changelog/draft"), decodeChangelog),
+    /** Blank text goes back to the draft. */
+    saveChangelog: (releaseId: string, text: string) =>
+      call("PUT", releaseIdPath(releaseId, "/changelog"), decodeChangelog, { body: { text } }),
+  };
+}
+
+export type DeployClient = ReturnType<typeof makeDeployClient>;
