@@ -412,6 +412,20 @@ stack in `appearanceFonts.ts` is only the fallback after a picked font.
 | `apps/web/src/main.tsx` | The overrides have to load after `index.css`, and no setting or policy carries a stylesheet. | Imports `./conditoris/look` after `./index.css`. That module loads the fonts and the stylesheet and starts `themeTeal`. |
 | `apps/web/package.json` | The fonts are bundled.                                                                       | Adds `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` to `dependencies`.                              |
 
+## Error reporting
+
+Release builds report the web app's errors to Sentry when the build carries a DSN in
+`VITE_CODEITORIS_SENTRY_DSN`, which `conditoris-release.yml` sets from the
+`CODEITORIS_APP_SENTRY_DSN` secret. Dev builds and builds without it send nothing and never load the
+SDK. `apps/web/src/conditoris/errorReporting/scrub.ts` is the `beforeSend`: it drops the user, request
+headers, query and body, console breadcrumbs and typed input, and redacts credentials, ids, emails
+and addresses from every string. Release health sessions are off.
+
+| File                    | Why                                           | Patch                                                                                                                        |
+| ----------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/main.tsx` | Reporting has to start before the app does.   | Imports `startErrorReporting` from `./conditoris/errorReporting/startErrorReporting` and calls it before `startAppServices`. |
+| `apps/web/package.json` | The app reports through Sentry's browser SDK. | Adds `@sentry/browser` to `dependencies`.                                                                                    |
+
 ## Smart summaries
 
 The Summaries pages (`apps/web/src/conditoris/summaries/`, routes `/summaries` and

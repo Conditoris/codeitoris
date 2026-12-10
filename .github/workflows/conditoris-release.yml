@@ -84,6 +84,8 @@ jobs:
           CSC_LINK: ""
           WIN_CSC_LINK: ""
           VERSION: ${{ needs.version.outputs.version }}
+          # Blank leaves error reporting off in the build.
+          VITE_CODEITORIS_SENTRY_DSN: ${{ secrets.CODEITORIS_APP_SENTRY_DSN }}
         run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "$VERSION" --wsl-runtime "$GITHUB_WORKSPACE/wsl-runtime/t3-$VERSION-linux-x64.tar.gz" --keep-stage --verbose
       - name: List the packaged files
         if: failure()
