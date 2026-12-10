@@ -11,12 +11,18 @@ import type { DeployApi } from "./deployApi";
 const state = vi.hoisted(() => ({
   api: null as DeployApi | null,
   requests: [] as ConfirmRequest[],
+  schedules: [] as string[],
   capability: "deploy" as "view" | "deploy",
 }));
 
 vi.mock(import("~/components/ui/sidebar"), async (original) => ({
   ...(await original()),
   SidebarInset: (({ children }: { children: ReactNode }) => <main>{children}</main>) as never,
+}));
+// The header's poller rechecks the deployer on window focus, which would hide what a 403 does.
+vi.mock(import("./pendingActionsStore"), async (original) => ({
+  ...(await original()),
+  usePendingActionsPolling: () => undefined,
 }));
 vi.mock(import("../memberAccess"), async (original) => {
   const actual = await original();
@@ -39,16 +45,19 @@ vi.mock(import("./deployApi"), async (original) => {
   return {
     ...actual,
     deployApi: {
-      overview: forward("overview"),
       actions: forward("actions"),
       action: forward("action"),
       confirm: (id: string, request: ConfirmRequest) => {
         state.requests.push(request);
         return state.api!.confirm(id, request);
       },
-      askSecondConfirmer: forward("askSecondConfirmer"),
-      askAgentAgain: forward("askAgentAgain"),
-      changelog: forward("changelog"),
+      schedule: (id: string, startAt: string) => {
+        state.schedules.push(startAt);
+        return state.api!.schedule(id, startAt);
+      },
+      watch: forward("watch"),
+      releaseState: forward("releaseState"),
+      releaseContent: forward("releaseContent"),
       saveChangelog: forward("saveChangelog"),
     },
   };
@@ -60,20 +69,29 @@ import { usePendingActionsStore } from "./pendingActionsStore";
 import { ChangelogPage } from "./ChangelogPage";
 import { ConfirmPage } from "./ConfirmPage";
 import { DeployPage } from "./DeployPage";
-import { createStubDeployApi, HOSTILE_ISSUE_TITLE, HOSTILE_READING } from "./deployStub";
+import { createStubDeployApi, HOSTILE_READING, SAMPLE_VIEWER_ID } from "./deployStub";
 
-const signedIn: CodeitorisStatus = {
-  backendUrl: "https://backend.example.com",
-  account: { state: "signed-in", session: null },
-  reachability: { reachable: true, checkedAt: "2026-01-01T00:00:00.000Z" },
-  signIn: { phase: "idle" },
-};
+function signIn({ viewer = SAMPLE_VIEWER_ID as string | null, reachable = true } = {}) {
+  useCodeitorisStatusStore.setState({
+    status: {
+      backendUrl: "https://backend.example.com",
+      account: {
+        state: "signed-in",
+        session: viewer === null ? null : { member: { id: viewer } },
+      },
+      reachability: { reachable, checkedAt: "2026-01-01T00:00:00.000Z" },
+      signIn: { phase: "idle" },
+    } as unknown as CodeitorisStatus,
+    loadError: null,
+  });
+}
 
 function setUp(capability: "view" | "deploy" = "deploy") {
   state.api = createStubDeployApi();
   state.requests = [];
+  state.schedules = [];
   state.capability = capability;
-  useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
+  signIn();
 }
 
 const confirm = (id: string) => {
@@ -83,6 +101,10 @@ const confirm = (id: string) => {
 const deployTab = (capability: "view" | "deploy" = "deploy") => {
   setUp(capability);
   return render(<DeployPage />, { router: "/deploy" });
+};
+const typeProduction = async () => {
+  await userEvent.click(page.getByRole("textbox", { name: "Type production to confirm" }));
+  await userEvent.keyboard("production{Enter}");
 };
 
 describe("the confirm screen", () => {
@@ -104,37 +126,43 @@ describe("the confirm screen", () => {
       .element(rules.getByText("A changed file matches a schema or migration path"))
       .toBeVisible();
     await expect
-      .element(rules.getByText("shop-plugin/src/main/resources/db/V12__refunds.sql"))
+      .element(rules.getByText("acme/shop-plugin:src/main/resources/db/V12__refunds.sql"))
       .toBeVisible();
   });
 
   it("confirms a production deploy from the keyboard, typing the environment name", async () => {
     await using _screen = await confirm("act-deploy");
-    const typed = page.getByRole("textbox", { name: "Type production to confirm" });
-    await expect.element(typed).toBeVisible();
     await expect.element(page.getByText("Type production to confirm.")).toBeVisible();
-    await userEvent.click(typed);
-    await userEvent.keyboard("production{Enter}");
+    await typeProduction();
     await expect.element(page.getByText(/You confirmed first/)).toBeVisible();
     await expect.element(page.getByText(/for a second person with deploy on north/)).toBeVisible();
     expect(state.requests).toEqual([{ parameterHash: "c41f09e2", typedEnvironment: "production" }]);
     await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
+    await expect.element(page.getByText(/You confirmed this already/)).toBeVisible();
   });
 
-  it("warns about players and schedules for later from the keyboard", async () => {
+  it("shows the backend's warnings and schedules before confirming the new hash", async () => {
     await using _screen = await confirm("act-deploy");
     await expect
-      .element(page.getByText(/112 players are online, above the threshold of 80/))
+      .element(page.getByText("112 players are online, above the threshold of 80."))
       .toBeVisible();
-    await userEvent.click(page.getByRole("radio", { name: "Deploy now" }));
+    await userEvent.click(page.getByRole("radio", { name: "Start now" }));
     await userEvent.keyboard("{ArrowDown}");
     const at = page.getByLabelText("Start at");
     await expect.element(at).toBeVisible();
     await userEvent.fill(at, "2031-01-02T04:00");
-    await userEvent.click(page.getByRole("textbox", { name: "Type production to confirm" }));
-    await userEvent.keyboard("production{Enter}");
+    await typeProduction();
     await expect.element(page.getByText(/You confirmed first/)).toBeVisible();
-    expect(state.requests[0]?.startAt).toBe(new Date("2031-01-02T04:00").toISOString());
+    expect(state.schedules).toEqual([new Date("2031-01-02T04:00").toISOString()]);
+    expect(state.requests[0]?.parameterHash).toBe("c41f09e2-s");
+  });
+
+  it("asks for a second confirmer in the same request", async () => {
+    await using _screen = await confirm("act-promotion");
+    await userEvent.click(page.getByRole("checkbox", { name: "Ask for a second confirmer too" }));
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect.element(page.getByText(/You confirmed first/)).toBeVisible();
+    expect(state.requests).toEqual([{ parameterHash: "hash-act-promotion", askForSecond: true }]);
   });
 
   it("shows who confirmed first and the time left", async () => {
@@ -146,73 +174,49 @@ describe("the confirm screen", () => {
       .toBeVisible();
   });
 
-  it("needs a written reason to override a failed smoke run", async () => {
-    await using _screen = await confirm("act-smoke");
-    const button = page.getByRole("button", { name: "Confirm", exact: true });
-    await expect.element(button).toHaveAttribute("aria-disabled", "true");
-    await expect
-      .element(page.getByText("Write why the failed smoke run should be overridden."))
-      .toBeVisible();
-    await userEvent.fill(
-      page.getByRole("textbox", { name: "Why override the failed smoke run?" }),
-      "The failing step is a known flaky test.",
-    );
-    await userEvent.fill(
-      page.getByRole("textbox", { name: "Type production to confirm" }),
-      "production",
-    );
-    await expect.element(button).toHaveAttribute("aria-disabled", "false");
-  });
-
-  it("asks for one line of reason on a rollback", async () => {
-    await using _screen = await confirm("act-rollback");
-    await expect
-      .element(page.getByText("Write one line on why you're rolling back."))
-      .toBeVisible();
-  });
-
-  it("says an expired action expired and offers to ask the agent again", async () => {
-    await using _screen = await confirm("act-expired");
-    await expect.element(page.getByText(/This action expired/)).toBeVisible();
-    await page.getByRole("button", { name: "Ask the agent again" }).click();
-    await expect.element(page.getByText(/Asked. The agent's new proposal/)).toBeVisible();
-    await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
-  });
-
-  it("says which check stopped a scheduled deploy", async () => {
-    await using _screen = await confirm("act-did-not-start");
-    await expect.element(page.getByText(/because too many players were online/)).toBeVisible();
-  });
-
-  it("asks for the environment name on staging too", async () => {
-    await using _screen = await confirm("act-promotion");
-    await expect
-      .element(page.getByRole("textbox", { name: "Type staging to confirm" }))
-      .toBeVisible();
-    await expect.element(page.getByText("Type staging to confirm.")).toBeVisible();
-  });
-
-  it("tells the proposer why they can't confirm, instead of offering the control", async () => {
+  it("tells the proposer of a two-confirmer action why they can't confirm", async () => {
     await using _screen = await confirm("act-own");
-    await expect
-      .element(page.getByText("You proposed this, so someone else has to confirm it."))
-      .toBeVisible();
+    await expect.element(page.getByText(/You proposed this, and it needs two/)).toBeVisible();
     await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
   });
 
-  it("tells a member without deploy why they can't confirm", async () => {
+  it("shows the backend's 409 when it refuses the proposer the screen didn't know", async () => {
+    setUp();
+    signIn({ viewer: null });
+    await using _screen = await render(<ConfirmPage actionId="act-own" />, { router: "/deploy" });
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect
+      .element(page.getByRole("alert").getByText(/You proposed this action/))
+      .toBeVisible();
+  });
+
+  it("shows a 409's message and reloads the action as it stands now", async () => {
     setUp();
     const stub = state.api!;
+    let expired = false;
     state.api = {
       ...stub,
-      action: async (id) => ({ ...(await stub.action(id)), viewerCanDeploy: false }),
+      action: async (id) => {
+        const found = await stub.action(id);
+        return expired ? { ...found, state: "expired" } : found;
+      },
+      confirm: async () => {
+        expired = true;
+        throw new CodeitorisApiError({
+          status: 409,
+          code: "action.expired",
+          detail: "This action expired. Ask the agent to propose it again.",
+        });
+      },
     };
-    await using _screen = await render(<ConfirmPage actionId="act-dashboard" />, {
+    await using _screen = await render(<ConfirmPage actionId="act-hotpatch" />, {
       router: "/deploy",
     });
+    await typeProduction();
     await expect
-      .element(page.getByText("You need deploy on this network to confirm it."))
+      .element(page.getByText("This action expired. Ask the agent to propose it again."))
       .toBeVisible();
+    await expect.element(page.getByText(/This action expired .* before enough/)).toBeVisible();
     await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
   });
 
@@ -226,19 +230,71 @@ describe("the confirm screen", () => {
         throw new CodeitorisApiError({ status: 403, code: null, detail: "You need deploy." });
       },
     };
-    await using _screen = await render(<ConfirmPage actionId="act-dashboard" />, {
+    await using _screen = await render(<ConfirmPage actionId="act-deploy" />, {
       router: "/deploy",
     });
-    await userEvent.click(page.getByRole("textbox", { name: "Type production to confirm" }));
-    await userEvent.keyboard("production{Enter}");
+    await typeProduction();
     await expect.element(page.getByText("You need deploy.")).toBeVisible();
     expect(recheck).toHaveBeenCalledOnce();
   });
 
-  it("shows a dashboard proposal's frozen settings", async () => {
+  it("keeps showing the action as it was when the backend can't be reached", async () => {
+    setUp();
+    const stub = state.api!;
+    let offline = false;
+    const unreachable = () =>
+      new CodeitorisApiError({
+        status: 0,
+        code: null,
+        detail: "Codeitoris could not reach this environment's server.",
+      });
+    state.api = {
+      ...stub,
+      action: async (id) => {
+        if (offline) throw unreachable();
+        return stub.action(id);
+      },
+      confirm: async () => {
+        offline = true;
+        signIn({ reachable: false });
+        throw unreachable();
+      },
+    };
+    await using _screen = await render(<ConfirmPage actionId="act-deploy" />, {
+      router: "/deploy",
+    });
+    await typeProduction();
+    await expect.element(page.getByText(/as it was when the backend last answered/)).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Deploy 2026.12.09-1 to production" }))
+      .toBeVisible();
+  });
+
+  it("says an expired action expired and offers no confirmation", async () => {
+    await using _screen = await confirm("act-expired");
+    await expect.element(page.getByText(/This action expired/)).toBeVisible();
+    await expect.element(page.getByText(/Ask the agent to propose it again/)).toBeVisible();
+    await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("says why a scheduled deploy didn't start, in the backend's words", async () => {
+    await using _screen = await confirm("act-stopped");
+    await expect.element(page.getByText(/131 players were online at the start time/)).toBeVisible();
+  });
+
+  it("starts a scheduled action once someone says they're watching", async () => {
+    await using _screen = await confirm("act-watching");
+    await page.getByRole("button", { name: "I'm watching, start it" }).click();
+    await expect.element(page.getByText(/Started. Sample data/)).toBeVisible();
+  });
+
+  it("shows a dashboard proposal's frozen settings without asking to type", async () => {
     await using _screen = await confirm("act-dashboard");
-    await expect.element(page.getByText("survival max players")).toBeVisible();
-    await expect.element(page.getByText("150")).toBeVisible();
+    await expect.element(page.getByText("server.max-players")).toBeVisible();
+    await expect.element(page.getByText("150", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Type production to confirm" }))
+      .not.toBeInTheDocument();
   });
 });
 
@@ -246,39 +302,36 @@ describe("the Deploy tab", () => {
   it("offers only the networks the member can deploy", async () => {
     await using _screen = await deployTab();
     await expect
-      .element(page.getByRole("heading", { name: "Players on north have 2026.12.02-1" }))
+      .element(page.getByRole("heading", { name: "Players on North have 2026.12.02-1" }))
       .toBeVisible();
     await userEvent.click(page.getByRole("combobox", { name: "Network" }));
     await expect.element(page.getByRole("option", { name: "North" })).toBeVisible();
     await expect.element(page.getByRole("option", { name: "South" })).not.toBeInTheDocument();
   });
 
-  it("marks stale data and shows a partly finished deploy with its safe next step", async () => {
+  it("shows a split rollout with the backend's safe next step", async () => {
     await using _screen = await deployTab();
-    await expect.element(page.getByText(/Stale since/)).toBeVisible();
-    const servers = page.getByRole("list", { name: "Servers in job-318" });
+    const servers = page.getByRole("list", { name: "Servers in ro-318" });
     await expect.element(servers.getByText(": survival-01, survival-02")).toBeVisible();
+    await expect.element(page.getByText(/Roll back production gamemode:survival/)).toBeVisible();
+    await expect.element(page.getByText(/did not report the new digest/)).toBeVisible();
+  });
+
+  it("shows slots, notes, schedules, incidents and rollbacks from the release state", async () => {
+    await using _screen = await deployTab();
+    const slots = page.getByRole("list", { name: "Environments" });
+    await expect.element(slots.getByText("gamemode:survival")).toBeVisible();
     await expect
-      .element(page.getByText(/Leave the job paused and look at survival-03/))
+      .element(slots.getByRole("link", { name: "Changelog" }).first())
+      .toHaveAttribute("href", "/deploy/changelog/2026.12.02-1?network=north");
+    await expect.element(page.getByText(/^Staging runs 2026.12.09-1/)).toBeVisible();
+    await expect
+      .element(page.getByRole("region", { name: "Scheduled deploys" }).getByText(/^Deploy 2026/))
       .toBeVisible();
-    await expect.element(page.getByText(/too many players were online/)).toBeVisible();
+    await expect.element(page.getByText(/Shop refunds went missing/)).toBeVisible();
     await expect
       .element(page.getByText("Crates gave double rewards after the restart."))
       .toBeVisible();
-  });
-
-  it("shows Sentry's signal and a spike's top issues as plain text", async () => {
-    await using screen = await deployTab();
-    await expect
-      .element(page.getByText("Error spike, 3 new issues, 1 regression").first())
-      .toBeVisible();
-    const issues = page.getByRole("list", { name: "Top Sentry issues" });
-    await expect.element(issues).toBeVisible();
-    expect(issues.element().textContent).toContain(HOSTILE_ISSUE_TITLE);
-    expect(issues.element().querySelectorAll("a, strong")).toHaveLength(0);
-    expect(screen.container.querySelectorAll('a[href^="https://example.com"]')).toHaveLength(0);
-    await expect.element(issues.getByRole("button", { name: "Open in Sentry" })).toBeVisible();
-    expect(issues.getByRole("button", { name: "Open in Sentry" }).elements()).toHaveLength(1);
   });
 
   it("is empty for a member without deploy anywhere", async () => {
@@ -287,10 +340,13 @@ describe("the Deploy tab", () => {
   });
 });
 
+const changelog = (path = "/deploy") =>
+  render(<ChangelogPage network="north" release="2026.12.09-1" />, { router: path });
+
 describe("the changelog screen", () => {
   it("adds a left-out PR, saves the edit and offers a copy", async () => {
     setUp();
-    await using _screen = await render(<ChangelogPage releaseId="rel-09" />, { router: "/deploy" });
+    await using _screen = await changelog();
     const text = page.getByRole("textbox", { name: "Discord text" });
     await expect.element(text).toHaveValue(expect.stringContaining("**General Changes**"));
     await page.getByRole("button", { name: "Add a line" }).first().click();
@@ -302,9 +358,7 @@ describe("the changelog screen", () => {
 
   it("copies the saved text and holds Back while edits are unsaved", async () => {
     setUp();
-    await using _screen = await render(<ChangelogPage releaseId="rel-09" />, {
-      router: "/deploy/changelog/rel-09",
-    });
+    await using _screen = await changelog("/deploy/changelog/2026.12.09-1?network=north");
     const text = page.getByRole("textbox", { name: "Discord text" });
     await userEvent.fill(text, "Edited but not saved");
     await expect.element(page.getByText(/Copy gives the saved text/)).toBeVisible();
@@ -312,5 +366,18 @@ describe("the changelog screen", () => {
     await expect.element(page.getByText("Your edits aren't saved. Leave anyway?")).toBeVisible();
     await page.getByRole("button", { name: "Stay" }).click();
     await expect.element(text).toHaveValue("Edited but not saved");
+  });
+
+  it("says there is no draft yet instead of an empty editor", async () => {
+    setUp();
+    state.api = {
+      ...state.api!,
+      releaseContent: async (network, release) => ({ network, release }),
+    };
+    await using _screen = await changelog();
+    await expect.element(page.getByText("No changelog yet")).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Discord text" }))
+      .not.toBeInTheDocument();
   });
 });

@@ -6,8 +6,7 @@ import { Badge } from "~/components/ui/badge";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "~/components/ui/sidebar";
 
 import { useNow } from "../board/useNow";
-import { needsYou } from "./deployModel";
-import { usePendingActionsStore } from "./pendingActionsStore";
+import { useActionsToConfirm, usePendingActionsStore } from "./pendingActionsStore";
 
 /** The Deploy tab's sidebar entry, shown only to members with `deploy` on a network. */
 export function DeployNavItem() {
@@ -15,9 +14,7 @@ export function DeployNavItem() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const onPage = useLocation({ select: (location) => location.pathname.startsWith("/deploy") });
   const deployer = usePendingActionsStore((state) => state.deployer);
-  const actions = usePendingActionsStore((state) => state.actions);
-  const now = useNow();
-  const waiting = needsYou(actions ?? [], now).length;
+  const waiting = useActionsToConfirm(useNow()).length;
   if (deployer !== true) return null;
 
   return (

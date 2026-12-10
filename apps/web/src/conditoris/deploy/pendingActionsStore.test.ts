@@ -15,7 +15,6 @@ vi.mock(import("../memberAccess"), async (original) => {
 });
 vi.mock(import("./deployApi"), async (original) => ({
   ...(await original()),
-  DEPLOY_PAGES_ON: true,
   deployApi: { actions: async () => [] } as never,
 }));
 
