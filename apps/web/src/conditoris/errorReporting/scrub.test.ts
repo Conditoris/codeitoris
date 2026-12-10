@@ -2,10 +2,10 @@ import type { ErrorEvent } from "@sentry/browser";
 import { describe, expect, it } from "vite-plus/test";
 
 import { errorReportingConfig } from "./reportingConfig";
-import { redactText, scrubBreadcrumb, scrubEvent, scrubUrl } from "./scrub";
+import { redactText, scrubBreadcrumb, scrubEvent, scrubFramePath, scrubUrl } from "./scrub";
 
 const ID = "6f1c8a52-3a6b-4d6a-9b1e-2f6f3c1d9a10";
-const TOKEN = "tok_aaaaaaaaaaaaaaaa";
+const TOKEN = "fake-test-token-not-real";
 
 function event(): ErrorEvent {
   return {
@@ -22,7 +22,7 @@ function event(): ErrorEvent {
       url: `codeitoris://app/threads/${ID}?code=one-time-code-123#top`,
       headers: { Authorization: `Bearer ${TOKEN}`, Cookie: "session=cookie-value-abc" },
       query_string: "code=one-time-code-123",
-      data: '{"variables":{"DB_PASSWORD":"xxxxxxxxxxxx"}}',
+      data: '{"variables":{"DB_PASSWORD":"fake-panel-value"}}',
     },
     tags: { release: "codeitoris@1.2.3", member: "Ada Lovelace" },
     extra: { session: ID, attempt: "connect to 203.0.113.9 as ada@example.test" },
@@ -32,7 +32,7 @@ function event(): ErrorEvent {
         {
           type: "Error",
           value:
-            "Panel refused DB_PASSWORD=xxxxxxxxxxxx for https://admin:pppppppp@panel.example.test",
+            "Panel refused DB_PASSWORD=fake-panel-value for https://admin:fake-password@panel.example.test",
         },
       ],
     },
@@ -58,8 +58,8 @@ const LEAKS = [
   "ada-laptop",
   "one-time-code-123",
   "cookie-value-abc",
-  "xxxxxxxxxxxx",
-  "pppppppp",
+  "fake-panel-value",
+  "fake-password",
 ];
 
 describe("scrubEvent", () => {
@@ -68,7 +68,7 @@ describe("scrubEvent", () => {
     const sent = JSON.stringify(scrubbed);
 
     for (const leak of LEAKS) expect(sent).not.toContain(leak);
-    expect(scrubbed.user).toBeUndefined();
+    expect(scrubbed.user).toEqual({ ip_address: null });
     expect(scrubbed.request).toEqual({ url: "codeitoris://app/threads/<id>" });
     expect(scrubbed.tags).toEqual({ release: "codeitoris@1.2.3" });
     expect(scrubbed.message).toBe("Session <id> failed with Authorization: <redacted> <redacted>");
@@ -118,5 +118,69 @@ describe("errorReportingConfig", () => {
       environment: "production",
       release: "codeitoris@1.2.3",
     });
+  });
+});
+
+describe("paths", () => {
+  it("reduces frame files to the page path or the bare file name", () => {
+    const scrubbed = scrubEvent({
+      type: undefined,
+      exception: {
+        values: [
+          {
+            type: "Error",
+            stacktrace: {
+              frames: [
+                {
+                  filename: "app:///assets/index-abc123.js?v=2",
+                  abs_path: "app:///assets/index-abc123.js",
+                },
+                {
+                  filename:
+                    "file:///C:/Users/ada/AppData/Local/Programs/Codeitoris/resources/main.js",
+                },
+                {
+                  filename: "/home/ada/codeitoris/dist/worker.js",
+                  abs_path: String.raw`C:\Users\ada\code\worker.js`,
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const frames = scrubbed.exception?.values?.[0]?.stacktrace?.frames ?? [];
+
+    expect(frames.map((frame) => [frame.filename, frame.abs_path])).toEqual([
+      ["app:///assets/index-abc123.js", "app:///assets/index-abc123.js"],
+      ["app:///main.js", undefined],
+      ["app:///worker.js", "app:///worker.js"],
+    ]);
+    expect(scrubFramePath("https://app.example.test/assets/chunk.js")).toBe(
+      "app:///assets/chunk.js",
+    );
+  });
+
+  it("takes the person's folder out of home paths in any text, either slash style and any case", () => {
+    expect(redactText(String.raw`open C:\Users\ada\notes.txt failed`)).toBe(
+      String.raw`open C:\Users\<user>\notes.txt failed`,
+    );
+    expect(redactText("open c:/users/ada/notes.txt failed")).toBe(
+      "open c:/users/<user>/notes.txt failed",
+    );
+    expect(redactText("read /home/ada/.config and /Users/Ada/Library")).toBe(
+      "read /home/<user>/.config and /Users/<user>/Library",
+    );
+    expect(redactText(String.raw`escaped C:\\Users\\ada\\x`)).toBe(
+      String.raw`escaped C:\\Users\\<user>\\x`,
+    );
+
+    const scrubbed = scrubEvent({
+      type: undefined,
+      message: "crash in /home/ada/app",
+      extra: { where: String.raw`C:\Users\ada\app` },
+      breadcrumbs: [{ category: "navigation", message: "/Users/ada/app" }],
+    });
+    expect(JSON.stringify(scrubbed)).not.toContain("ada");
   });
 });
