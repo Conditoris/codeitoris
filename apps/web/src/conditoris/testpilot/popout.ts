@@ -39,6 +39,39 @@ const DEFAULT_SIZE = { width: 640, height: 420 };
 const MIN_SIZE = { width: 320, height: 240 };
 const decodeBounds = Schema.decodeUnknownOption(Schema.fromJsonString(Bounds));
 
+/** The part of the screen a window may use, as `window.screen` gives it. */
+export interface ScreenArea {
+  readonly availLeft: number;
+  readonly availTop: number;
+  readonly availWidth: number;
+  readonly availHeight: number;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+/** Keeps a window on the screen, so one saved on a monitor since unplugged still shows. */
+export function fitToScreen(bounds: Bounds, area: ScreenArea): Bounds {
+  const width = clamp(bounds.width, MIN_SIZE.width, Math.max(MIN_SIZE.width, area.availWidth));
+  const height = clamp(bounds.height, MIN_SIZE.height, Math.max(MIN_SIZE.height, area.availHeight));
+  return {
+    width,
+    height,
+    left: clamp(bounds.left, area.availLeft, area.availLeft + Math.max(0, area.availWidth - width)),
+    top: clamp(bounds.top, area.availTop, area.availTop + Math.max(0, area.availHeight - height)),
+  };
+}
+
+function screenArea(): ScreenArea {
+  // availLeft and availTop are missing from the DOM typings; Chromium and Electron have them.
+  const screen = window.screen as Screen & { availLeft?: number; availTop?: number };
+  return {
+    availLeft: screen.availLeft ?? 0,
+    availTop: screen.availTop ?? 0,
+    availWidth: screen.availWidth,
+    availHeight: screen.availHeight,
+  };
+}
+
 /** The size and place the window had when it last closed, kept on this machine. */
 export function readBounds(stored: string | null): Bounds | null {
   if (stored === null) return null;
@@ -95,7 +128,10 @@ export async function openLivePopout(target: string): Promise<void> {
     const name = `codeitoris-testpilot:${opened}`;
     await window.desktopBridge?.allowThreadPopout(name);
     const bounds = storedBounds();
-    const size = bounds ?? { ...DEFAULT_SIZE, left: window.screenX + 80, top: window.screenY + 80 };
+    const size = fitToScreen(
+      bounds ?? { ...DEFAULT_SIZE, left: window.screenX + 80, top: window.screenY + 80 },
+      screenArea(),
+    );
     const features = `popup,width=${size.width},height=${size.height},left=${size.left},top=${size.top}`;
     const child = window.open("about:blank", name, features);
     if (child === null) return;

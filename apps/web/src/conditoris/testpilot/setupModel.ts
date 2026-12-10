@@ -1,7 +1,13 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { TestPilotStatus } from "@conditoris/client/testpilot";
 
-export type SetupActionId = "check" | "install" | "sign-in" | "refresh";
+export type SetupActionId =
+  | "check"
+  | "install"
+  | "cancel-install"
+  | "sign-in"
+  | "cancel-sign-in"
+  | "refresh";
 export type StepStatus = "done" | "todo" | "next" | "working" | "failed";
 
 export interface SetupStep {
@@ -67,6 +73,7 @@ function prismStep(status: TestPilotStatus, ready: boolean): SetupStep {
               ? "Starting the download."
               : `Downloaded ${prism.megabytes.toFixed(1)} MB.`
             : `Downloading: ${prism.percent}% of ${prism.megabytes?.toFixed(1) ?? "?"} MB.`,
+        action: { id: "cancel-install", label: "Stop the download" },
       };
     case "failed":
       return {
@@ -103,7 +110,7 @@ function signInStep(status: TestPilotStatus, ready: boolean): SetupStep {
         ...base,
         status: "working",
         detail: "Prism is open. Add your Microsoft account there, then close Prism.",
-        action: null,
+        action: { id: "cancel-sign-in", label: "Close Prism" },
       };
     case "already-open":
       return {

@@ -10,10 +10,17 @@ import { launcherFailure, type LauncherResult } from "./launcher.ts";
 /** Runs one launcher command. Null when no launcher is installed. */
 export type RunLauncher = (
   args: ReadonlyArray<string>,
-  options?: { readonly onLine?: (line: string) => void; readonly timeoutMs?: number },
+  options?: {
+    readonly onLine?: (line: string) => void;
+    readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
+  },
 ) => Promise<LauncherResult | null>;
 
 const QUICK_COMMAND_MS = 60_000;
+// Prism is about 50 MB. A sign-in waits on the person, so it gets as long.
+const LONG_COMMAND_MS = 15 * 60_000;
+const CANCELLED = "cancelled";
 const NO_LAUNCHER = "The TestPilot launcher is not installed.";
 // Profile names, UUIDs and the account type are all `testpilot accounts` returns. Anything else in
 // a row is dropped rather than kept, since the file it reads also holds tokens.
@@ -79,6 +86,7 @@ export class TestPilotSetup {
   signIn: SignInStep = { state: "idle" };
   accounts: AccountsStep = { state: "unknown" };
   private readonly running = new Map<string, Promise<void>>();
+  private readonly cancels = new Map<"install" | "sign-in", AbortController>();
 
   private readonly run: RunLauncher;
   private readonly report: (accounts: ReadonlyArray<LocalAccount>) => Promise<string | null>;
@@ -102,6 +110,41 @@ export class TestPilotSetup {
     const started = work().finally(() => this.running.delete(key));
     this.running.set(key, started);
     return started;
+  }
+
+  /** Runs a long command that the person can cancel and that ends after LONG_COMMAND_MS. */
+  private async runCancellable(
+    key: "install" | "sign-in",
+    args: ReadonlyArray<string>,
+    onLine?: (line: string) => void,
+  ): Promise<{
+    readonly result: LauncherResult | null;
+    readonly ended: "cancelled" | "timeout" | null;
+  }> {
+    const controller = new AbortController();
+    this.cancels.set(key, controller);
+    try {
+      const result = await this.run(args, {
+        timeoutMs: LONG_COMMAND_MS,
+        signal: controller.signal,
+        ...(onLine === undefined ? {} : { onLine }),
+      }).catch((error: unknown) => failedRun(error));
+      const ended = controller.signal.aborted
+        ? "cancelled"
+        : result?.killed === true
+          ? "timeout"
+          : null;
+      return { result, ended };
+    } finally {
+      this.cancels.delete(key);
+    }
+  }
+
+  /** Stops a running Prism download or sign-in. False when neither runs. */
+  cancel(key: "install" | "sign-in"): boolean {
+    const controller = this.cancels.get(key);
+    controller?.abort(CANCELLED);
+    return controller !== undefined;
   }
 
   /** Looks for Prism without installing it, and reads the accounts once it is found. */
@@ -130,12 +173,26 @@ export class TestPilotSetup {
   installPrism(): Promise<void> {
     return this.once("install", async () => {
       this.prism = { state: "installing", percent: null, megabytes: null };
-      const result = await this.run(["prism", "install"], {
-        onLine: (line) => {
+      const { result, ended } = await this.runCancellable(
+        "install",
+        ["prism", "install"],
+        (line) => {
           const progress = parseProgress(line);
-          if (progress !== null) this.prism = { state: "installing", ...progress };
+          if (progress !== null && this.prism.state === "installing") {
+            this.prism = { state: "installing", ...progress };
+          }
         },
-      }).catch((error: unknown) => failedRun(error));
+      );
+      if (ended !== null) {
+        this.prism = {
+          state: "failed",
+          message:
+            ended === "cancelled"
+              ? "You stopped the download."
+              : "The download took over 15 minutes, so Codeitoris stopped it.",
+        };
+        return;
+      }
       if (result === null || result.code !== 0) {
         this.prism = {
           state: "failed",
@@ -158,7 +215,19 @@ export class TestPilotSetup {
       if (this.accounts.state !== "loaded") await this.refreshAccounts();
       const before = new Set(this.knownAccounts.map((account) => account.uuid));
       this.signIn = { state: "open" };
-      const result = await this.run(["login"]).catch((error: unknown) => failedRun(error));
+      const { result, ended } = await this.runCancellable("sign-in", ["login"]);
+      if (ended === "cancelled") {
+        await this.refreshAccounts();
+        this.signIn = { state: "cancelled" };
+        return;
+      }
+      if (ended === "timeout") {
+        this.signIn = {
+          state: "failed",
+          message: "Prism stayed open over 15 minutes, so Codeitoris closed it.",
+        };
+        return;
+      }
       if (result === null || result.code !== 0) {
         this.signIn = {
           state: "failed",
@@ -215,5 +284,10 @@ export class TestPilotSetup {
 
 function failedRun(error: unknown): LauncherResult {
   const message = error instanceof Error ? error.message : String(error);
-  return { code: null, stdout: "", stderr: [`The launcher could not run: ${message}`] };
+  return {
+    code: null,
+    killed: false,
+    stdout: "",
+    stderr: [`The launcher could not run: ${message}`],
+  };
 }

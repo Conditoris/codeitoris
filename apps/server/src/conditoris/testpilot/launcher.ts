@@ -11,6 +11,8 @@ export interface LauncherCommand {
 
 export interface LauncherResult {
   readonly code: number | null;
+  /** The run was cut short through its signal. */
+  readonly killed: boolean;
   readonly stdout: string;
   /** The last lines the launcher wrote to stderr: progress, and on failure what to do next. */
   readonly stderr: ReadonlyArray<string>;
@@ -21,8 +23,9 @@ const KEPT_STDERR_LINES = 20;
 const MAX_STDERR_LINE = 2000;
 
 // Every argument the bridge passes is a fixed word, a profile name, an instance id or an address,
-// so none needs quoting, including on the cmd.exe line a Windows batch file needs.
-const SAFE_ARGUMENT = /^[A-Za-z0-9_.:-]{1,253}$/;
+// so none needs quoting, including on the cmd.exe line a Windows batch file needs. The launcher has
+// no `--` terminator, so only an option name may start with a dash.
+const SAFE_ARGUMENT = /^(--[a-z]+|[A-Za-z0-9][A-Za-z0-9_.:-]{0,252})$/;
 
 const isSafeArgument = (value: string) => SAFE_ARGUMENT.test(value);
 
@@ -120,6 +123,7 @@ export function runLauncher(
     let partial = "";
     const kill = () => killTree(child, options.platform);
     options.signal?.addEventListener("abort", kill, { once: true });
+    if (options.signal?.aborted === true) kill();
     const keepLine = (line: string) => {
       const trimmed = line.trimEnd().slice(0, MAX_STDERR_LINE);
       if (trimmed === "") return;
@@ -145,7 +149,12 @@ export function runLauncher(
     child.once("close", (code) => {
       options.signal?.removeEventListener("abort", kill);
       keepLine(partial);
-      resolve({ code, stdout: Buffer.concat(stdout).toString("utf8"), stderr });
+      resolve({
+        code,
+        killed: options.signal?.aborted ?? false,
+        stdout: Buffer.concat(stdout).toString("utf8"),
+        stderr,
+      });
     });
   });
 }

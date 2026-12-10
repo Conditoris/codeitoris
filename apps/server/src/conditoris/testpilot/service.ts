@@ -13,6 +13,14 @@ export class TestPilotService extends Context.Service<
   { readonly bridge: TestPilotBridge }
 >()("t3/conditoris/testpilot/service/TestPilotService") {}
 
+const signalOf = (options: { readonly timeoutMs?: number; readonly signal?: AbortSignal }) => {
+  const signals = [
+    ...(options.timeoutMs === undefined ? [] : [AbortSignal.timeout(options.timeoutMs)]),
+    ...(options.signal === undefined ? [] : [options.signal]),
+  ];
+  return signals.length === 0 ? {} : { signal: AbortSignal.any(signals) };
+};
+
 /** The bridge, with the launcher found on each use so one installed later is picked up. */
 export const layer = Layer.effect(
   TestPilotService,
@@ -34,9 +42,7 @@ export const layer = Layer.effect(
         env,
         platform,
         ...(runOptions.onLine === undefined ? {} : { onLine: runOptions.onLine }),
-        ...(runOptions.timeoutMs === undefined
-          ? {}
-          : { signal: AbortSignal.timeout(runOptions.timeoutMs) }),
+        ...signalOf(runOptions),
       });
     };
     const bridge = new TestPilotBridge({

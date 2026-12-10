@@ -38,7 +38,11 @@ describe("setupSteps", () => {
     const installing = setupSteps(
       status({ prism: { state: "installing", percent: 40, megabytes: 48.2 } }),
     )[1];
-    expect(installing).toMatchObject({ status: "working", progress: 40 });
+    expect(installing).toMatchObject({
+      status: "working",
+      progress: 40,
+      action: { id: "cancel-install" },
+    });
     expect(installing?.detail).toBe("Downloading: 40% of 48.2 MB.");
     expect(summary(status({ prism: { state: "failed", message: "sha256" } }))[1]).toEqual([
       "prism",
@@ -55,6 +59,11 @@ describe("setupSteps", () => {
       "sign-in",
     ]);
     expect(summary(status())[2]).toEqual(["sign-in", "done", "sign-in"]);
+    expect(summary(status({ signIn: { state: "open" } }))[2]).toEqual([
+      "sign-in",
+      "working",
+      "cancel-sign-in",
+    ]);
   });
 });
 

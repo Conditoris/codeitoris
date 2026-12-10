@@ -10,14 +10,14 @@ import * as Schema from "effect/Schema";
 import { callBackend, refusalOf, type SessionSource } from "./backend.ts";
 import { routeRefusal } from "./instanceApi.ts";
 import { parseRunOutput, LocalInstances, type InstanceOptions } from "./instances.ts";
-import { launcherFailure } from "./launcher.ts";
+import { launcherFailure, type LauncherResult } from "./launcher.ts";
 import { type RunLauncher, TestPilotSetup } from "./setup.ts";
 
 const decodeCall = Schema.decodeUnknownOption(Schema.fromJsonString(BridgeCallView));
 
 const ACCOUNT = /^[A-Za-z0-9_]{1,32}$/;
-const INSTANCE = /^[a-z0-9_-]{1,64}$/;
-const ADDRESS = /^[a-z0-9.-]{1,253}(:\d{1,5})?$/;
+const INSTANCE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const ADDRESS = /^[a-z0-9][a-z0-9.-]{0,252}(:\d{1,5})?$/;
 const MAX_ALLOWED = 64;
 // The backend refuses an answer whose value is over 2 MiB. A binary body grows by a third as base64.
 const MAX_VALUE_CHARS = 2 * 1024 * 1024;
@@ -184,7 +184,9 @@ export class TestPilotBridge {
 
   private perform(request: BridgeRequest): Promise<unknown> {
     if (!INSTANCE.test(request.instance)) {
-      refuse("`instance` may use only a-z, 0-9, - and _, up to 64 characters.");
+      refuse(
+        "`instance` may use only a-z, 0-9, - and _, up to 64 characters, and starts with a letter or digit.",
+      );
     }
     if (!this.options.platformSupported) {
       refuse("TestPilot runs only on Windows for now, and this machine is not Windows.");
@@ -206,7 +208,9 @@ export class TestPilotBridge {
     const server = request.server ?? "";
     const allow = request.allow ?? [];
     if (!ACCOUNT.test(account)) refuse("`account` must be a Minecraft profile name.");
-    if (!ADDRESS.test(server)) refuse("`server` must be a lowercase host or host:port.");
+    if (!ADDRESS.test(server)) {
+      refuse("`server` must be a lowercase host or host:port that starts with a letter or digit.");
+    }
     if (allow.length > MAX_ALLOWED || !allow.every((entry) => ADDRESS.test(entry))) {
       refuse("Each `allow` entry must be a lowercase host or host:port.");
     }
@@ -222,7 +226,13 @@ export class TestPilotBridge {
     this.instances.starting(id, account);
     const args = ["run", "--account", account, "--id", id, "--server", server];
     for (const entry of allow) args.push("--allow", entry);
-    const result = await this.options.runLauncher(args);
+    let result: LauncherResult | null;
+    try {
+      result = await this.options.runLauncher(args);
+    } catch (error) {
+      this.instances.failedToStart(id, "The launcher could not run.");
+      throw error;
+    }
     const output = result?.code === 0 ? parseRunOutput(result.stdout) : null;
     if (output === null) {
       const error =
@@ -238,17 +248,32 @@ export class TestPilotBridge {
     return { id, pid: output.pid, started: output.started };
   }
 
+  /**
+   * The board stream sends a call only to the machine it names, and carries no machine id. An id this
+   * bridge never started is not running here, so the launcher is not asked to stop it.
+   */
   private async stop(id: string): Promise<unknown> {
+    if (!this.instances.knows(id)) return { stopped: false };
     this.instances.markStopping(id);
+    let result: LauncherResult | null;
     try {
-      const result = await this.options.runLauncher(["stop", id]);
-      if (result === null) return refuse("The TestPilot launcher is not installed.");
-      if (result.code === 0) return { stopped: true };
-      if (result.stderr.some((line) => line.includes("is not running"))) return { stopped: false };
-      return refuse(launcherFailure(result, `The launcher could not stop ${id}.`));
-    } finally {
-      this.instances.forget(id);
+      result = await this.options.runLauncher(["stop", id]);
+    } catch (error) {
+      this.instances.stopFailed(id, "The launcher could not run to stop the game.");
+      throw error;
     }
+    if (result === null) {
+      this.instances.stopFailed(id, "The TestPilot launcher is not installed.");
+      return refuse("The TestPilot launcher is not installed.");
+    }
+    const notRunning = result.stderr.some((line) => line.includes("is not running"));
+    if (result.code === 0 || notRunning) {
+      this.instances.forget(id);
+      return { stopped: result.code === 0 };
+    }
+    const error = launcherFailure(result, `The launcher could not stop ${id}.`);
+    this.instances.stopFailed(id, error);
+    return refuse(error);
   }
 
   private async http(request: BridgeRequest): Promise<unknown> {

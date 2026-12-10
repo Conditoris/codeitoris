@@ -195,6 +195,19 @@ export class LocalInstances {
     this.options.changed();
   }
 
+  knows(id: string): boolean {
+    return this.instances.has(id);
+  }
+
+  /** The launcher could not stop it, so it stays tracked, with the reason. */
+  stopFailed(id: string, error: string): void {
+    const instance = this.instances.get(id);
+    if (instance === undefined) return;
+    instance.stopping = false;
+    instance.error = error;
+    this.options.changed();
+  }
+
   markStopping(id: string): void {
     const instance = this.instances.get(id);
     if (instance !== undefined) instance.stopping = true;
@@ -276,8 +289,12 @@ export class LocalInstances {
         await sleep(this.timing.retryMs, signal);
       }
       if (signal.aborted) return;
+      // A stop in progress may still fail, and then the game is watched again.
+      if (!alive && instance.stopping) {
+        await sleep(this.timing.retryMs, signal);
+        continue;
+      }
       if (!alive) {
-        if (instance.stopping) return;
         instance.phase = "crashed";
         instance.error = "The game closed or stopped answering.";
         instance.endpoint = null;

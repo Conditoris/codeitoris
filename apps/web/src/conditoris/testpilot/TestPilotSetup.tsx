@@ -31,7 +31,9 @@ const PILL: Record<
 const ACTIONS: Record<SetupActionId, () => Promise<TestPilotStatus>> = {
   check: testPilotApi.checkPrism,
   install: testPilotApi.installPrism,
+  "cancel-install": testPilotApi.cancelInstall,
   "sign-in": testPilotApi.signIn,
+  "cancel-sign-in": testPilotApi.cancelSignIn,
   refresh: testPilotApi.refreshAccounts,
 };
 

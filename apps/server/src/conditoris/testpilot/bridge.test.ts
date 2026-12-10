@@ -16,6 +16,7 @@ import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import { CodeitorisConnection } from "../CodeitorisConnection.ts";
 import { TestPilotBridge } from "./bridge.ts";
 import { runLauncher } from "./launcher.ts";
+import type { RunLauncher } from "./setup.ts";
 import { routes } from "./routes.ts";
 import { TestPilotService } from "./service.ts";
 
@@ -46,8 +47,8 @@ if (command === "prism" && sub === "install") {
   console.error("Prism Launcher was not found. Installing 12.0.0.");
   console.error("Downloading Prism Launcher 12.0.0: 0% of 48.2 MB");
   console.error("Downloading Prism Launcher 12.0.0: 50% of 48.2 MB");
-  // Holds the download at 50% long enough for the test to see it.
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+  // Holds the download at 50% long enough for the test to see it, or to cancel it.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, state.installHangs ? 30000 : 300);
   if (state.failInstall) {
     state.failInstall = false;
     save();
@@ -68,6 +69,7 @@ if (command === "login") {
     console.error("Prism exited at once with code 3. Run prismlauncher.exe by hand to see why, or reinstall it.");
     process.exit(1);
   }
+  if (state.loginHangs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
   if (state.adds) state.accounts.push(state.adds);
   state.adds = null;
   save();
@@ -84,6 +86,10 @@ if (command === "run") {
   process.exit(0);
 }
 if (command === "stop") {
+  if (state.stopFails) {
+    console.error("Could not stop " + sub + ": access is denied.");
+    process.exit(1);
+  }
   if (state.stopped.includes(sub)) {
     console.error("Instance " + sub + " is not running.");
     process.exit(1);
@@ -102,6 +108,9 @@ interface FakeState {
   failInstall: boolean;
   loginFails: boolean;
   runFails: boolean;
+  stopFails: boolean;
+  installHangs: boolean;
+  loginHangs: boolean;
   accounts: Array<{ name: string; uuid: string; type: string }>;
   adds: { name: string; uuid: string; type: string } | null;
   port: number;
@@ -241,7 +250,10 @@ async function fakeBackend() {
   };
 }
 
-async function fixture(initial: Partial<FakeState> = {}) {
+async function fixture(
+  initial: Partial<FakeState> = {},
+  wrapRun: (run: RunLauncher) => RunLauncher = (run) => run,
+) {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "testpilot-bridge-"));
   cleanups.push(() => NodeFS.rmSync(folder, { recursive: true, force: true }));
   const script = NodePath.join(folder, "testpilot.cjs");
@@ -254,6 +266,9 @@ async function fixture(initial: Partial<FakeState> = {}) {
     failInstall: false,
     loginFails: false,
     runFails: false,
+    stopFails: false,
+    installHangs: false,
+    loginHangs: false,
     accounts: [],
     adds: null,
     port: client.port,
@@ -265,13 +280,15 @@ async function fixture(initial: Partial<FakeState> = {}) {
   const bridge = new TestPilotBridge({
     session: async () => ({ baseUrl: backend.baseUrl, token: "backend-token" }),
     fetch: globalThis.fetch,
-    runLauncher: (args, options = {}) =>
+    runLauncher: wrapRun((args, options = {}) =>
       runLauncher({ file: process.execPath, prefix: [script] }, args, {
         env: { ...NodeProcess.env, FAKE_STATE: stateFile },
         // oxlint-disable-next-line t3code/no-global-process-runtime -- the fake launcher runs outside any Effect runtime, on the test's own platform.
         platform: NodeOS.platform(),
         ...(options.onLine === undefined ? {} : { onLine: options.onLine }),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
       }),
+    ),
     platformSupported: true,
     launcherFound: () => true,
     logError: () => undefined,
@@ -343,7 +360,22 @@ describe("TestPilot bridge calls", () => {
       ok: false,
     });
     expect(await call({ ...launch(), instance: "../tp" })).toMatchObject({ ok: false });
+    expect(await call({ ...launch(), instance: "-tp" })).toMatchObject({ ok: false });
+    expect(await call({ ...launch(), server: "-dev.example.test" })).toMatchObject({ ok: false });
+    expect(await call({ ...launch(), allow: ["--json"] })).toMatchObject({ ok: false });
     expect(launcherState().calls).toEqual([]);
+  });
+
+  it("never passes a value that starts with a dash to the launcher", async () => {
+    const run = (args: ReadonlyArray<string>) =>
+      runLauncher({ file: process.execPath, prefix: [] }, args, {
+        env: {},
+        // oxlint-disable-next-line t3code/no-global-process-runtime -- the refusal happens before anything runs.
+        platform: NodeOS.platform(),
+      });
+    await expect(run(["stop", "-tp"])).rejects.toThrow("Refused");
+    await expect(run(["stop", "--"])).rejects.toThrow("Refused");
+    await expect(run(["run", "--id", "a b"])).rejects.toThrow("Refused");
   });
 
   it("keeps one live instance per account", async () => {
@@ -362,6 +394,23 @@ describe("TestPilot bridge calls", () => {
       error: "Instance tp-1 did not answer within 600 seconds. Its log is in the instance folder.",
     });
     expect(bridge.status().instances[0]).toMatchObject({ phase: "crashed" });
+  });
+
+  it("marks a launch whose launcher cannot run as crashed, not starting", async () => {
+    const { call, bridge, backend } = await fixture(
+      {},
+      (run) => (args, options) =>
+        args[0] === "run" ? Promise.reject(new Error("spawn EACCES")) : run(args, options),
+    );
+    expect(await call(launch())).toMatchObject({ ok: false });
+    expect(bridge.status().instances[0]).toMatchObject({
+      phase: "crashed",
+      error: "The launcher could not run.",
+    });
+    await until(
+      () => JSON.stringify(backend.reports("/v1/testpilot/instances").at(-1)) === '{"running":[]}',
+    );
+    expect(bridge.instances.launchRefusal("tp-1", "SampleAlex")).toBeNull();
   });
 
   it("proxies an allowed route with the client's token", async () => {
@@ -452,6 +501,32 @@ describe("TestPilot bridge calls", () => {
     });
   });
 
+  it("keeps an instance the launcher failed to stop, with the reason", async () => {
+    const { call, bridge, patch } = await fixture();
+    await call(launch());
+    patch({ stopFails: true });
+    expect(await call({ action: "stop", instance: "tp-1" })).toMatchObject({
+      ok: false,
+      error: "Could not stop tp-1: access is denied.",
+    });
+    expect(bridge.status().instances).toMatchObject([
+      { id: "tp-1", phase: "running", error: "Could not stop tp-1: access is denied." },
+    ]);
+    expect(bridge.instances.live()).toEqual(["tp-1"]);
+  });
+
+  it("acts only on instances this machine started", async () => {
+    const { call, launcherState } = await fixture();
+    expect(await call({ action: "stop", instance: "tp-other" })).toMatchObject({
+      ok: true,
+      value: { stopped: false },
+    });
+    expect(
+      await call({ action: "http", instance: "tp-other", method: "GET", path: "/state" }),
+    ).toMatchObject({ ok: false });
+    expect(launcherState().calls).toEqual([]);
+  });
+
   it("relays frames and a capped state for remote viewers", async () => {
     const { call, bridge, backend, client } = await fixture({
       accounts: [{ name: "SampleAlex", uuid: UUID_A, type: "MSA" }],
@@ -514,6 +589,32 @@ describe("TestPilot first run", () => {
     patch({ adds: { name: "SampleAlex", uuid: UUID_A, type: "MSA" } });
     await bridge.setup.startSignIn();
     expect(bridge.status().signIn).toEqual({ state: "added", names: ["SampleAlex"] });
+  });
+
+  it("stops a download or a sign-in when asked, and either can start again", async () => {
+    const { bridge, patch } = await fixture({ prism: false, installHangs: true, loginHangs: true });
+    const installing = bridge.setup.installPrism();
+    await until(() => {
+      const prism = bridge.status().prism;
+      return prism.state === "installing" && prism.percent === 50;
+    });
+    expect(bridge.setup.cancel("install")).toBe(true);
+    await installing;
+    expect(bridge.status().prism).toEqual({
+      state: "failed",
+      message: "You stopped the download.",
+    });
+
+    patch({ installHangs: false });
+    await bridge.setup.installPrism();
+    expect(bridge.status().prism).toMatchObject({ state: "found" });
+
+    const signingIn = bridge.setup.startSignIn();
+    await until(() => bridge.status().signIn.state === "open");
+    expect(bridge.setup.cancel("sign-in")).toBe(true);
+    await signingIn;
+    expect(bridge.status().signIn).toEqual({ state: "cancelled" });
+    expect(bridge.setup.cancel("sign-in")).toBe(false);
   });
 
   it("says what to do when Prism will not start", async () => {
@@ -581,6 +682,26 @@ describe("TestPilot routes", () => {
     expect(Buffer.from(await response.arrayBuffer()).subarray(-JPEG.length)).toEqual(JPEG);
     expect(client.seen.some((entry) => entry.path === "/stream?fps=30&width=854")).toBe(true);
     expect((await handler(get("/stream?instance=tp-9"))).status).toBe(404);
+  });
+
+  it("serves video to a cookie session only from its own origin", async () => {
+    const { call, bridge } = await fixture();
+    await call(launch());
+    const handler = serve(bridge);
+    // The session cookie stands in as an authorization the fake auth accepts but that is no bearer.
+    const fromSite = (site: string | null) =>
+      new Request("http://t3.test/api/conditoris/testpilot/frame?instance=tp-1", {
+        headers: {
+          authorization: "Session cookie",
+          ...(site === null ? {} : { "sec-fetch-site": site }),
+        },
+      });
+    expect((await handler(fromSite("cross-site"))).status).toBe(403);
+    expect((await handler(fromSite("same-site"))).status).toBe(403);
+    expect((await handler(fromSite(null))).status).toBe(403);
+    expect((await handler(fromSite("same-origin"))).status).toBe(200);
+    expect((await handler(fromSite("none"))).status).toBe(200);
+    expect((await handler(get("/frame?instance=tp-1"))).status).toBe(200);
   });
 
   it("reports the first-run steps", async () => {
