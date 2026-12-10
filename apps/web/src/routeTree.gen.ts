@@ -35,6 +35,7 @@ import { Route as ChatCodeitorisRouteImport } from './routes/_chat.codeitoris'
 import { Route as ChatBoardRouteImport } from './routes/_chat.board'
 import { Route as ChatSummariesIndexRouteImport } from './routes/_chat.summaries.index'
 import { Route as ChatReviewsIndexRouteImport } from './routes/_chat.reviews.index'
+import { Route as ChatDeployIndexRouteImport } from './routes/_chat.deploy.index'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSummariesSummaryIdRouteImport } from './routes/_chat.summaries.$summaryId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
@@ -67,6 +68,8 @@ import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
+import { Route as ChatDeployChangelogReleaseIdRouteImport } from './routes/_chat.deploy.changelog.$releaseId'
+import { Route as ChatDeployActionsActionIdRouteImport } from './routes/_chat.deploy.actions.$actionId'
 import { Route as ChatReviewsOwnerNameNumberRouteImport } from './routes/_chat.reviews.$owner.$name.$number'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
 
@@ -197,6 +200,11 @@ const ChatSummariesIndexRoute = ChatSummariesIndexRouteImport.update({
 const ChatReviewsIndexRoute = ChatReviewsIndexRouteImport.update({
   id: '/reviews/',
   path: '/reviews/',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatDeployIndexRoute = ChatDeployIndexRouteImport.update({
+  id: '/deploy/',
+  path: '/deploy/',
   getParentRoute: () => ChatRoute,
 } as any)
 const ThreadsEnvironmentIdThreadIdRoute =
@@ -365,6 +373,18 @@ const ChatEnvironmentIdThreadIdRoute =
     path: '/$environmentId/$threadId',
     getParentRoute: () => ChatRoute,
   } as any)
+const ChatDeployChangelogReleaseIdRoute =
+  ChatDeployChangelogReleaseIdRouteImport.update({
+    id: '/deploy/changelog/$releaseId',
+    path: '/deploy/changelog/$releaseId',
+    getParentRoute: () => ChatRoute,
+  } as any)
+const ChatDeployActionsActionIdRoute =
+  ChatDeployActionsActionIdRouteImport.update({
+    id: '/deploy/actions/$actionId',
+    path: '/deploy/actions/$actionId',
+    getParentRoute: () => ChatRoute,
+  } as any)
 const ChatReviewsOwnerNameNumberRoute =
   ChatReviewsOwnerNameNumberRouteImport.update({
     id: '/reviews/$owner/$name/$number',
@@ -436,8 +456,11 @@ export interface FileRoutesByFullPath {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/summaries/$summaryId': typeof ChatSummariesSummaryIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
+  '/deploy/': typeof ChatDeployIndexRoute
   '/reviews/': typeof ChatReviewsIndexRoute
   '/summaries/': typeof ChatSummariesIndexRoute
+  '/deploy/actions/$actionId': typeof ChatDeployActionsActionIdRoute
+  '/deploy/changelog/$releaseId': typeof ChatDeployChangelogReleaseIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/reviews/$owner/$name/$number': typeof ChatReviewsOwnerNameNumberRoute
 }
@@ -497,8 +520,11 @@ export interface FileRoutesByTo {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/summaries/$summaryId': typeof ChatSummariesSummaryIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
+  '/deploy': typeof ChatDeployIndexRoute
   '/reviews': typeof ChatReviewsIndexRoute
   '/summaries': typeof ChatSummariesIndexRoute
+  '/deploy/actions/$actionId': typeof ChatDeployActionsActionIdRoute
+  '/deploy/changelog/$releaseId': typeof ChatDeployChangelogReleaseIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/reviews/$owner/$name/$number': typeof ChatReviewsOwnerNameNumberRoute
 }
@@ -560,8 +586,11 @@ export interface FileRoutesById {
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/_chat/summaries/$summaryId': typeof ChatSummariesSummaryIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
+  '/_chat/deploy/': typeof ChatDeployIndexRoute
   '/_chat/reviews/': typeof ChatReviewsIndexRoute
   '/_chat/summaries/': typeof ChatSummariesIndexRoute
+  '/_chat/deploy/actions/$actionId': typeof ChatDeployActionsActionIdRoute
+  '/_chat/deploy/changelog/$releaseId': typeof ChatDeployChangelogReleaseIdRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/_chat/reviews/$owner/$name/$number': typeof ChatReviewsOwnerNameNumberRoute
 }
@@ -623,8 +652,11 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/summaries/$summaryId'
     | '/threads/$environmentId/$threadId'
+    | '/deploy/'
     | '/reviews/'
     | '/summaries/'
+    | '/deploy/actions/$actionId'
+    | '/deploy/changelog/$releaseId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/reviews/$owner/$name/$number'
   fileRoutesByTo: FileRoutesByTo
@@ -684,8 +716,11 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/summaries/$summaryId'
     | '/threads/$environmentId/$threadId'
+    | '/deploy'
     | '/reviews'
     | '/summaries'
+    | '/deploy/actions/$actionId'
+    | '/deploy/changelog/$releaseId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/reviews/$owner/$name/$number'
   id:
@@ -746,8 +781,11 @@ export interface FileRouteTypes {
     | '/_chat/settings/worktrees'
     | '/_chat/summaries/$summaryId'
     | '/threads/$environmentId/$threadId'
+    | '/_chat/deploy/'
     | '/_chat/reviews/'
     | '/_chat/summaries/'
+    | '/_chat/deploy/actions/$actionId'
+    | '/_chat/deploy/changelog/$releaseId'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/_chat/reviews/$owner/$name/$number'
   fileRoutesById: FileRoutesById
@@ -946,6 +984,13 @@ declare module '@tanstack/react-router' {
       path: '/reviews'
       fullPath: '/reviews/'
       preLoaderRoute: typeof ChatReviewsIndexRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/deploy/': {
+      id: '/_chat/deploy/'
+      path: '/deploy'
+      fullPath: '/deploy/'
+      preLoaderRoute: typeof ChatDeployIndexRouteImport
       parentRoute: typeof ChatRoute
     }
     '/threads/$environmentId/$threadId': {
@@ -1172,6 +1217,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatEnvironmentIdThreadIdRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/deploy/changelog/$releaseId': {
+      id: '/_chat/deploy/changelog/$releaseId'
+      path: '/deploy/changelog/$releaseId'
+      fullPath: '/deploy/changelog/$releaseId'
+      preLoaderRoute: typeof ChatDeployChangelogReleaseIdRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/deploy/actions/$actionId': {
+      id: '/_chat/deploy/actions/$actionId'
+      path: '/deploy/actions/$actionId'
+      fullPath: '/deploy/actions/$actionId'
+      preLoaderRoute: typeof ChatDeployActionsActionIdRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/reviews/$owner/$name/$number': {
       id: '/_chat/reviews/$owner/$name/$number'
       path: '/reviews/$owner/$name/$number'
@@ -1275,8 +1334,11 @@ interface ChatRouteChildren {
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatSummariesSummaryIdRoute: typeof ChatSummariesSummaryIdRoute
+  ChatDeployIndexRoute: typeof ChatDeployIndexRoute
   ChatReviewsIndexRoute: typeof ChatReviewsIndexRoute
   ChatSummariesIndexRoute: typeof ChatSummariesIndexRoute
+  ChatDeployActionsActionIdRoute: typeof ChatDeployActionsActionIdRoute
+  ChatDeployChangelogReleaseIdRoute: typeof ChatDeployChangelogReleaseIdRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   ChatReviewsOwnerNameNumberRoute: typeof ChatReviewsOwnerNameNumberRoute
 }
@@ -1301,8 +1363,11 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatSummariesSummaryIdRoute: ChatSummariesSummaryIdRoute,
+  ChatDeployIndexRoute: ChatDeployIndexRoute,
   ChatReviewsIndexRoute: ChatReviewsIndexRoute,
   ChatSummariesIndexRoute: ChatSummariesIndexRoute,
+  ChatDeployActionsActionIdRoute: ChatDeployActionsActionIdRoute,
+  ChatDeployChangelogReleaseIdRoute: ChatDeployChangelogReleaseIdRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,
   ChatReviewsOwnerNameNumberRoute: ChatReviewsOwnerNameNumberRoute,

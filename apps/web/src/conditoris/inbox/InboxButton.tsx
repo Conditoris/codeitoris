@@ -11,6 +11,9 @@ import { useBoardStore } from "../board/boardStore";
 import { QuestionRow } from "../board/QuestionRow";
 import { useNow } from "../board/useNow";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+import { needsYou } from "../deploy/deployModel";
+import { InboxActions } from "../deploy/InboxActions";
+import { usePendingActionsPolling, usePendingActionsStore } from "../deploy/pendingActionsStore";
 import { extensionsDue } from "../devservers/devServerModel";
 import { ExtensionRow } from "../devservers/ExtensionRow";
 import { useMyLeasesPolling, useMyLeasesStore } from "../devservers/myLeasesStore";
@@ -30,14 +33,17 @@ export function InboxButton() {
     (state) => state.status?.reachability?.reachable !== false,
   );
   const mine = useMyLeasesStore((state) => state.mine);
+  const actions = usePendingActionsStore((state) => state.actions);
   const now = useNow();
   const [open, setOpen] = useState(false);
   useMyLeasesPolling(signedIn);
+  usePendingActionsPolling(signedIn);
   if (!signedIn) return null;
   const inbox = inboxState({ waiting: board?.waiting ?? null, loadError, feed, reachable });
   const waiting = inbox.kind === "loaded" ? inbox.waiting : [];
   const extensions = extensionsDue(mine);
-  const line = waitingLine(waiting, extensions.length);
+  const toConfirm = needsYou(actions ?? [], now);
+  const line = waitingLine(waiting, extensions.length, toConfirm.length);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -57,13 +63,19 @@ export function InboxButton() {
           <>
             <span className="max-lg:hidden">{line}</span>
             <Badge variant="warning" className="lg:hidden">
-              {waiting.length + extensions.length}
+              {waiting.length + extensions.length + toConfirm.length}
             </Badge>
           </>
         )}
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-[min(28rem,calc(100vw-2rem))]">
         <PopoverTitle>Waiting on you</PopoverTitle>
+        <InboxActions
+          waiting={toConfirm}
+          reachable={reachable}
+          now={now}
+          onOpen={() => setOpen(false)}
+        />
         {extensions.length === 0 ? null : (
           <ul aria-label="Lease extensions" className="mt-2 flex flex-col border-b">
             {extensions.map((lease) => (
@@ -82,10 +94,10 @@ export function InboxButton() {
             {inbox.reason} Questions and handoffs show here once it's back.
           </p>
         ) : waiting.length === 0 ? (
-          extensions.length === 0 ? (
+          extensions.length === 0 && toConfirm.length === 0 ? (
             <p className="mt-2 text-sm text-muted-foreground">
               {inbox.staleBecause ??
-                "Nothing right now. Agents' questions, handoffs and lease extensions land here."}
+                "Nothing right now. Agents' questions, handoffs, lease extensions and actions to confirm land here."}
             </p>
           ) : null
         ) : (

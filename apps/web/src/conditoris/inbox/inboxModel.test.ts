@@ -32,6 +32,13 @@ describe("inbox", () => {
     );
   });
 
+  it("counts actions to confirm first", () => {
+    expect(waitingLine([], 0, 1)).toBe("1 action to confirm waiting on you");
+    expect(waitingLine([item("q1", "question")], 0, 2)).toBe(
+      "2 actions to confirm and 1 question waiting on you",
+    );
+  });
+
   it("puts the newest first and undated items last", () => {
     const ordered = inboxOrder([
       item("a", "question"),
