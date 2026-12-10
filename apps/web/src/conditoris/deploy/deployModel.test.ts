@@ -72,6 +72,15 @@ describe("which actions wait on the person", () => {
     expect(needsYou([action()], NOW, { id: null, deployer: true })).toHaveLength(0);
     expect(needsYou([action()], NOW, { id: ME, deployer: null })).toHaveLength(0);
   });
+
+  it("asks only a known deployer to watch a scheduled action", () => {
+    const watching = action({ state: "watching" });
+    expect(needsYou([watching], NOW, { id: null, deployer: true })).toHaveLength(0);
+    expect(needsYou([watching], NOW, { id: ME, deployer: null })).toHaveLength(0);
+    expect(needsYou([watching], NOW, { id: ME, deployer: false })).toHaveLength(0);
+    expect(needsYou([{ ...watching, viewerCanDeploy: false }], NOW, VIEWER)).toHaveLength(0);
+    expect(needsYou([watching], NOW, VIEWER)).toHaveLength(1);
+  });
 });
 
 describe("the countdown", () => {

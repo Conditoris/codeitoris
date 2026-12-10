@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   requests: [] as ConfirmRequest[],
   schedules: [] as string[],
   capability: "deploy" as "view" | "deploy",
+  accessLoads: 0,
 }));
 
 vi.mock(import("~/components/ui/sidebar"), async (original) => ({
@@ -29,6 +30,7 @@ vi.mock(import("../memberAccess"), async (original) => {
   return {
     ...actual,
     loadMemberAccess: async () => {
+      state.accessLoads++;
       const networks = [
         { slug: "north", displayName: "North", capability: state.capability },
         { slug: "south", displayName: "South", capability: "view" as const },
@@ -75,6 +77,7 @@ import { usePendingActionsStore } from "./pendingActionsStore";
 import { ChangelogPage } from "./ChangelogPage";
 import { ConfirmPage } from "./ConfirmPage";
 import { DeployPage } from "./DeployPage";
+import { ReleaseChecks } from "./ReleaseChecks";
 import { createStubDeployApi, HOSTILE_READING, SAMPLE_VIEWER_ID } from "./deployStub";
 
 function signIn({ viewer = SAMPLE_VIEWER_ID as string | null, reachable = true } = {}) {
@@ -97,6 +100,7 @@ function setUp(capability: "view" | "deploy" = "deploy") {
   state.requests = [];
   state.schedules = [];
   state.capability = capability;
+  state.accessLoads = 0;
   signIn();
   usePendingActionsStore.setState({ deployer: capability === "deploy", deployerCheckedAt: 0 });
 }
@@ -327,6 +331,43 @@ describe("the confirm screen", () => {
     await using _screen = await confirm("act-watching");
     await page.getByRole("button", { name: "I'm watching, start it" }).click();
     await expect.element(page.getByText(/Started. Sample data/)).toBeVisible();
+  });
+
+  it("offers the watch button only to a known deployer", async () => {
+    setUp();
+    usePendingActionsStore.setState({ deployer: null });
+    await using _screen = await render(<ConfirmPage actionId="act-watching" />, {
+      router: "/deploy",
+    });
+    await expect.element(page.getByText("Checking access.")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "I'm watching, start it" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("tells a member without deploy on the network why they can't start it", async () => {
+    setUp();
+    const stub = state.api!;
+    state.api = {
+      ...stub,
+      action: async (id) => ({ ...(await stub.action(id)), viewerCanDeploy: false }),
+    };
+    await using _screen = await render(<ConfirmPage actionId="act-watching" />, {
+      router: "/deploy",
+    });
+    await expect.element(page.getByText("You need deploy on this network.")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "I'm watching, start it" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows an error and asks the backend nothing for a link with no action", async () => {
+    setUp();
+    const action = vi.fn(state.api!.action);
+    state.api = { ...state.api!, action };
+    await using _screen = await render(<ConfirmPage actionId="" />, { router: "/deploy" });
+    await expect.element(page.getByText(/The link names no action/)).toBeVisible();
+    expect(action).not.toHaveBeenCalled();
   });
 
   it("shows a dashboard proposal's frozen settings without asking to type", async () => {
@@ -561,6 +602,42 @@ describe("the release checks", () => {
     await expect
       .element(pulls.getByText("acme/shop-plugin#44 Fix missing refunds when busy"))
       .toBeVisible();
+  });
+
+  it("shows an error and asks nothing, access included, when the checks have no network", async () => {
+    setUp();
+    const spies = {
+      releaseContent: vi.fn(state.api!.releaseContent),
+      signal: vi.fn(state.api!.signal),
+      promotion: vi.fn(state.api!.promotion),
+    };
+    state.api = { ...state.api!, ...spies };
+    await using _screen = await render(<ReleaseChecks network="" releaseId="rel-1209" />, {
+      router: "/deploy",
+    });
+    await expect.element(page.getByText(/The link names no network/)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Classify again" }))
+      .not.toBeInTheDocument();
+    expect(spies.releaseContent).not.toHaveBeenCalled();
+    expect(state.accessLoads).toBe(0);
+  });
+
+  it("shows an error and asks nothing when the checks have no release id", async () => {
+    setUp();
+    const spies = {
+      releaseContent: vi.fn(state.api!.releaseContent),
+      signal: vi.fn(state.api!.signal),
+      promotion: vi.fn(state.api!.promotion),
+    };
+    state.api = { ...state.api!, ...spies };
+    await using _screen = await render(<ReleaseChecks network="north" releaseId="" />, {
+      router: "/deploy",
+    });
+    await expect.element(page.getByText(/The link names no release/).first()).toBeVisible();
+    expect(spies.releaseContent).not.toHaveBeenCalled();
+    expect(spies.signal).not.toHaveBeenCalled();
+    expect(spies.promotion).not.toHaveBeenCalled();
   });
 
   it("asks nothing about the release's checks without its id", async () => {

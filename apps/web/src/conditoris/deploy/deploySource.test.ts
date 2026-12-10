@@ -14,3 +14,11 @@ describe("where the deploy pages read from", () => {
     expect(deploySource(true, "true")).toBe("backend");
   });
 });
+
+describe("the release bundle check", () => {
+  it("greps the production bundle for the marker the sample data carries", async () => {
+    const { SAMPLE_DATA_MARKER } = await import("./deployStub");
+    const workflow = await import("../../../../../.github/workflows/conditoris-checks.yml?raw");
+    expect(workflow.default).toContain(`grep -rlF "${SAMPLE_DATA_MARKER}"`);
+  });
+});

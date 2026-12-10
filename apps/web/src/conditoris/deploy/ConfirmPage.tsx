@@ -20,6 +20,7 @@ import { FrozenParameters, ReleaseReading, Requirement } from "./ConfirmDetails"
 import { type ConfirmCalls, ConfirmForm } from "./ConfirmForm";
 import { deployApi } from "./deployApi";
 import {
+  accessBlock,
   actionPill,
   isExpired,
   KIND_LABEL,
@@ -27,9 +28,11 @@ import {
   takesConfirmation,
   timeLeft,
   viewerBlock,
+  type Viewer,
 } from "./deployModel";
 import { SampleDataNote } from "./DeployPage";
 import { usePendingActionsStore, useViewer } from "./pendingActionsStore";
+import { loadAction } from "./releaseContent";
 
 const isApiError = Schema.is(CodeitorisApiError);
 
@@ -81,14 +84,16 @@ const confirmerName = (action: PendingActionView, viewerId: string | null) => {
 function StateLine({
   action,
   now,
-  viewerId,
+  viewer,
   onSettled,
 }: {
   readonly action: PendingActionView;
   readonly now: number;
-  readonly viewerId: string | null;
+  readonly viewer: Viewer;
   readonly onSettled: Settle;
 }) {
+  const viewerId = viewer.id;
+  const watchBlock = accessBlock(action, viewer);
   if (isExpired(action, now)) {
     return (
       <p className="text-sm">
@@ -129,7 +134,11 @@ function StateLine({
             Its start time came. It starts once someone with deploy says they're watching, and only
             if every check still passes.
           </p>
-          <WatchButton action={action} onSettled={onSettled} />
+          {watchBlock === null ? (
+            <WatchButton action={action} onSettled={onSettled} />
+          ) : (
+            <p className="text-sm">{watchBlock}</p>
+          )}
         </div>
       );
     case "ready":
@@ -179,7 +188,7 @@ function ConfirmScreen({
         </p>
       </div>
       <SampleDataNote />
-      <StateLine action={action} now={now} viewerId={viewer.id} onSettled={onSettled} />
+      <StateLine action={action} now={now} viewer={viewer} onSettled={onSettled} />
       {refusal === null ? null : (
         <p role="alert" className="text-destructive-foreground text-sm">
           {refusal}
@@ -205,7 +214,7 @@ const ACTION_POLL_MS = 15_000;
  * own, opened from the banner, the inbox or Deploy, so nothing pops up over other work.
  */
 export function ConfirmPage({ actionId }: { readonly actionId: string }) {
-  const { state, reload } = useBackendData(actionId, deployApi.action);
+  const { state, reload } = useBackendData(actionId, loadAction);
   const [refusal, setRefusal] = useState<string | null>(null);
   useVisibleInterval(() => void reload(), ACTION_POLL_MS);
   // A refusal often means the action moved on, so the screen shows it as it stands now.

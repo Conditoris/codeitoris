@@ -25,16 +25,25 @@ export interface Viewer {
 }
 
 /**
- * Why this viewer can't confirm, whatever they type, or null. Fails closed: while the viewer's
- * access or id is unknown, nobody gets the form. The backend refuses the proposer only when the
- * action needs two confirmers.
+ * Why this viewer can't act on the action at all, or null. Fails closed: while the viewer's access
+ * or id is unknown, nobody gets a control.
  */
-export function viewerBlock(action: PendingActionView, viewer: Viewer): string | null {
+export function accessBlock(action: PendingActionView, viewer: Viewer): string | null {
   if (viewer.deployer === null) return "Checking access.";
   if (!viewer.deployer || !action.viewerCanDeploy) {
     return "You need deploy on this network.";
   }
   if (viewer.id === null) return "Checking access.";
+  return null;
+}
+
+/**
+ * Why this viewer can't confirm, whatever they type, or null. The backend refuses the proposer
+ * only when the action needs two confirmers.
+ */
+export function viewerBlock(action: PendingActionView, viewer: Viewer): string | null {
+  const access = accessBlock(action, viewer);
+  if (access !== null) return access;
   if (action.youConfirmed) {
     return "You confirmed this already. A second member with deploy has to give the other confirmation.";
   }
@@ -53,7 +62,7 @@ export function needsYou(
   return actions
     .filter(
       (action) =>
-        action.state === "watching" ||
+        (action.state === "watching" && accessBlock(action, viewer) === null) ||
         (takesConfirmation(action, now) && viewerBlock(action, viewer) === null),
     )
     .toSorted((a, b) => a.expiresAt.localeCompare(b.expiresAt));

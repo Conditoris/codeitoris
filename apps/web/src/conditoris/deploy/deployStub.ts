@@ -21,6 +21,12 @@ import type { DeployApi } from "./deployApi";
  * changes in memory only. Nothing here reaches a server.
  */
 
+/**
+ * In every refusal the sample makes, so it survives bundling. The Windows package job fails when a
+ * production web bundle contains it.
+ */
+export const SAMPLE_DATA_MARKER = "codeitoris-deploy-sample-data-3f9c1e";
+
 const MINUTE = 60_000;
 const at = (offsetMinutes: number) => new Date(Date.now() + offsetMinutes * MINUTE).toISOString();
 
@@ -346,7 +352,7 @@ function samplePromotion(): PromotionSetView {
 }
 
 function refuse(status: number, detail: string): never {
-  throw new CodeitorisApiError({ status, code: null, detail });
+  throw new CodeitorisApiError({ status, code: SAMPLE_DATA_MARKER, detail });
 }
 
 /** Holds the sample state between calls, so a confirm shows up on the next read. */
