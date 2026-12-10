@@ -348,7 +348,15 @@ export function Rollbacks({
   );
 }
 
-function IncidentRow({ incident, now }: { readonly incident: Incident; readonly now: number }) {
+function IncidentRow({
+  incident,
+  sentryBaseUrl,
+  now,
+}: {
+  readonly incident: Incident;
+  readonly sentryBaseUrl: string | null | undefined;
+  readonly now: number;
+}) {
   const open = incident.endedAt == null;
   return (
     <li className="flex flex-col gap-0.5 text-sm">
@@ -373,7 +381,7 @@ function IncidentRow({ incident, now }: { readonly incident: Incident; readonly 
             Opened by an error spike after {incident.spike.release} reached{" "}
             {incident.spike.environment}.
           </span>
-          <TopIssues signal={incident.spike} />
+          <TopIssues signal={incident.spike} sentryBaseUrl={sentryBaseUrl} />
         </div>
       )}
     </li>
@@ -382,9 +390,11 @@ function IncidentRow({ incident, now }: { readonly incident: Incident; readonly 
 
 export function Incidents({
   incidents,
+  sentryBaseUrl,
   now,
 }: {
   readonly incidents: ReadonlyArray<Incident>;
+  readonly sentryBaseUrl: string | null | undefined;
   readonly now: number;
 }) {
   if (incidents.length === 0) return null;
@@ -399,7 +409,12 @@ export function Incidents({
     >
       <ul className="flex flex-col gap-2">
         {ordered.map((incident) => (
-          <IncidentRow key={incident.id} incident={incident} now={now} />
+          <IncidentRow
+            key={incident.id}
+            incident={incident}
+            sentryBaseUrl={sentryBaseUrl}
+            now={now}
+          />
         ))}
       </ul>
     </Section>

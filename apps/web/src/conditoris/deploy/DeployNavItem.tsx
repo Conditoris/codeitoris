@@ -5,6 +5,7 @@ import { RocketIcon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "~/components/ui/sidebar";
 
+import { useNow } from "../board/useNow";
 import { needsYou } from "./deployModel";
 import { usePendingActionsStore } from "./pendingActionsStore";
 
@@ -14,7 +15,9 @@ export function DeployNavItem() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const onPage = useLocation({ select: (location) => location.pathname.startsWith("/deploy") });
   const deployer = usePendingActionsStore((state) => state.deployer);
-  const waiting = usePendingActionsStore((state) => needsYou(state.actions ?? []).length);
+  const actions = usePendingActionsStore((state) => state.actions);
+  const now = useNow();
+  const waiting = needsYou(actions ?? [], now).length;
   if (deployer !== true) return null;
 
   return (

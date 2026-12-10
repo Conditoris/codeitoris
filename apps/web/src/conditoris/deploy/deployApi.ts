@@ -7,7 +7,6 @@ import {
 import * as Schema from "effect/Schema";
 
 import { callBackend, decodeWith } from "../codeitorisApi";
-import { stubDeployApi } from "./deployStub";
 
 export interface DeployApi {
   readonly overview: (network: string) => Promise<DeployOverview>;
@@ -54,12 +53,39 @@ const backendDeployApi: DeployApi = {
     callBackend("PUT", changelogPath(releaseId), decodeChangelog, { body: { text } }),
 };
 
+// TODO(api): set to true once the routes above exist. #50
+const BACKEND_ROUTES_READY = false;
+
+export type DeploySource = "sample" | "backend" | "off";
+
 /**
- * Where the deploy pages read from. The backend's deploy routes are still being built, so this
- * reads sample data until they are live. Set it to "backend" in the final API pass.
+ * Where the deploy pages read from. Sample data only ever loads in a dev build. A production build
+ * without the backend routes has no deploy pages at all.
  */
-// TODO(api): switch to "backend" once the routes above exist. #50
-export const DEPLOY_DATA_SOURCE: "sample" | "backend" = "sample";
+export function deploySource(dev: boolean, backendReady: boolean): DeploySource {
+  if (backendReady) return "backend";
+  return dev ? "sample" : "off";
+}
+
+export const DEPLOY_DATA_SOURCE = deploySource(import.meta.env.DEV, BACKEND_ROUTES_READY);
+
+/** False in a production build until the backend routes exist, which hides the tab and banner. */
+export const DEPLOY_PAGES_ON = DEPLOY_DATA_SOURCE !== "off";
+
+function sampleDeployApi(): DeployApi {
+  // A dynamic import behind the dev flag, so a production bundle never carries the fixtures.
+  const load = () => import("./deployStub").then((module) => module.stubDeployApi);
+  return {
+    overview: (network) => load().then((api) => api.overview(network)),
+    actions: () => load().then((api) => api.actions()),
+    action: (id) => load().then((api) => api.action(id)),
+    confirm: (id, request) => load().then((api) => api.confirm(id, request)),
+    askSecondConfirmer: (id) => load().then((api) => api.askSecondConfirmer(id)),
+    askAgentAgain: (id) => load().then((api) => api.askAgentAgain(id)),
+    changelog: (releaseId) => load().then((api) => api.changelog(releaseId)),
+    saveChangelog: (releaseId, text) => load().then((api) => api.saveChangelog(releaseId, text)),
+  };
+}
 
 export const deployApi: DeployApi =
-  DEPLOY_DATA_SOURCE === "sample" ? stubDeployApi : backendDeployApi;
+  import.meta.env.DEV && !BACKEND_ROUTES_READY ? sampleDeployApi() : backendDeployApi;

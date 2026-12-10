@@ -119,6 +119,9 @@ export const PendingAction = Schema.Struct({
   /** The release's smoke run failed, so confirming overrides it and needs a written reason. */
   smokeFailed: Schema.optionalKey(Schema.Boolean),
   failedCheck: optional(FailedCheck),
+  // TODO(api): the viewer's standing on this action, so the screen can say why they can't confirm. #50
+  viewerIsProposer: Schema.Boolean,
+  viewerCanDeploy: Schema.Boolean,
 });
 export type PendingAction = typeof PendingAction.Type;
 
@@ -286,6 +289,9 @@ export const DeployOverview = Schema.Struct({
   incidents: Schema.Array(Incident),
   // TODO(api): where the Sentry signals arrive, per release and environment. #50
   sentry: Schema.Array(SentrySignal),
+  /** Sentry's base URL from the backend's config. Issue links outside it never open. */
+  // TODO(api): where the Sentry base URL comes from. #50
+  sentryBaseUrl: optional(Schema.String),
 });
 export type DeployOverview = typeof DeployOverview.Type;
 

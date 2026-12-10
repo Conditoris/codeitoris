@@ -10,7 +10,7 @@ import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { Textarea } from "~/components/ui/textarea";
 
 import { useAction } from "../useAction";
-import { confirmBlocker, toLocalInput } from "./deployModel";
+import { confirmBlocker, needsTypedEnvironment, toLocalInput } from "./deployModel";
 
 const HOUR = 3_600_000;
 
@@ -47,7 +47,7 @@ const needsWarning = (warning: LoadWarning | null | undefined): warning is LoadW
   warning != null && (warning.inPeakHours || warning.playersOnline > warning.playerThreshold);
 
 /**
- * The confirm step: the reasons a confirmer must write, the typed environment for production, and
+ * The confirm step: the reasons a confirmer must write, the typed environment name, and
  * deploy now or schedule for later. Everything works from the keyboard; Enter submits.
  */
 export function ConfirmForm({
@@ -88,7 +88,7 @@ export function ConfirmForm({
     if (blocker !== null) return;
     const request: ConfirmRequest = {
       parameterHash: action.parameterHash,
-      ...(action.environment === "production" ? { typedEnvironment: typedEnvironment.trim() } : {}),
+      ...(needsTypedEnvironment(action) ? { typedEnvironment: typedEnvironment.trim() } : {}),
       ...(later ? { startAt: new Date(scheduleAt).toISOString() } : {}),
       ...(action.smokeFailed === true ? { smokeOverrideReason: smokeOverrideReason.trim() } : {}),
       ...(action.kind === "ROLLBACK" ? { rollbackReason: rollbackReason.trim() } : {}),
@@ -164,10 +164,10 @@ export function ConfirmForm({
           ) : null}
         </div>
       )}
-      {action.environment === "production" ? (
+      {needsTypedEnvironment(action) ? (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${ids}-env`}>
-            Type <span className="font-semibold">production</span> to confirm
+            Type <span className="font-semibold">{action.environment}</span> to confirm
           </Label>
           <Input
             id={`${ids}-env`}

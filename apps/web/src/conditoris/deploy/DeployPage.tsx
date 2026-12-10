@@ -79,7 +79,7 @@ function PlayersLine({ overview }: { readonly overview: DeployOverview }) {
 
 function NeedsYou({ network, now }: { readonly network: string; readonly now: number }) {
   const actions = usePendingActionsStore((state) => state.actions);
-  const mine = needsYou(actions ?? []).filter((action) => action.network === network);
+  const mine = needsYou(actions ?? [], now).filter((action) => action.network === network);
   if (mine.length === 0) return null;
   return (
     <Section id="deploy-needs-you" title="Needs you" count={mine.length}>
@@ -115,7 +115,7 @@ function Overview({ overview }: { readonly overview: DeployOverview }) {
       <Environments overview={overview} now={now} />
       <Promotion overview={overview} />
       <Scheduled scheduled={overview.scheduled} now={now} />
-      <Incidents incidents={overview.incidents} now={now} />
+      <Incidents incidents={overview.incidents} sentryBaseUrl={overview.sentryBaseUrl} now={now} />
       <Releases releases={overview.releases} sentry={overview.sentry} />
       <Rollbacks overview={overview} now={now} />
     </WorkspacePageContainer>

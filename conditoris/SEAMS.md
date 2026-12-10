@@ -423,11 +423,21 @@ from one.
 
 ## Deploy
 
-The Deploy tab, the confirm screen and the changelog screen (`apps/web/src/conditoris/deploy/`,
-routes `/deploy`, `/deploy/actions/$actionId` and `/deploy/changelog/$releaseId`) patch no upstream
-file beyond `routeTree.gen.ts`. Pending actions join the inbox and its banner. Until the backend's
-deploy routes exist, `DEPLOY_DATA_SOURCE` in `deployApi.ts` reads sample data from
-`deployStub.ts`, and the pages say so. Every guessed field and route carries `TODO(api)`.
+The Deploy tab, the confirm screen and the changelog screen live in
+`apps/web/src/conditoris/deploy/`, at routes `/deploy`, `/deploy/actions/$actionId` and
+`/deploy/changelog/$releaseId`. Sample data from `deployStub.ts` loads only in a dev build, through
+a dynamic import behind `import.meta.env.DEV`. A production build hides the tab, the banner section
+and the routes until `BACKEND_ROUTES_READY` in `deployApi.ts` is true. Every guessed field and
+route carries `TODO(api)`.
+
+Files outside the deploy folder that this feature changes:
+
+| File                                            | Why                                                 | Patch                                                                             |
+| ----------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `apps/web/src/routeTree.gen.ts`                 | TanStack Router lists the three deploy routes here. | Generated.                                                                        |
+| `apps/web/src/conditoris/ConditorisNav.tsx`     | The sidebar needs the Deploy entry.                 | Renders `DeployNavItem` after the State entry. It hides itself without `deploy`.  |
+| `apps/web/src/conditoris/inbox/InboxButton.tsx` | Pending actions belong in the inbox and its banner. | Polls the pending actions store and renders `InboxActions` above the other items. |
+| `apps/web/src/conditoris/inbox/inboxModel.ts`   | The banner line counts actions to confirm.          | `waitingLine` takes an `actions` count and names it first.                        |
 
 ## TestPilot
 

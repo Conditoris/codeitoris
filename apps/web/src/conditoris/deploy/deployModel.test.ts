@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   addChangelogLine,
+  changelogSafe,
   confirmBlocker,
   failedCheckLine,
   isExpired,
@@ -26,7 +27,7 @@ const action = (overrides: Partial<PendingAction> = {}): PendingAction => ({
   parameters: {},
   parameterHash: "h1",
   network: "north",
-  environment: "staging",
+  environment: "development",
   proposer: "Robin's agent",
   required: 1,
   rules: [],
@@ -35,6 +36,8 @@ const action = (overrides: Partial<PendingAction> = {}): PendingAction => ({
   title: "Send R to staging",
   createdAt: iso(-1),
   expiresAt: iso(9),
+  viewerIsProposer: false,
+  viewerCanDeploy: true,
   ...overrides,
 });
 
@@ -62,9 +65,12 @@ describe("which actions wait on the person", () => {
       action({ id: "late", state: "DID_NOT_START" }),
       action({ id: "done", state: "EXECUTED" }),
       action({ id: "gone", state: "EXPIRED" }),
+      action({ id: "lapsed", expiresAt: iso(-1) }),
+      action({ id: "own", viewerIsProposer: true }),
+      action({ id: "noDeploy", viewerCanDeploy: false }),
     ];
     expect(
-      needsYou(actions)
+      needsYou(actions, NOW)
         .map((item) => item.id)
         .toSorted(),
     ).toEqual(["late", "open", "theirs"]);
@@ -87,6 +93,26 @@ describe("the countdown", () => {
 });
 
 describe("what stops a confirmation", () => {
+  it("asks for staging typed out for a staging action, but not for development", () => {
+    const staging = action({ environment: "staging" });
+    expect(confirmBlocker(staging, input, NOW)).toBe("Type staging to confirm.");
+    expect(
+      confirmBlocker(staging, { ...input, typedEnvironment: "production" }, NOW),
+    ).not.toBeNull();
+    expect(confirmBlocker(staging, { ...input, typedEnvironment: "staging" }, NOW)).toBeNull();
+    expect(confirmBlocker(action({ environment: "development" }), input, NOW)).toBeNull();
+  });
+
+  it("refuses the proposer and a member without deploy, whatever they type", () => {
+    const typed = { ...input, typedEnvironment: "staging" };
+    expect(confirmBlocker(action({ viewerIsProposer: true }), typed, NOW)).toBe(
+      "You proposed this, so someone else has to confirm it.",
+    );
+    expect(confirmBlocker(action({ viewerCanDeploy: false }), typed, NOW)).toBe(
+      "You need deploy on this network to confirm it.",
+    );
+  });
+
   it("asks for production typed out for a production action", () => {
     const prod = action({ environment: "production" });
     expect(confirmBlocker(prod, input, NOW)).toBe("Type production to confirm.");
@@ -233,6 +259,17 @@ describe("staging against production", () => {
 });
 
 describe("adding a left-out PR to the changelog", () => {
+  it("strips pings and links from the title, as the backend does for the draft", () => {
+    expect(
+      changelogSafe(
+        "Fix shop @everyone <@123> <@&456> <#789> [see](https://example.com/a) https://example.com/b",
+      ),
+    ).toBe("Fix shop see");
+    expect(addChangelogLine("**General Changes**:", "Hi @here")).toBe(
+      "**General Changes**:\n> - Hi",
+    );
+  });
+
   it("adds the line at the end of General Changes", () => {
     const text = "# Changelog\n\n**General Changes**:\n> - One\n\n**General Fixes**:\n> - Two";
     expect(addChangelogLine(text, "Three")).toBe(

@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { ChangelogDraft } from "@conditoris/client/deploy";
-import { Link } from "@tanstack/react-router";
+import { Link, useBlocker } from "@tanstack/react-router";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -53,6 +53,11 @@ function ChangelogEditor({ initial }: { readonly initial: ChangelogDraft }) {
   const [text, setText] = useState(initial.text);
   const { pending, run, errorFor } = useAction<"save">();
   const changed = text !== draft.text;
+  const blocker = useBlocker({
+    shouldBlockFn: () => changed,
+    enableBeforeUnload: () => changed,
+    withResolver: true,
+  });
 
   return (
     <WorkspacePageContainer className="gap-6">
@@ -91,8 +96,24 @@ function ChangelogEditor({ initial }: { readonly initial: ChangelogDraft }) {
           <Button type="submit" disabled={!changed || pending !== null}>
             Save
           </Button>
-          <CopyButton text={text} />
+          <CopyButton text={draft.text} />
         </div>
+        {changed ? (
+          <p className="text-muted-foreground text-xs">
+            Copy gives the saved text. Save first to copy your edits.
+          </p>
+        ) : null}
+        {blocker.status === "blocked" ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+            <span>Your edits aren't saved. Leave anyway?</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => blocker.proceed?.()}>
+              Leave without saving
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => blocker.reset?.()}>
+              Stay
+            </Button>
+          </div>
+        ) : null}
         {errorFor("save") === null ? null : (
           <p role="alert" className="text-destructive-foreground text-sm">
             {errorFor("save")}

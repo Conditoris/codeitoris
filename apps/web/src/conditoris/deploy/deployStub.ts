@@ -26,7 +26,9 @@ export const HOSTILE_READING =
 export const HOSTILE_ISSUE_TITLE =
   'NullPointerException in ShopMenu <a href="https://example.com/z">details</a> **open me**';
 
-const spike = (network: string) => ({
+const SENTRY_BASE = "https://sentry.example.com";
+
+const spike = () => ({
   release: "2026.12.02-1",
   environment: "production" as const,
   newIssues: 3,
@@ -37,13 +39,13 @@ const spike = (network: string) => ({
       id: "s-101",
       title: HOSTILE_ISSUE_TITLE,
       count: 412,
-      url: `https://${network}-sample.sentry.io/issues/101/`,
+      url: `${SENTRY_BASE}/issues/101/`,
     },
     {
       id: "s-102",
       title: "ItemStack amount below zero after purchase",
       count: 96,
-      url: "https://sentry.io/issues/102/",
+      url: "https://sentry-lookalike.example.com/issues/102/",
     },
   ],
 });
@@ -57,6 +59,8 @@ function sampleActions(): Array<PendingAction> {
     rules: [],
     confirmations: [],
     parameterHash: "c41f09e2",
+    viewerIsProposer: false,
+    viewerCanDeploy: true,
   } as const;
   return [
     {
@@ -220,6 +224,20 @@ function sampleActions(): Array<PendingAction> {
       createdAt: at(-92),
       expiresAt: at(-82),
     },
+    {
+      ...base,
+      id: "act-own",
+      kind: "DEPLOY",
+      title: "Send 2026.12.10-2 to staging",
+      environment: "staging",
+      parameters: { release: "2026.12.10-2" },
+      required: 1,
+      proposer: "Your deployment agent",
+      viewerIsProposer: true,
+      state: "OPEN",
+      createdAt: at(-1),
+      expiresAt: at(9),
+    },
   ];
 }
 
@@ -353,8 +371,9 @@ function sampleOverview(network: string): DeployOverview {
         ],
       },
     ],
+    sentryBaseUrl: SENTRY_BASE,
     sentry: [
-      spike(network),
+      spike(),
       {
         release: "2026.12.09-1",
         environment: "staging",
@@ -381,7 +400,7 @@ function sampleOverview(network: string): DeployOverview {
         releases: ["2026.12.02-1"],
         servers: ["survival-01", "survival-02"],
         openedBy: "Sentry",
-        spike: spike(network),
+        spike: spike(),
       },
       {
         id: "inc-6",

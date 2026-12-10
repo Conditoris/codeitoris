@@ -1,6 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { PendingAction } from "@conditoris/client/deploy";
 import { Link } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -15,10 +16,18 @@ import { SummariesProblem } from "../summaries/SummariesProblem";
 import { useAction } from "../useAction";
 import { useVisibleInterval } from "../devservers/useVisibleInterval";
 import { useBackendData } from "../useBackendData";
+import { CodeitorisApiError } from "../codeitorisApi";
 import { AgentReading, FrozenParameters, Requirement } from "./ConfirmDetails";
 import { ConfirmForm } from "./ConfirmForm";
 import { deployApi } from "./deployApi";
-import { actionPill, failedCheckLine, isExpired, KIND_LABEL, timeLeft } from "./deployModel";
+import {
+  actionPill,
+  failedCheckLine,
+  isExpired,
+  KIND_LABEL,
+  timeLeft,
+  viewerBlock,
+} from "./deployModel";
 import { SampleDataNote } from "./DeployPage";
 import { usePendingActionsStore } from "./pendingActionsStore";
 
@@ -117,6 +126,16 @@ function StateLine({ action, now }: { readonly action: PendingAction; readonly n
   }
 }
 
+const isApiError = Schema.is(CodeitorisApiError);
+
+/** A 403 means the member lost `deploy`, so the tab and banner must catch up. */
+function recheckOnForbidden(error: unknown): never {
+  if (isApiError(error) && error.status === 403) {
+    void usePendingActionsStore.getState().recheckDeployer();
+  }
+  throw error;
+}
+
 function canConfirm(action: PendingAction, now: number) {
   if (isExpired(action, now)) return false;
   if (action.state === "OPEN") return true;
@@ -150,15 +169,17 @@ function ConfirmScreen({
       {action.classification == null ? null : (
         <AgentReading classification={action.classification} />
       )}
-      {canConfirm(action, now) ? (
+      {!canConfirm(action, now) ? null : viewerBlock(action) !== null ? (
+        <p className="border-t pt-5 text-sm">{viewerBlock(action)}</p>
+      ) : (
         <ConfirmForm
           action={action}
           now={now}
           onDone={onChanged}
-          confirm={(request) => deployApi.confirm(action.id, request)}
-          askSecond={() => deployApi.askSecondConfirmer(action.id)}
+          confirm={(request) => deployApi.confirm(action.id, request).catch(recheckOnForbidden)}
+          askSecond={() => deployApi.askSecondConfirmer(action.id).catch(recheckOnForbidden)}
         />
-      ) : null}
+      )}
     </WorkspacePageContainer>
   );
 }

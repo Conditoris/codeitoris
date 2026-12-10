@@ -21,13 +21,18 @@ export const KIND_LABEL: Record<ActionKind, string> = {
 };
 
 /** Actions someone has to act on: confirm, give the second confirmation, or reschedule. */
-export function needsYou(actions: ReadonlyArray<PendingAction>): ReadonlyArray<PendingAction> {
+export function needsYou(
+  actions: ReadonlyArray<PendingAction>,
+  now: number,
+): ReadonlyArray<PendingAction> {
   return actions
     .filter(
       (action) =>
-        action.state === "OPEN" ||
-        action.state === "DID_NOT_START" ||
-        (action.state === "WAITING_SECOND" && !action.confirmations.some((c) => c.mine)),
+        !isExpired(action, now) &&
+        viewerBlock(action) === null &&
+        (action.state === "OPEN" ||
+          action.state === "DID_NOT_START" ||
+          (action.state === "WAITING_SECOND" && !action.confirmations.some((c) => c.mine))),
     )
     .toSorted((a, b) => a.expiresAt.localeCompare(b.expiresAt));
 }
@@ -72,11 +77,24 @@ export interface ConfirmInput {
 }
 
 /** What still stops the person from confirming, or null when they can. */
+/** Why this viewer can never confirm the action, whatever they type. */
+export function viewerBlock(action: PendingAction): string | null {
+  if (!action.viewerCanDeploy) return "You need deploy on this network to confirm it.";
+  if (action.viewerIsProposer) return "You proposed this, so someone else has to confirm it.";
+  return null;
+}
+
+/** Every environment but development makes the confirmer type its name. */
+export const needsTypedEnvironment = (action: PendingAction) =>
+  action.environment !== "development";
+
 export function confirmBlocker(
   action: PendingAction,
   input: ConfirmInput,
   now: number,
 ): string | null {
+  const blocked = viewerBlock(action);
+  if (blocked !== null) return blocked;
   if (action.confirmations.some((confirmation) => confirmation.mine)) {
     return "You confirmed this already. A second person with deploy has to give the other confirmation.";
   }
@@ -86,8 +104,8 @@ export function confirmBlocker(
   if (action.kind === "ROLLBACK" && input.rollbackReason.trim() === "") {
     return "Write one line on why you're rolling back.";
   }
-  if (action.environment === "production" && input.typedEnvironment.trim() !== "production") {
-    return "Type production to confirm.";
+  if (needsTypedEnvironment(action) && input.typedEnvironment.trim() !== action.environment) {
+    return `Type ${action.environment} to confirm.`;
   }
   if (input.scheduleAt !== null) {
     const time = Date.parse(input.scheduleAt);
@@ -205,11 +223,28 @@ export function toLocalInput(time: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+const MENTION = /@(?:everyone|here)\b|<@[!&]?\d+>|<#\d+>/giu;
+const MARKDOWN_LINK = /\[([^\]]*)\]\([^)]*\)/gu;
+const BARE_LINK = /<?\bhttps?:\/\/\S+>?/giu;
+
+/**
+ * A PR title made safe for the players' changelog: no pings and no links, as the backend does for
+ * the draft, since anyone with a PR can write one.
+ */
+export function changelogSafe(title: string): string {
+  return title
+    .replace(MARKDOWN_LINK, "$1")
+    .replace(BARE_LINK, "")
+    .replace(MENTION, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
 /** Adds a left-out PR as a line at the end of the changelog's General Changes. */
 export function addChangelogLine(text: string, line: string): string {
   const lines = text.split("\n");
   const header = lines.findIndex((candidate) => candidate.startsWith("**General Changes**"));
-  const entry = `> - ${line}`;
+  const entry = `> - ${changelogSafe(line)}`;
   if (header === -1) return `${text}\n\n**General Changes**:\n${entry}`;
   let end = header + 1;
   while (end < lines.length && lines[end]!.startsWith("> ")) end += 1;

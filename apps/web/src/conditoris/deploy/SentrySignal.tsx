@@ -8,13 +8,12 @@ import { ensureLocalApi } from "~/localApi";
 import { StatusPill } from "../StatusPill";
 import { sentryLine } from "./deployModel";
 
-/** Whether `href` is an https page on Sentry's own domain. */
-// TODO(api): a self-hosted Sentry would need its host from the backend. #50
-export function isSentryLink(href: string): boolean {
-  if (!URL.canParse(href)) return false;
+/** Whether `href` is an https page on the configured Sentry, by exact origin. No base, no links. */
+export function isSentryLink(href: string, base: string | null | undefined): boolean {
+  if (base == null || !URL.canParse(href) || !URL.canParse(base)) return false;
   const url = new URL(href);
   if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return false;
-  return url.hostname === "sentry.io" || url.hostname.endsWith(".sentry.io");
+  return url.origin === new URL(base).origin;
 }
 
 /** The error signal for a release on one environment, as one pill. Quiet signals show nothing. */
@@ -32,7 +31,13 @@ export function SentryPill({ signal }: { readonly signal: SentrySignal | undefin
 }
 
 /** The issues behind an error spike. Titles come from crash text, so they render as plain text. */
-export function TopIssues({ signal }: { readonly signal: SentrySignal }) {
+export function TopIssues({
+  signal,
+  sentryBaseUrl,
+}: {
+  readonly signal: SentrySignal;
+  readonly sentryBaseUrl: string | null | undefined;
+}) {
   const [error, setError] = useState<string | null>(null);
   if (signal.topIssues.length === 0) return null;
   return (
@@ -44,7 +49,7 @@ export function TopIssues({ signal }: { readonly signal: SentrySignal }) {
               {issue.title}{" "}
               <span className="text-muted-foreground text-xs">· {issue.count} events</span>
             </span>
-            {isSentryLink(issue.url) ? (
+            {isSentryLink(issue.url, sentryBaseUrl) ? (
               <Button
                 type="button"
                 variant="link"

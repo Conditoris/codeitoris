@@ -54,7 +54,9 @@ vi.mock(import("./deployApi"), async (original) => {
   };
 });
 
+import { CodeitorisApiError } from "../codeitorisApi";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+import { usePendingActionsStore } from "./pendingActionsStore";
 import { ChangelogPage } from "./ChangelogPage";
 import { ConfirmPage } from "./ConfirmPage";
 import { DeployPage } from "./DeployPage";
@@ -182,6 +184,57 @@ describe("the confirm screen", () => {
     await expect.element(page.getByText(/because too many players were online/)).toBeVisible();
   });
 
+  it("asks for the environment name on staging too", async () => {
+    await using _screen = await confirm("act-promotion");
+    await expect
+      .element(page.getByRole("textbox", { name: "Type staging to confirm" }))
+      .toBeVisible();
+    await expect.element(page.getByText("Type staging to confirm.")).toBeVisible();
+  });
+
+  it("tells the proposer why they can't confirm, instead of offering the control", async () => {
+    await using _screen = await confirm("act-own");
+    await expect
+      .element(page.getByText("You proposed this, so someone else has to confirm it."))
+      .toBeVisible();
+    await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("tells a member without deploy why they can't confirm", async () => {
+    setUp();
+    const stub = state.api!;
+    state.api = {
+      ...stub,
+      action: async (id) => ({ ...(await stub.action(id)), viewerCanDeploy: false }),
+    };
+    await using _screen = await render(<ConfirmPage actionId="act-dashboard" />, {
+      router: "/deploy",
+    });
+    await expect
+      .element(page.getByText("You need deploy on this network to confirm it."))
+      .toBeVisible();
+    await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("asks again whether the member can deploy when a confirm is refused with 403", async () => {
+    setUp();
+    const recheck = vi.fn(async () => undefined);
+    usePendingActionsStore.setState({ recheckDeployer: recheck });
+    state.api = {
+      ...state.api!,
+      confirm: async () => {
+        throw new CodeitorisApiError({ status: 403, code: null, detail: "You need deploy." });
+      },
+    };
+    await using _screen = await render(<ConfirmPage actionId="act-dashboard" />, {
+      router: "/deploy",
+    });
+    await userEvent.click(page.getByRole("textbox", { name: "Type production to confirm" }));
+    await userEvent.keyboard("production{Enter}");
+    await expect.element(page.getByText("You need deploy.")).toBeVisible();
+    expect(recheck).toHaveBeenCalledOnce();
+  });
+
   it("shows a dashboard proposal's frozen settings", async () => {
     await using _screen = await confirm("act-dashboard");
     await expect.element(page.getByText("survival max players")).toBeVisible();
@@ -224,9 +277,8 @@ describe("the Deploy tab", () => {
     expect(issues.element().textContent).toContain(HOSTILE_ISSUE_TITLE);
     expect(issues.element().querySelectorAll("a, strong")).toHaveLength(0);
     expect(screen.container.querySelectorAll('a[href^="https://example.com"]')).toHaveLength(0);
-    await expect
-      .element(issues.getByRole("button", { name: "Open in Sentry" }).first())
-      .toBeVisible();
+    await expect.element(issues.getByRole("button", { name: "Open in Sentry" })).toBeVisible();
+    expect(issues.getByRole("button", { name: "Open in Sentry" }).elements()).toHaveLength(1);
   });
 
   it("is empty for a member without deploy anywhere", async () => {
@@ -246,5 +298,19 @@ describe("the changelog screen", () => {
     await page.getByRole("button", { name: "Save" }).click();
     await expect.element(page.getByText("Edited by You", { exact: false })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Copy for Discord" })).toBeVisible();
+  });
+
+  it("copies the saved text and holds Back while edits are unsaved", async () => {
+    setUp();
+    await using _screen = await render(<ChangelogPage releaseId="rel-09" />, {
+      router: "/deploy/changelog/rel-09",
+    });
+    const text = page.getByRole("textbox", { name: "Discord text" });
+    await userEvent.fill(text, "Edited but not saved");
+    await expect.element(page.getByText(/Copy gives the saved text/)).toBeVisible();
+    await page.getByRole("link", { name: "Back to Deploy" }).click();
+    await expect.element(page.getByText("Your edits aren't saved. Leave anyway?")).toBeVisible();
+    await page.getByRole("button", { name: "Stay" }).click();
+    await expect.element(text).toHaveValue("Edited but not saved");
   });
 });

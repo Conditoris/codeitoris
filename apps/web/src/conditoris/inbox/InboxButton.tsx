@@ -42,7 +42,7 @@ export function InboxButton() {
   const inbox = inboxState({ waiting: board?.waiting ?? null, loadError, feed, reachable });
   const waiting = inbox.kind === "loaded" ? inbox.waiting : [];
   const extensions = extensionsDue(mine);
-  const toConfirm = needsYou(actions ?? []);
+  const toConfirm = needsYou(actions ?? [], now);
   const line = waitingLine(waiting, extensions.length, toConfirm.length);
   return (
     <Popover open={open} onOpenChange={setOpen}>
