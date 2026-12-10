@@ -92,6 +92,7 @@ function setUp(capability: "view" | "deploy" = "deploy") {
   state.schedules = [];
   state.capability = capability;
   signIn();
+  usePendingActionsStore.setState({ deployer: capability === "deploy", deployerCheckedAt: 0 });
 }
 
 const confirm = (id: string) => {
@@ -180,14 +181,48 @@ describe("the confirm screen", () => {
     await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
   });
 
-  it("shows the backend's 409 when it refuses the proposer the screen didn't know", async () => {
+  it("hides the form while it is still checking who the viewer is", async () => {
     setUp();
     signIn({ viewer: null });
-    await using _screen = await render(<ConfirmPage actionId="act-own" />, { router: "/deploy" });
-    await page.getByRole("button", { name: "Confirm", exact: true }).click();
-    await expect
-      .element(page.getByRole("alert").getByText(/You proposed this action/))
-      .toBeVisible();
+    await using _screen = await render(<ConfirmPage actionId="act-promotion" />, {
+      router: "/deploy",
+    });
+    await expect.element(page.getByText("Checking access.")).toBeVisible();
+    await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("hides the form while it is still checking whether the viewer holds deploy", async () => {
+    setUp();
+    usePendingActionsStore.setState({ deployer: null });
+    await using _screen = await render(<ConfirmPage actionId="act-promotion" />, {
+      router: "/deploy",
+    });
+    await expect.element(page.getByText("Checking access.")).toBeVisible();
+    await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("tells a member without deploy on the network why there is no form", async () => {
+    setUp();
+    const stub = state.api!;
+    state.api = {
+      ...stub,
+      action: async (id) => ({ ...(await stub.action(id)), viewerCanDeploy: false }),
+    };
+    await using _screen = await render(<ConfirmPage actionId="act-promotion" />, {
+      router: "/deploy",
+    });
+    await expect.element(page.getByText("You need deploy on this network.")).toBeVisible();
+    await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("tells a member who lost deploy why there is no form", async () => {
+    setUp();
+    usePendingActionsStore.setState({ deployer: false });
+    await using _screen = await render(<ConfirmPage actionId="act-promotion" />, {
+      router: "/deploy",
+    });
+    await expect.element(page.getByText("You need deploy on this network.")).toBeVisible();
+    await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
   });
 
   it("shows a 409's message and reloads the action as it stands now", async () => {
@@ -366,6 +401,17 @@ describe("the changelog screen", () => {
     await expect.element(page.getByText("Your edits aren't saved. Leave anyway?")).toBeVisible();
     await page.getByRole("button", { name: "Stay" }).click();
     await expect.element(text).toHaveValue("Edited but not saved");
+  });
+
+  it("shows an error and asks the backend nothing when the link has no network", async () => {
+    setUp();
+    const releaseContent = vi.fn(state.api!.releaseContent);
+    state.api = { ...state.api!, releaseContent };
+    await using _screen = await render(<ChangelogPage network="" release="2026.12.09-1" />, {
+      router: "/deploy",
+    });
+    await expect.element(page.getByText("No network in the link")).toBeVisible();
+    expect(releaseContent).not.toHaveBeenCalled();
   });
 
   it("says there is no draft yet instead of an empty editor", async () => {

@@ -20,6 +20,7 @@ import {
 const NOW = Date.parse("2026-12-11T12:00:00Z");
 const iso = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
 const ME = "m-me";
+const VIEWER = { id: ME, deployer: true };
 
 const action = (overrides: Partial<PendingActionView> = {}): PendingActionView => ({
   id: "a1",
@@ -60,15 +61,15 @@ describe("which actions wait on the person", () => {
       action({ id: "ownPair", required: 2, proposer: { memberId: ME, memberName: "Me" } }),
     ];
     expect(
-      needsYou(actions, NOW, ME)
+      needsYou(actions, NOW, VIEWER)
         .map((item) => item.id)
         .toSorted(),
     ).toEqual(["open", "ownSolo", "theirs", "watch"]);
   });
 
-  it("leaves the proposer check to the backend while the viewer is unknown", () => {
-    const own = action({ required: 2, proposer: { memberId: ME, memberName: "Me" } });
-    expect(needsYou([own], NOW, null)).toHaveLength(1);
+  it("counts nothing to confirm while the viewer is unknown", () => {
+    expect(needsYou([action()], NOW, { id: null, deployer: true })).toHaveLength(0);
+    expect(needsYou([action()], NOW, { id: ME, deployer: null })).toHaveLength(0);
   });
 });
 
@@ -102,31 +103,45 @@ describe("the pill for each state", () => {
 describe("what stops a confirmation", () => {
   it("asks for production typed out, but not for staging or a dashboard change", () => {
     const production = action({ environment: "production" });
-    expect(confirmBlocker(production, input, NOW, ME)).toBe("Type production to confirm.");
+    expect(confirmBlocker(production, input, NOW)).toBe("Type production to confirm.");
     expect(
-      confirmBlocker(production, { ...input, typedEnvironment: " production " }, NOW, ME),
+      confirmBlocker(production, { ...input, typedEnvironment: " production " }, NOW),
     ).toBeNull();
-    expect(confirmBlocker(action({ environment: "staging" }), input, NOW, ME)).toBeNull();
+    expect(confirmBlocker(action({ environment: "staging" }), input, NOW)).toBeNull();
     expect(
-      confirmBlocker(action({ environment: "production", kind: "dashboard" }), input, NOW, ME),
+      confirmBlocker(action({ environment: "production", kind: "dashboard" }), input, NOW),
     ).toBeNull();
   });
 
   it("refuses the proposer only when two confirmers are needed", () => {
     const proposer = { memberId: ME, memberName: "Me" };
-    expect(viewerBlock(action({ proposer }), ME)).toBeNull();
-    expect(viewerBlock(action({ proposer, required: 2 }), ME)).toMatch(/You proposed this/);
-    expect(viewerBlock(action({ proposer, required: 2 }), null)).toBeNull();
+    expect(viewerBlock(action({ proposer }), VIEWER)).toBeNull();
+    expect(viewerBlock(action({ proposer, required: 2 }), VIEWER)).toMatch(/You proposed this/);
+  });
+
+  it("fails closed while the viewer's id or access is unknown", () => {
+    expect(viewerBlock(action(), { id: null, deployer: true })).toBe("Checking access.");
+    expect(viewerBlock(action(), { id: ME, deployer: null })).toBe("Checking access.");
+  });
+
+  it("refuses a member without deploy, globally or on the action's network", () => {
+    expect(viewerBlock(action(), { id: ME, deployer: false })).toBe(
+      "You need deploy on this network.",
+    );
+    expect(viewerBlock(action({ viewerCanDeploy: false }), VIEWER)).toBe(
+      "You need deploy on this network.",
+    );
+    expect(viewerBlock(action({ viewerCanDeploy: true }), VIEWER)).toBeNull();
   });
 
   it("refuses the person who already confirmed", () => {
-    expect(confirmBlocker(action({ youConfirmed: true }), input, NOW, ME)).toMatch(
+    expect(viewerBlock(action({ youConfirmed: true }), VIEWER)).toMatch(
       /You confirmed this already/,
     );
   });
 
   it("refuses a schedule time in the past", () => {
-    expect(confirmBlocker(action(), { ...input, scheduleAt: "2026-12-11T11:00" }, NOW, ME)).toBe(
+    expect(confirmBlocker(action(), { ...input, scheduleAt: "2026-12-11T11:00" }, NOW)).toBe(
       "Pick a time in the future.",
     );
   });

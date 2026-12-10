@@ -44,13 +44,11 @@ export interface ConfirmCalls {
 export function ConfirmForm({
   action,
   now,
-  viewerId,
   calls,
   onSettled,
 }: {
   readonly action: PendingActionView;
   readonly now: number;
-  readonly viewerId: string | null;
   readonly calls: ConfirmCalls;
   /** Called with the backend's refusal, or null once it took the confirmation. */
   readonly onSettled: (refusal: string | null) => void;
@@ -67,7 +65,6 @@ export function ConfirmForm({
     action,
     { typedEnvironment, scheduleAt: later ? scheduleAt : null },
     now,
-    viewerId,
   );
   const second = action.confirmations.length > 0;
 

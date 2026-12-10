@@ -6,7 +6,7 @@ import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { holdsAnywhere, loadMemberAccess } from "../memberAccess";
 import { messageOf } from "../useBackendData";
 import { deployApi } from "./deployApi";
-import { needsYou } from "./deployModel";
+import { needsYou, type Viewer } from "./deployModel";
 
 // An action expires 10 minutes after it is proposed, so a 30 second delay still leaves time.
 const POLL_MS = 30_000;
@@ -89,16 +89,19 @@ export function usePendingActionsPolling(signedIn: boolean) {
   }, [signedIn]);
 }
 
-/** The signed-in member's id, or null while it is unknown. */
-export const useViewerId = () =>
-  useCodeitorisStatusStore((state) =>
+/** The signed-in member's id and whether they hold `deploy`, each null until known. */
+export function useViewer(): Viewer {
+  const id = useCodeitorisStatusStore((state) =>
     state.status?.account.state === "signed-in"
       ? (state.status.account.session?.member.id ?? null)
       : null,
   );
+  const deployer = usePendingActionsStore((state) => state.deployer);
+  return { id, deployer };
+}
 
 /** The actions the signed-in member can move on now, soonest to expire first. */
 export function useActionsToConfirm(now: number): ReadonlyArray<PendingActionView> {
   const actions = usePendingActionsStore((state) => state.actions);
-  return needsYou(actions ?? [], now, useViewerId());
+  return needsYou(actions ?? [], now, useViewer());
 }

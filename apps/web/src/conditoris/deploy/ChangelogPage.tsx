@@ -173,8 +173,62 @@ function NoDraft() {
 }
 
 /** The players' changelog for a release: edit it, save it, copy it for Discord. See plan 7.8. */
-export function ChangelogPage({ network, release }: ReleaseKey) {
+function NoNetwork() {
+  return (
+    <WorkspacePageContainer>
+      <Empty size="compact" className="min-h-40">
+        <EmptyHeader>
+          <EmptyTitle>No network in the link</EmptyTitle>
+          <EmptyDescription>
+            This changelog link doesn't say which network the release belongs to. Open it again from
+            the Deploy tab.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </WorkspacePageContainer>
+  );
+}
+
+function ChangelogContent({ network, release }: ReleaseKey) {
   const { state, reload } = useBackendData(releaseKey(network, release), loadReleaseContent);
+  if (state.kind !== "loaded") {
+    return (
+      <WorkspacePageContainer>
+        {state.kind === "loading" ? (
+          <LoadingRows />
+        ) : (
+          <SummariesProblem state={state} what="the changelog" onRetry={() => void reload()} />
+        )}
+      </WorkspacePageContainer>
+    );
+  }
+  return (
+    <WorkspacePageContainer className="gap-6">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-semibold text-xl">Changelog for {release}</h2>
+        <p className="text-muted-foreground text-sm">
+          Drafted from the release's PRs for players. Read every line before you paste it. Mentions
+          and links from PR text were removed.
+        </p>
+      </div>
+      <SampleDataNote />
+      {state.staleBecause === null ? null : (
+        <SummariesProblem state={state} what="the changelog" onRetry={() => void reload()} />
+      )}
+      {state.data.changelog == null ? (
+        <NoDraft />
+      ) : (
+        <ChangelogEditor release={{ network, release }} initial={state.data.changelog} />
+      )}
+    </WorkspacePageContainer>
+  );
+}
+
+/**
+ * The players' changelog for a release: edit it, save it, copy it for Discord. See plan 7.8. A
+ * link without a network asks the backend nothing.
+ */
+export function ChangelogPage({ network, release }: ReleaseKey) {
   return (
     <ConditorisPageShell
       area="deploy"
@@ -182,7 +236,7 @@ export function ChangelogPage({ network, release }: ReleaseKey) {
       actions={
         <Link
           to="/deploy"
-          search={{ network }}
+          search={network === "" ? {} : { network }}
           className="text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground"
         >
           Back to Deploy
@@ -190,34 +244,7 @@ export function ChangelogPage({ network, release }: ReleaseKey) {
       }
     >
       <ScrollArea className="min-h-0 flex-1">
-        {state.kind === "loaded" ? (
-          <WorkspacePageContainer className="gap-6">
-            <div className="flex flex-col gap-1">
-              <h2 className="font-semibold text-xl">Changelog for {release}</h2>
-              <p className="text-muted-foreground text-sm">
-                Drafted from the release's PRs for players. Read every line before you paste it.
-                Mentions and links from PR text were removed.
-              </p>
-            </div>
-            <SampleDataNote />
-            {state.staleBecause === null ? null : (
-              <SummariesProblem state={state} what="the changelog" onRetry={() => void reload()} />
-            )}
-            {state.data.changelog == null ? (
-              <NoDraft />
-            ) : (
-              <ChangelogEditor release={{ network, release }} initial={state.data.changelog} />
-            )}
-          </WorkspacePageContainer>
-        ) : (
-          <WorkspacePageContainer>
-            {state.kind === "loading" ? (
-              <LoadingRows />
-            ) : (
-              <SummariesProblem state={state} what="the changelog" onRetry={() => void reload()} />
-            )}
-          </WorkspacePageContainer>
-        )}
+        {network === "" ? <NoNetwork /> : <ChangelogContent network={network} release={release} />}
       </ScrollArea>
     </ConditorisPageShell>
   );

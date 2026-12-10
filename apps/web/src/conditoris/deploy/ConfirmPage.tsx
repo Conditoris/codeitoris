@@ -29,7 +29,7 @@ import {
   viewerBlock,
 } from "./deployModel";
 import { SampleDataNote } from "./DeployPage";
-import { usePendingActionsStore, useViewerId } from "./pendingActionsStore";
+import { usePendingActionsStore, useViewer } from "./pendingActionsStore";
 
 const isApiError = Schema.is(CodeitorisApiError);
 
@@ -163,9 +163,9 @@ function ConfirmScreen({
   readonly onSettled: Settle;
 }) {
   const now = useNow();
-  const viewerId = useViewerId();
+  const viewer = useViewer();
   const release = releaseOf(action);
-  const blocked = viewerBlock(action, viewerId);
+  const blocked = viewerBlock(action, viewer);
   return (
     <WorkspacePageContainer className="gap-6">
       <div className="flex flex-col gap-1.5">
@@ -179,7 +179,7 @@ function ConfirmScreen({
         </p>
       </div>
       <SampleDataNote />
-      <StateLine action={action} now={now} viewerId={viewerId} onSettled={onSettled} />
+      <StateLine action={action} now={now} viewerId={viewer.id} onSettled={onSettled} />
       {refusal === null ? null : (
         <p role="alert" className="text-destructive-foreground text-sm">
           {refusal}
@@ -191,13 +191,7 @@ function ConfirmScreen({
       {action.state === "pending" && !isExpired(action, now) && blocked !== null ? (
         <p className="border-t pt-5 text-sm">{blocked}</p>
       ) : takesConfirmation(action, now) ? (
-        <ConfirmForm
-          action={action}
-          now={now}
-          viewerId={viewerId}
-          calls={calls}
-          onSettled={onSettled}
-        />
+        <ConfirmForm action={action} now={now} calls={calls} onSettled={onSettled} />
       ) : null}
     </WorkspacePageContainer>
   );

@@ -20,7 +20,7 @@ import { usePendingActionsStore } from "./pendingActionsStore";
 function signIn(reachable: boolean) {
   useCodeitorisStatusStore.setState({
     status: {
-      account: { state: "signed-in" },
+      account: { state: "signed-in", session: { member: { id: "m-other" } } },
       reachability: { reachable },
     } as unknown as CodeitorisStatus,
   });

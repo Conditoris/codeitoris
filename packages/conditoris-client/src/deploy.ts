@@ -83,6 +83,9 @@ export const PendingActionView = Schema.Struct({
   rules: Schema.Array(RuleHit),
   confirmations: Schema.Array(Confirmation),
   youConfirmed: Schema.Boolean,
+  // TODO(api): make it required once the backend sends it. Conditoris/codeitoris-backend#43
+  /** Whether the viewer holds `deploy` on this action's network now. */
+  viewerCanDeploy: Schema.optionalKey(Schema.Boolean),
   /** Peak hour and player threshold warnings from when it was proposed. Never a block. */
   warnings: Schema.Array(Schema.String),
   createdAt: Schema.String,

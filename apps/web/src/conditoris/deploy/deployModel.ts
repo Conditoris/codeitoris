@@ -18,16 +18,27 @@ export const isExpired = (action: PendingActionView, now: number) =>
 export const takesConfirmation = (action: PendingActionView, now: number) =>
   action.state === "pending" && !isExpired(action, now) && !action.youConfirmed;
 
+/** Who is looking: the member id and whether they hold `deploy`, each null until known. */
+export interface Viewer {
+  readonly id: string | null;
+  readonly deployer: boolean | null;
+}
+
 /**
- * Why this viewer can't confirm, whatever they type, or null. The backend refuses the proposer
- * only when the action needs two confirmers. `viewerId` is null while the session is unknown, and
- * then the backend's answer says it instead.
+ * Why this viewer can't confirm, whatever they type, or null. Fails closed: while the viewer's
+ * access or id is unknown, nobody gets the form. The backend refuses the proposer only when the
+ * action needs two confirmers.
  */
-export function viewerBlock(action: PendingActionView, viewerId: string | null): string | null {
+export function viewerBlock(action: PendingActionView, viewer: Viewer): string | null {
+  if (viewer.deployer === null) return "Checking access.";
+  if (!viewer.deployer || action.viewerCanDeploy === false) {
+    return "You need deploy on this network.";
+  }
+  if (viewer.id === null) return "Checking access.";
   if (action.youConfirmed) {
     return "You confirmed this already. A second member with deploy has to give the other confirmation.";
   }
-  if (action.required >= 2 && viewerId !== null && action.proposer.memberId === viewerId) {
+  if (action.required >= 2 && action.proposer.memberId === viewer.id) {
     return "You proposed this, and it needs two confirmers, so two other members with deploy have to confirm it.";
   }
   return null;
@@ -37,13 +48,13 @@ export function viewerBlock(action: PendingActionView, viewerId: string | null):
 export function needsYou(
   actions: ReadonlyArray<PendingActionView>,
   now: number,
-  viewerId: string | null,
+  viewer: Viewer,
 ): ReadonlyArray<PendingActionView> {
   return actions
     .filter(
       (action) =>
         action.state === "watching" ||
-        (takesConfirmation(action, now) && viewerBlock(action, viewerId) === null),
+        (takesConfirmation(action, now) && viewerBlock(action, viewer) === null),
     )
     .toSorted((a, b) => a.expiresAt.localeCompare(b.expiresAt));
 }
@@ -94,15 +105,15 @@ export interface ConfirmInput {
   readonly scheduleAt: string | null;
 }
 
-/** What still stops the person from sending the confirmation, or null when they can. */
+/**
+ * What still stops the person from sending the confirmation, or null when they can. The form shows
+ * only once `viewerBlock` is null.
+ */
 export function confirmBlocker(
   action: PendingActionView,
   input: ConfirmInput,
   now: number,
-  viewerId: string | null,
 ): string | null {
-  const blocked = viewerBlock(action, viewerId);
-  if (blocked !== null) return blocked;
   if (needsTypedEnvironment(action) && input.typedEnvironment.trim() !== action.environment) {
     return `Type ${action.environment} to confirm.`;
   }
