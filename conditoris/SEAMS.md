@@ -412,6 +412,27 @@ stack in `appearanceFonts.ts` is only the fallback after a picked font.
 | `apps/web/src/main.tsx` | The overrides have to load after `index.css`, and no setting or policy carries a stylesheet. | Imports `./conditoris/look` after `./index.css`. That module loads the fonts and the stylesheet and starts `themeTeal`. |
 | `apps/web/package.json` | The fonts are bundled.                                                                       | Adds `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` to `dependencies`.                              |
 
+## Error reporting
+
+Release builds report the web app's errors to Sentry when the build carries a DSN in
+`VITE_CODEITORIS_SENTRY_DSN`, which `conditoris-release.yml` sets from the
+`CODEITORIS_APP_SENTRY_DSN` secret. "Send error reports" on the Codeitoris page is on by default in
+release builds, and turning it off closes the client. Dev builds and builds without a DSN send nothing
+and never load the SDK. The release is `codeitoris@<VERSION>`, the version the release workflow builds.
+
+`sentryClient.ts` installs only the error capturing integrations, with `defaultIntegrations: false`,
+so the chunk has no replay, feedback, tracing or session code (about 96 KB minified, 33 KB gzipped).
+Without `browserSessionIntegration` there are no release health sessions: SDK 11 has no
+`autoSessionTracking` or `sendDefaultPii` option, and `dataCollection` replaces the second.
+`scrub.ts` is the `beforeSend`: it sets `user` to `{ ip_address: null }`, drops request headers, query
+and body and typed input, cuts stack frame files to the page path or the bare file name, and redacts
+credentials, ids, emails, addresses and the person's folder in home paths from every string.
+
+| File                    | Why                                           | Patch                                                                                                                        |
+| ----------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/main.tsx` | Reporting has to start before the app does.   | Imports `startErrorReporting` from `./conditoris/errorReporting/startErrorReporting` and calls it before `startAppServices`. |
+| `apps/web/package.json` | The app reports through Sentry's browser SDK. | Adds `@sentry/browser` to `dependencies`.                                                                                    |
+
 ## Smart summaries
 
 The Summaries pages (`apps/web/src/conditoris/summaries/`, routes `/summaries` and

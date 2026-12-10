@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
 import "@fontsource-variable/inter";
 import "./index.css";
 import "./conditoris/look";
+import { startErrorReporting } from "./conditoris/errorReporting/startErrorReporting";
 
 import { trackKeyboardLayout } from "./keyboardLayout";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
@@ -16,6 +17,7 @@ import { chunkLoadState } from "./lib/chunkReloadGuard";
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
+startErrorReporting();
 const router = startAppServices();
 
 const cloudConfig = resolveCloudPublicConfig();
