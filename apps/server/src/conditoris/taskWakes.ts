@@ -43,6 +43,7 @@ import { type ActiveSession, CodeitorisConnection } from "./CodeitorisConnection
 import { isSendablePath, workingDirectoryOf } from "./codeitorisMcpServer.ts";
 import { makeReviewDelivery } from "./reviewDelivery.ts";
 import { ReviewCacheService } from "./reviewOriginals.ts";
+import { TestPilotService } from "./testpilot/service.ts";
 
 // The backend ends each stream after 15 minutes, so a quick reconnect is the normal case.
 const RECONNECT_AFTER_END = Duration.seconds(1);
@@ -113,6 +114,7 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
   const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
   const milestones = yield* MilestoneHub.MilestoneHub;
   const reviewCache = yield* ReviewCacheService;
+  const testPilot = yield* Effect.serviceOption(TestPilotService);
   // Placing a review reads files and runs git, so delivery carries the services it needs.
   const diskServices = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
@@ -261,6 +263,12 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
     data: string,
   ) {
     if (name === BOARD_EVENT.review) return yield* onReview(active, data);
+    if (Option.isSome(testPilot)) {
+      const { bridge } = testPilot.value;
+      // A bridge call can wait minutes for a game to start, so it never holds up the stream.
+      if (name === BOARD_EVENT.testpilot) return void bridge.onCall(data);
+      if (name === BOARD_EVENT.ready) return void bridge.onBoardReady();
+    }
     if (name !== BOARD_EVENT.wake) return;
     const parsed = decodeWake(data);
     // The backend sends a waiting wake-up again after each reconnect.
@@ -373,10 +381,10 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
 });
 
 /**
- * Follows the board's event stream as this machine's session. A `wake` for one of its sessions
- * starts a turn in the thread working in that folder, once the backend confirms the session is
- * under its hourly cap. When a turn ends, the session is marked idle so a teammate can wake it.
- * A `review` is the person's sent corrections, delivered to the thread as one queued prompt.
+ * Follows the board's event stream as this machine's session. A `wake` starts a turn in the
+ * session's thread once the backend confirms it is under its hourly cap, and a finished turn marks
+ * the session idle. A `review` goes to the thread as one queued prompt, a `testpilot` call to the
+ * TestPilot bridge.
  */
 export const layer = (options: { readonly fetch?: typeof globalThis.fetch } = {}) =>
   Layer.effectDiscard(make(options));

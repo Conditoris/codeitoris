@@ -14,11 +14,13 @@ import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useTerminalUiStateStore } from "~/terminalUiStateStore";
 
+import { TestPilotTab } from "../testpilot/TestPilotTab";
 import type { DrawerTab } from "./ideLayout";
 
 const TABS: ReadonlyArray<{ readonly id: DrawerTab; readonly label: string }> = [
   { id: "chat", label: "Chat" },
   { id: "terminal", label: "Terminal" },
+  { id: "testpilot", label: "TestPilot" },
 ];
 
 /**
@@ -83,7 +85,7 @@ function DrawerTerminal({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
   );
 }
 
-/** Chat and terminal for the open session, under the file viewer. */
+/** Chat, terminal and the TestPilot live view for the open session, under the file viewer. */
 export function IdeDrawer({
   threadRef,
   tab,
@@ -148,9 +150,12 @@ export function IdeDrawer({
       <div className={cn("min-h-0 flex-1", !open && "hidden")}>
         {tab === "chat" ? (
           <DrawerChat threadRef={threadRef} runShellCommand={runShellCommand} />
-        ) : (
+        ) : tab === "terminal" ? (
           <DrawerTerminal threadRef={threadRef} />
-        )}
+        ) : open ? (
+          // Mounted only while the drawer is up, so a hidden tab never keeps the game capturing.
+          <TestPilotTab />
+        ) : null}
       </div>
     </section>
   );

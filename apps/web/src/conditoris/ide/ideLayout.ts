@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 
 export type SessionGrouping = "network" | "status" | "ticket";
-export type DrawerTab = "chat" | "terminal";
+export type DrawerTab = "chat" | "terminal" | "testpilot";
 
 /** The IDE page's columns and drawer, kept per person on this machine. */
 const IdeLayout = Schema.Struct({
@@ -14,7 +14,7 @@ const IdeLayout = Schema.Struct({
   /** Share of the viewer column the drawer takes, from 0.15 to 0.9. */
   drawerShare: Schema.Number,
   drawerOpen: Schema.Boolean,
-  drawerTab: Schema.Literals(["chat", "terminal"]),
+  drawerTab: Schema.Literals(["chat", "terminal", "testpilot"]),
   grouping: Schema.Literals(["network", "status", "ticket"]),
   changedOnly: Schema.Boolean,
 });

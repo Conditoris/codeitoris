@@ -35,6 +35,7 @@ import { useCorrections } from "../corrections/useCorrections";
 import type { Reveal } from "./FilePane";
 import { FileViewer } from "./FileViewer";
 import { GoToFileDialog } from "./GoToFileDialog";
+import { TestPilotPopoutHost } from "../testpilot/TestPilotTab";
 import { IdeDrawer } from "./IdeDrawer";
 import { DRAWER_SHARE, SESSIONS_WIDTH, TREE_WIDTH, useIdeLayout } from "./ideLayout";
 import { SessionList } from "./SessionList";
@@ -599,7 +600,8 @@ function SwitchToChatView({ search }: { readonly search: IdeSearch }) {
 
 /**
  * The IDE page: sessions, the session's files with its changes marked, the open file, and a
- * drawer with the session's chat and terminal. A render failure switches to the chat view.
+ * drawer with the session's chat, terminal and TestPilot view. A render failure switches to the
+ * chat view.
  */
 export function IdePage() {
   const search = useIdeSearch();
@@ -611,6 +613,7 @@ export function IdePage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <RenderErrorBoundary fallback={<SwitchToChatView search={search} />}>
           <IdeContent />
+          <TestPilotPopoutHost />
         </RenderErrorBoundary>
       </div>
     </SidebarInset>

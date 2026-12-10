@@ -224,6 +224,8 @@ export const BOARD_EVENT = {
   wakeCapped: "wake_capped",
   /** A submitted review for a session on this machine. Data is a `ReviewDeliveryView`. */
   review: "review",
+  /** The backend asks this machine's TestPilot bridge to act. Data is a `BridgeCallView`. */
+  testpilot: "testpilot",
   end: "end",
 } as const;
 
