@@ -23,6 +23,41 @@ import { matchesSearch, priorityLabel, startListNotice } from "./ticketsModel";
 
 type ListFilter = "mine" | "all";
 
+const HEADINGS: Record<ListFilter, { readonly title: string; readonly description: string }> = {
+  mine: {
+    title: "Your tickets",
+    description:
+      "Linear tickets assigned to you that haven't started. Pick one to start a session on its branch.",
+  },
+  all: {
+    title: "All open tickets",
+    description:
+      "Every open Linear ticket in the networks you can see, whoever it's assigned to. Pick one to start a session on its branch.",
+  },
+};
+
+function emptyList(filter: ListFilter, searching: boolean, mineUnknown: boolean) {
+  if (searching) {
+    return { title: "No ticket matches", description: "Try fewer words, or the other list." };
+  }
+  if (filter === "all") {
+    return {
+      title: "No open tickets",
+      description: "The networks you can see have no open tickets in Linear.",
+    };
+  }
+  return mineUnknown
+    ? {
+        title: "Your tickets aren't known yet",
+        description:
+          "Codeitoris can't tell which tickets are assigned to you. The note above says why.",
+      }
+    : {
+        title: "Nothing waiting for you",
+        description: "No ticket assigned to you is in Triage, Backlog or Todo.",
+      };
+}
+
 const loadPage = () =>
   Promise.all([ticketsApi.mine(), ticketsApi.all()]).then(([mine, all]) => ({ mine, all }));
 
@@ -124,25 +159,24 @@ function Tickets({
   readonly initialKey: string | null;
   readonly reload: () => void;
 }) {
-  const [filter, setFilter] = useState<ListFilter>("mine");
+  const [pickedFilter, setPickedFilter] = useState<ListFilter | null>(null);
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(initialKey);
+  const mineUnknown = data.mine.state !== "ready" && data.mine.tickets.length === 0;
+  const filter = pickedFilter ?? (mineUnknown ? "all" : "mine");
   const list = filter === "mine" ? data.mine.tickets : data.all;
   const shown = list.filter((ticket) => matchesSearch(ticket, query));
   const searching = query.trim() !== "";
-  const nothingToList =
-    data.mine.state !== "ready" && data.mine.tickets.length === 0 && data.all.length === 0;
+  const nothingToList = mineUnknown && data.all.length === 0;
+  const empty = emptyList(filter, searching, mineUnknown);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <ScrollArea className="min-h-0 flex-1">
         <WorkspacePageContainer width="wide" className="gap-6">
           <div className="flex flex-col gap-1">
-            <h2 className="font-semibold text-xl">Your tickets</h2>
-            <p className="text-muted-foreground text-sm">
-              Linear tickets assigned to you that haven't started. Pick one to start a session on
-              its branch.
-            </p>
+            <h2 className="font-semibold text-xl">{HEADINGS[filter].title}</h2>
+            <p className="text-muted-foreground text-sm">{HEADINGS[filter].description}</p>
           </div>
 
           <Notice list={data.mine} onRetry={reload} />
@@ -158,11 +192,13 @@ function Tickets({
                   value={[filter]}
                   onValueChange={(next) => {
                     const value = next[0];
-                    if (value !== undefined) setFilter(value as ListFilter);
+                    if (value !== undefined) setPickedFilter(value as ListFilter);
                   }}
                 >
                   <ToggleGroupItem value="mine">
-                    Assigned to you · {data.mine.tickets.length}
+                    {mineUnknown
+                      ? "Assigned to you"
+                      : `Assigned to you · ${data.mine.tickets.length}`}
                   </ToggleGroupItem>
                   <ToggleGroupItem value="all">All open · {data.all.length}</ToggleGroupItem>
                 </ToggleGroup>
@@ -178,20 +214,8 @@ function Tickets({
               {shown.length === 0 ? (
                 <Empty size="compact" className="min-h-40">
                   <EmptyHeader>
-                    <EmptyTitle>
-                      {searching
-                        ? "No ticket matches"
-                        : filter === "mine"
-                          ? "Nothing waiting for you"
-                          : "No open tickets"}
-                    </EmptyTitle>
-                    <EmptyDescription>
-                      {searching
-                        ? "Try fewer words, or the other list."
-                        : filter === "mine"
-                          ? "No ticket assigned to you is in Triage, Backlog or Todo."
-                          : "The networks you can see have no open tickets in Linear."}
-                    </EmptyDescription>
+                    <EmptyTitle>{empty.title}</EmptyTitle>
+                    <EmptyDescription>{empty.description}</EmptyDescription>
                   </EmptyHeader>
                 </Empty>
               ) : (

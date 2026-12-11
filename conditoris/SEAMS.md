@@ -280,10 +280,12 @@ accepts one, but the composer never passes it.
 
 ## Ask bar and inbox
 
-The ask dialog (`apps/web/src/conditoris/ask/`) sends `POST /v1/ask` through the proxy. It is
-mounted once from `ConditorisNav` with its shortcut, `mod+/`, because upstream binds `mod+k` to the
-command palette. The shortcut is not one of upstream's keybinding commands, so the fork patches no
-keybinding files and Settings does not list it. Every page header gets a button that opens it.
+The ask bar (`apps/web/src/conditoris/ask/`) sends `POST /v1/ask` through the proxy. Every page
+header gets a field to type into, with the answer in a popover under it. A header too narrow for the
+field gets a button that opens a dialog with the same form. `ConditorisNav` mounts that dialog once,
+with the shortcut `mod+/`, because upstream binds `mod+k` to the command palette. The shortcut
+focuses the field, or opens the dialog where there is none. It is not one of upstream's keybinding
+commands, so the fork patches no keybinding files and Settings does not list it.
 
 Beside it, every page header shows the inbox: the questions and handoffs waiting on the person,
 from the board's `waiting` list, with questions answerable in place. While something waits, the
