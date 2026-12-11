@@ -158,6 +158,40 @@ describe("TicketsPage", () => {
     );
   });
 
+  it("opens on all open tickets while Linear doesn't say which are the member's", async () => {
+    resetState();
+    state.mine = { state: "links-unavailable", tickets: [] };
+    await using _screen = await renderPage();
+    await expect.element(page.getByRole("heading", { name: "All open tickets" })).toBeVisible();
+    await expect.element(page.getByText("Chestshop signs lose their owner")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Assigned to you" }));
+    await expect.element(page.getByRole("heading", { name: "Your tickets" })).toBeVisible();
+    await expect.element(page.getByText("Your tickets aren't known yet")).toBeVisible();
+    expect(page.getByText("Nothing waiting for you").query()).toBeNull();
+  });
+
+  it("goes back to the member's tickets once Linear is read", async () => {
+    resetState();
+    state.mine = { state: "not-synced", tickets: [] };
+    await using _screen = await renderPage();
+    await expect.element(page.getByRole("heading", { name: "All open tickets" })).toBeVisible();
+    state.mine = { state: "ready", tickets: [ticket] };
+    await userEvent.click(page.getByRole("button", { name: "Check again" }));
+    await expect.element(page.getByRole("heading", { name: "Your tickets" })).toBeVisible();
+  });
+
+  it("keeps the list the member picked when the data reloads", async () => {
+    resetState();
+    state.mine = { state: "unreachable", tickets: [ticket] };
+    await using _screen = await renderPage();
+    await expect.element(page.getByRole("heading", { name: "Your tickets" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: /^All open/ }));
+    state.mine = { state: "ready", tickets: [ticket] };
+    await userEvent.click(page.getByRole("button", { name: "Check again" }));
+    await expect.element(page.getByText("Linear isn't answering")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "All open tickets" })).toBeVisible();
+  });
+
   it("starts a session on Linear's branch with the ticket as the first message", async () => {
     resetState();
     state.start.mockResolvedValue({
