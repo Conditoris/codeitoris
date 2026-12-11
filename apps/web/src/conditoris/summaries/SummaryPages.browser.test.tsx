@@ -191,6 +191,25 @@ describe("Summary page", () => {
     await expect.element(screen.getByRole("button", { name: "Start a session" })).toBeVisible();
   });
 
+  it("renders the overview's markdown", async () => {
+    resetState();
+    api.view = summary({
+      narrative: {
+        text: "Goal: fix the borders.\n\n**Where it stands**\n- Branch `fix/borders` passes\n- [Build log](https://example.com/log)\n\n**Next**\n1. Check it in game",
+        writtenBy: "Rosa",
+        writtenAt: "2026-12-09T10:00:00Z",
+        original: true,
+      },
+    });
+    await using screen = await renderSummary();
+    const overview = screen.getByRole("region", { name: "Overview" });
+    await expect.element(overview.getByText("Where it stands")).toBeVisible();
+    await expect.element(overview.getByText("fix/borders")).toBeVisible();
+    await expect.element(overview.getByRole("link", { name: "Build log" })).toBeVisible();
+    expect(overview.getByRole("listitem").elements()).toHaveLength(3);
+    expect(overview.element().textContent).not.toMatch(/\*\*|`/);
+  });
+
   it("withholds the author's overview and offers one from what the viewer sees", async () => {
     resetState();
     api.view = summary({

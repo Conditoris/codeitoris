@@ -2,6 +2,7 @@
 import type { NarrativeView, SummaryView } from "@conditoris/client/summaries";
 import { RefreshCwIcon } from "lucide-react";
 
+import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -22,15 +23,14 @@ function Narrative({
     : `Your refresh, ${describeAge(narrative.writtenAt, now)}. Only you see it.`;
   return (
     <div className="flex flex-col gap-1">
-      <p
-        className={
-          muted
-            ? "whitespace-pre-line text-muted-foreground text-sm"
-            : "whitespace-pre-line text-sm leading-relaxed"
-        }
-      >
-        {narrative.text}
-      </p>
+      <ChatMarkdown
+        text={narrative.text}
+        cwd={undefined}
+        lineBreaks
+        untrustedLinks
+        headingLevelOffset={muted ? 4 : 3}
+        className={muted ? "text-muted-foreground" : undefined}
+      />
       <span className="text-muted-foreground text-xs">{byline}</span>
     </div>
   );
