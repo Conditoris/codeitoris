@@ -29,7 +29,7 @@ function Narrative({
         lineBreaks
         untrustedLinks
         headingLevelOffset={muted ? 4 : 3}
-        className={muted ? "text-muted-foreground" : undefined}
+        className={muted ? "text-muted-foreground" : ""}
       />
       <span className="text-muted-foreground text-xs">{byline}</span>
     </div>
