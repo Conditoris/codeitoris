@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { ReactNode } from "react";
 
-import { Button } from "~/components/ui/button";
+import { Button, InlineButton } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import type { DraftId } from "~/composerDraftStore";
 import { useProjects } from "~/state/entities";
@@ -31,14 +31,14 @@ function Line({
 }
 
 function Row({ children }: { readonly children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{children}</div>;
+  return <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-xs">{children}</div>;
 }
 
 function Cancel({ draftId }: { readonly draftId: DraftId }) {
   return (
-    <Button size="xs" variant="ghost-muted" onClick={() => routingChoices.cancel(draftId)}>
+    <InlineButton tone="muted" onClick={() => routingChoices.cancel(draftId)}>
       Cancel
-    </Button>
+    </InlineButton>
   );
 }
 
@@ -76,12 +76,7 @@ function SetupChoice({
       </Line>
       {phase.error === null ? null : <Line tone="error">{phase.error}</Line>}
       <Row>
-        <Button
-          size="xs"
-          variant="secondary"
-          autoFocus
-          onClick={() => routingChoices.setUp(draftId)}
-        >
+        <Button size="xs" variant="default" autoFocus onClick={() => routingChoices.setUp(draftId)}>
           {phase.error === null ? `Set up ${name} and send` : "Try again"}
         </Button>
         <Cancel draftId={draftId} />
@@ -120,7 +115,7 @@ export function RouteChoice({
           <Row>
             <Button
               size="xs"
-              variant="secondary"
+              variant="default"
               autoFocus
               onClick={() => routingChoices.goTo(draftId, phase.join)}
             >
@@ -128,7 +123,7 @@ export function RouteChoice({
             </Button>
             <Button
               size="xs"
-              variant="ghost"
+              variant="outline"
               onClick={() => routingChoices.goTo(draftId, phase.own)}
             >
               Start my own
@@ -150,7 +145,7 @@ export function RouteChoice({
               <Button
                 key={candidate.project.slug}
                 size="xs"
-                variant="secondary"
+                variant="outline"
                 autoFocus={index === 0}
                 onClick={() => routingChoices.chooseProject(draftId, candidate)}
               >

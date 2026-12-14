@@ -96,6 +96,8 @@ export interface SetupPlan {
   readonly present: ReadonlyArray<string>;
   /** Checkouts elsewhere on this machine the project tracks instead of cloning again. */
   readonly track: ReadonlyArray<{ readonly repo: string; readonly path: string }>;
+  /** Checkouts already in the folder that the server has not listed yet; a rescan picks them up. */
+  readonly found: ReadonlyArray<string>;
   /** Repositories to clone into the folder, with where each goes. */
   readonly clone: ReadonlyArray<{ readonly repo: string; readonly path: string }>;
 }
@@ -116,6 +118,7 @@ export function planSetup(input: {
   const present: string[] = [];
   const track: Array<{ repo: string; path: string }> = [];
   const clone: Array<{ repo: string; path: string }> = [];
+  const found: string[] = [];
   const shortNames = new Set<string>();
   const seen = new Set<string>();
   for (const repo of input.repos) {
@@ -125,9 +128,13 @@ export function planSetup(input: {
       present.push(repo);
       continue;
     }
-    const elsewhere = input.folderRepos.find(
-      (entry) => lower(entry.name) === lower(repo) && !isInside(entry.folder, folder),
-    );
+    const checkouts = input.folderRepos.filter((entry) => lower(entry.name) === lower(repo));
+    const inside = checkouts.find((entry) => isInside(entry.folder, folder));
+    if (inside !== undefined) {
+      found.push(inside.folder);
+      continue;
+    }
+    const elsewhere = checkouts[0];
     if (elsewhere !== undefined) {
       track.push({ repo, path: elsewhere.folder });
       continue;
@@ -138,7 +145,7 @@ export function planSetup(input: {
     shortNames.add(lower(short));
     clone.push({ repo, path: joinFolder(folder, short) });
   }
-  return { folder, present, track, clone };
+  return { folder, present, track, found, clone };
 }
 
 export interface LegacyProject<P> {

@@ -60,7 +60,8 @@ export async function setUpServerProject<P extends LocalProject>(
       },
     );
   }
-  if (cloned.length > 0) await ops.rescan(project, cloned);
+  const fresh = [...plan.found, ...cloned];
+  if (fresh.length > 0) await ops.rescan(project, fresh);
   if (failures.length > 0) {
     throw new Error(`Couldn't clone ${failures.join("; ")}`);
   }

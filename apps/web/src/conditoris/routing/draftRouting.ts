@@ -142,7 +142,7 @@ async function apply(
   settle(draftId, true);
 }
 
-async function go(draftId: DraftId, to: Destination) {
+async function go(draftId: DraftId, to: Destination, tracked = false): Promise<void> {
   const context = contexts.get(draftId)?.();
   if (context === undefined) return settle(draftId, false);
   useRoutingStore.getState().setPhase(draftId, { kind: "routing" });
@@ -151,6 +151,11 @@ async function go(draftId: DraftId, to: Destination) {
     case "ready":
       return apply(draftId, placement);
     case "needs-setup":
+      // Adding checkouts the machine already has changes nothing on disk, so it needs no question.
+      if (placement.cloneless && !tracked && context.setUp !== null) {
+        await context.setUp(placement.server, placement.repos, () => undefined);
+        return go(draftId, to, true);
+      }
       if (context.setUp === null) {
         return fail(draftId, `${placement.server.displayName} isn't set up on this machine.`);
       }

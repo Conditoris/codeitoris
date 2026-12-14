@@ -73,6 +73,7 @@ describe("planSetup", () => {
       folder: "/p/Global",
       present: ["acme/claims"],
       track: [{ repo: "Acme/Core", path: "/code/core-lib" }],
+      found: [],
       clone: [
         { repo: "other/claims", path: "/p/Global/claims" },
         { repo: "acme/shops", path: "/p/Global/shops" },
@@ -92,6 +93,19 @@ describe("planSetup", () => {
       "/p/Global/claims",
       "/p/Global/other-claims",
     ]);
+  });
+});
+
+describe("planSetup with a checkout the server has not listed", () => {
+  it("rescans a repository already in the folder instead of cloning over it", () => {
+    const plan = planSetup({
+      server: GLOBAL,
+      repos: ["acme/claims"],
+      existing: { title: "Global", workspaceRoot: "/p/Global" },
+      folderRepos: [{ folder: "/p/Global/claims", name: "acme/claims" }],
+      newProjectsRoot: "/p",
+    });
+    expect(plan).toMatchObject({ found: ["/p/Global/claims"], track: [], clone: [] });
   });
 });
 

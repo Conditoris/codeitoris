@@ -49,7 +49,6 @@ import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnec
 import { makeFolderRepos } from "./folderRepos.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
 import { placeFile, type ReviewCache, ReviewCacheService } from "./reviewOriginals.ts";
-import { type ThreadTasks, threadTasks } from "./threadTasks.ts";
 import { isInsideAny, worktreeView } from "./worktreeChanges.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -477,7 +476,7 @@ const folderReposRoute = (
   );
 
 /** Puts a new thread's session on a task when it opens. See `threadTasks.ts`. */
-const threadTaskRoute = (tasks: ThreadTasks) =>
+const threadTaskRoute = (connection: CodeitorisConnection["Service"]) =>
   route(
     "POST",
     "/thread-task",
@@ -487,7 +486,7 @@ const threadTaskRoute = (tasks: ThreadTasks) =>
       if (body._tag === "None" || body.value.thread === "" || body.value.taskId === "") {
         return problem(400, "codeitoris.bad-request", "Send the thread and the task it joins.");
       }
-      tasks.remember(body.value.thread, body.value.taskId);
+      yield* connection.rememberThreadTask(body.value.thread, body.value.taskId);
       return HttpServerResponse.empty({ status: 204 });
     }),
   );
@@ -767,7 +766,7 @@ export const routes = Layer.unwrap(
       signOutRoute,
       skillDiskRoute(makeLocalRepos(), diskContext, projects),
       folderReposRoute(makeFolderRepos(), diskContext, projects),
-      threadTaskRoute(threadTasks),
+      threadTaskRoute(connection),
       worktreeRoute(diskContext, projects, isManagedWorktreePath),
       reviewPlaceRoute(cache, diskContext, projects, isManagedWorktreePath),
       reviewCacheRoute(cache),

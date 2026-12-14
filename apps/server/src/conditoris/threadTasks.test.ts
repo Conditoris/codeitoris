@@ -1,28 +1,38 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeThreadTasks } from "./threadTasks.ts";
+import { rememberThreadTask, takeThreadTask } from "./threadTasks.ts";
 
 describe("threadTasks", () => {
   it("hands a thread its task once", () => {
-    const tasks = makeThreadTasks();
-    tasks.remember("thread-1", "task-1");
-    expect(tasks.take("thread-1")).toBe("task-1");
-    expect(tasks.take("thread-1")).toBeNull();
-    expect(tasks.take(null)).toBeNull();
+    const entries = rememberThreadTask([], "thread-1", "task-1", 0);
+    const first = takeThreadTask(entries, "thread-1", 0);
+    expect(first.taskId).toBe("task-1");
+    expect(takeThreadTask(first.entries, "thread-1", 0).taskId).toBeNull();
+  });
+
+  it("keeps the latest task when a thread is told twice", () => {
+    const entries = rememberThreadTask(
+      rememberThreadTask([], "thread-1", "task-1", 0),
+      "thread-1",
+      "task-2",
+      1,
+    );
+    expect(entries).toHaveLength(1);
+    expect(takeThreadTask(entries, "thread-1", 1).taskId).toBe("task-2");
   });
 
   it("forgets a task after an hour", () => {
-    let now = 0;
-    const tasks = makeThreadTasks(() => now);
-    tasks.remember("thread-1", "task-1");
-    now = 61 * 60_000;
-    expect(tasks.take("thread-1")).toBeNull();
+    const entries = rememberThreadTask([], "thread-1", "task-1", 0);
+    expect(takeThreadTask(entries, "thread-1", 61 * 60_000)).toEqual({ taskId: null, entries: [] });
   });
 
   it("keeps at most 200 threads, dropping the oldest", () => {
-    const tasks = makeThreadTasks();
-    for (let index = 0; index <= 200; index++) tasks.remember(`thread-${index}`, `task-${index}`);
-    expect(tasks.take("thread-0")).toBeNull();
-    expect(tasks.take("thread-200")).toBe("task-200");
+    let entries = rememberThreadTask([], "thread-0", "task-0", 0);
+    for (let index = 1; index <= 200; index++) {
+      entries = rememberThreadTask(entries, `thread-${index}`, `task-${index}`, index);
+    }
+    expect(entries).toHaveLength(200);
+    expect(takeThreadTask(entries, "thread-0", 200).taskId).toBeNull();
+    expect(takeThreadTask(entries, "thread-200", 200).taskId).toBe("task-200");
   });
 });

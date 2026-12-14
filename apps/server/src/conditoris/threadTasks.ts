@@ -1,40 +1,41 @@
+import * as Schema from "effect/Schema";
+
 // A thread is told its task just before its first turn, so an hour is plenty, and the cap keeps a
-// client that never starts its threads from growing the map.
+// client that never starts its threads from growing the file.
 const TTL_MS = 60 * 60_000;
 const MAX_ENTRIES = 200;
 
-/**
- * The tasks new threads should join, kept in memory until each thread opens its session. A server
- * restart in between loses the entry, and that thread starts a task of its own.
- */
-export function makeThreadTasks(now: () => number = Date.now) {
-  const entries = new Map<string, { readonly taskId: string; readonly at: number }>();
+/** A task a new thread joins when its session opens. `at` is epoch milliseconds. */
+export const ThreadTask = Schema.Struct({
+  thread: Schema.String,
+  taskId: Schema.String,
+  at: Schema.Number,
+});
+export type ThreadTask = typeof ThreadTask.Type;
 
-  const dropExpired = () => {
-    const cutoff = now() - TTL_MS;
-    for (const [thread, entry] of entries) {
-      if (entry.at < cutoff) entries.delete(thread);
-    }
-  };
+const fresh = (entries: ReadonlyArray<ThreadTask>, now: number) =>
+  entries.filter((entry) => entry.at >= now - TTL_MS);
 
-  return {
-    remember(thread: string, taskId: string) {
-      dropExpired();
-      entries.delete(thread);
-      entries.set(thread, { taskId, at: now() });
-      while (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value!);
-    },
-    /** The task `thread` should join, once: the backend keeps the session on it afterwards. */
-    take(thread: string | null): string | null {
-      if (thread === null) return null;
-      dropExpired();
-      const entry = entries.get(thread);
-      entries.delete(thread);
-      return entry?.taskId ?? null;
-    },
-  };
+/** `entries` with `thread` now joining `taskId`, the oldest dropped past the cap. */
+export function rememberThreadTask(
+  entries: ReadonlyArray<ThreadTask>,
+  thread: string,
+  taskId: string,
+  now: number,
+): ReadonlyArray<ThreadTask> {
+  const kept = fresh(entries, now).filter((entry) => entry.thread !== thread);
+  return [...kept, { thread, taskId, at: now }].slice(-MAX_ENTRIES);
 }
 
-export type ThreadTasks = ReturnType<typeof makeThreadTasks>;
-
-export const threadTasks: ThreadTasks = makeThreadTasks();
+/** The task `thread` joins, taken out once: the backend keeps the session on it afterwards. */
+export function takeThreadTask(
+  entries: ReadonlyArray<ThreadTask>,
+  thread: string,
+  now: number,
+): { readonly taskId: string | null; readonly entries: ReadonlyArray<ThreadTask> } {
+  const kept = fresh(entries, now);
+  return {
+    taskId: kept.find((entry) => entry.thread === thread)?.taskId ?? null,
+    entries: kept.filter((entry) => entry.thread !== thread),
+  };
+}

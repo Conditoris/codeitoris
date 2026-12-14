@@ -52,13 +52,21 @@ const reposOwnedBy = (view: RouteView, slug: string) => [
 ];
 
 /**
+ * Every repository the backend matched, each once, the routed project's first. Work that spans the
+ * global project and a network gets worktrees in both.
+ */
+const allRepos = (view: RouteView, slug: string) => [
+  ...new Set([...reposOwnedBy(view, slug), ...view.repos.map((repo) => repo.repo)]),
+];
+
+/**
  * The step for the backend's answer. An answer missing what its action needs falls back to the
  * next safest reading, never to a guess: a task action without its task starts a task of its own
  * in the routed project, and a choice of one becomes that one.
  */
 export function routeStep(view: RouteView): RouteStep {
   const project = targetOf(view.project);
-  const fresh: Destination = { project, repos: reposOwnedBy(view, project.slug), taskId: null };
+  const fresh: Destination = { project, repos: allRepos(view, project.slug), taskId: null };
   const task = view.tasks.find((candidate) => candidate.id === view.taskId) ?? null;
   // A task's own project may differ from the routed one; its name comes from the choices if listed.
   const taskDestination = (found: RouteTaskView): Destination => {
@@ -118,6 +126,8 @@ export type Placement<P> =
       readonly kind: "needs-setup";
       readonly server: ProjectView;
       readonly repos: ReadonlyArray<string>;
+      /** Every missing repository is checked out elsewhere here, so setup only adds folders. */
+      readonly cloneless: boolean;
     }
   /** The catalogue the member can see has no such project. */
   | { readonly kind: "unknown"; readonly name: string };
@@ -152,11 +162,15 @@ export function placeOnMachine<P extends LocalProject>(
   const server = local.servers.find((candidate) => candidate.slug === to.project.slug);
   if (server === undefined) return { kind: "unknown", name: to.project.displayName };
   const project = serverProjectFor(server, local.projects, local.newProjectsRoot);
-  if (project === null) return { kind: "needs-setup", server, repos: to.repos };
+  if (project === null) return { kind: "needs-setup", server, repos: to.repos, cloneless: false };
   const folders = repoFolders(project, local.folderRepos);
   const paths = to.repos.map((repo) => folders.get(repo.toLowerCase()));
   if (paths.some((path) => path === undefined)) {
-    return { kind: "needs-setup", server, repos: to.repos };
+    const checkedOut = new Set(local.folderRepos.map((entry) => entry.name.toLowerCase()));
+    const cloneless = to.repos.every(
+      (repo) => folders.has(repo.toLowerCase()) || checkedOut.has(repo.toLowerCase()),
+    );
+    return { kind: "needs-setup", server, repos: to.repos, cloneless };
   }
   return {
     kind: "ready",

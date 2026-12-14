@@ -20,8 +20,10 @@ export const RouteRequest = Schema.Struct({
 });
 export type RouteRequest = typeof RouteRequest.Type;
 
-/** What the start screen offers first. */
-/** `no-access`: the caller may not start or join a task there, and `note` says what they lack. */
+/**
+ * What the start screen offers first. With `no-access` the caller may not start or join a task
+ * there, and `note` says what they lack.
+ */
 export const RouteAction = Schema.Literals([
   "join-own",
   "join-teammate",

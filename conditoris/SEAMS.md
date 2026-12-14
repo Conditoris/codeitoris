@@ -294,8 +294,10 @@ The start screen needs no project (`apps/web/src/conditoris/routing/`). Sending 
 asks the backend's `POST /v1/route` where it belongs, then moves the draft there with upstream's
 `moveDraftToProject` and sets its worktree choice, and only then lets upstream's send run, so the
 prompt, attachments, model and mode are upstream's own and go once. A task to join is handed to
-this machine's server (`POST /api/conditoris/thread-task`), which passes it to the thread's
-`session_open`. When the backend can't be reached, the screen falls back to upstream's project
+this machine's server (`POST /api/conditoris/thread-task`), which keeps it in its state folder
+(`codeitoris-thread-tasks.json`, an hour at most) and passes it to the thread's `session_open`.
+Work that needs repositories of another project gets worktrees for those too: checkouts already
+on the machine are added to the routed project without asking. When the backend can't be reached, the screen falls back to upstream's project
 picker and the next send goes as upstream has it. When the backend says the person may not work
 there (`no-access`), its note shows under the composer and nothing is sent.
 

@@ -17,6 +17,7 @@ import { useServerProjectSetup } from "./useServerProjectSetup";
 import { useServers } from "./useServers";
 
 const loadFolderRepos = () => codeitorisApi.folderRepos();
+const repositories = (count: number) => (count === 1 ? "1 repository" : `${count} repositories`);
 
 interface Busy {
   readonly key: string;
@@ -107,8 +108,8 @@ export function ServerProjectsList({ heading = null }: { readonly heading?: Reac
         title={server.displayName}
         detail={
           local === null
-            ? `Not on this machine. Setting it up clones its ${total} repositories into one folder.`
-            : `${local.workspaceRoot}, ${held} of ${total} repositories`
+            ? `Not on this machine yet. Setting it up puts its ${repositories(total)} in one folder.`
+            : `${local.workspaceRoot}, ${held} of ${repositories(total)}`
         }
         pill={
           done

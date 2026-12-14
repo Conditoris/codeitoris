@@ -74,7 +74,7 @@ describe("routeStep", () => {
     ).toEqual({ kind: "go", to: { project: GLOBAL, repos: ["acme/claims"], taskId: null } });
   });
 
-  it("starts a new task in the routed project with only the repositories that project owns", () => {
+  it("starts a new task in the routed project with every repository it needs, its own first", () => {
     expect(
       routeStep(
         view({
@@ -86,7 +86,10 @@ describe("routeStep", () => {
           ],
         }),
       ),
-    ).toEqual({ kind: "go", to: { project: ALPHA, repos: ["acme/alpha-core"], taskId: null } });
+    ).toEqual({
+      kind: "go",
+      to: { project: ALPHA, repos: ["acme/alpha-core", "acme/claims"], taskId: null },
+    });
   });
 
   it("asks between the top two when the backend is not confident", () => {
@@ -218,7 +221,12 @@ describe("placeOnMachine", () => {
   it("asks to set up a server that is not on this machine", () => {
     expect(
       placeOnMachine({ project: ALPHA, repos: ["acme/alpha-core"], taskId: null }, local),
-    ).toEqual({ kind: "needs-setup", server: servers[1], repos: ["acme/alpha-core"] });
+    ).toEqual({
+      kind: "needs-setup",
+      server: servers[1],
+      repos: ["acme/alpha-core"],
+      cloneless: false,
+    });
   });
 
   it("asks to set up a server missing a repository the work needs", () => {
@@ -227,7 +235,43 @@ describe("placeOnMachine", () => {
         { project: GLOBAL, repos: ["acme/claims", "acme/shops"], taskId: null },
         local,
       ),
-    ).toMatchObject({ kind: "needs-setup", repos: ["acme/claims", "acme/shops"] });
+    ).toMatchObject({
+      kind: "needs-setup",
+      repos: ["acme/claims", "acme/shops"],
+      cloneless: false,
+    });
+  });
+
+  it("adds a network repository checked out elsewhere to work routed to the global project", () => {
+    const withAlpha = {
+      ...local,
+      folderRepos: [
+        ...folderRepos,
+        { folder: "/projects/Alpha/alpha-core", name: "acme/alpha-core" },
+      ],
+    };
+    expect(
+      placeOnMachine(
+        { project: GLOBAL, repos: ["acme/claims", "acme/alpha-core"], taskId: null },
+        withAlpha,
+      ),
+    ).toMatchObject({ kind: "needs-setup", server: servers[0], cloneless: true });
+    const tracked = {
+      ...globalProject,
+      trackedFolders: [
+        ...globalProject.trackedFolders,
+        { path: "/projects/Alpha/alpha-core", name: "alpha-core" },
+      ],
+    };
+    expect(
+      placeOnMachine(
+        { project: GLOBAL, repos: ["acme/claims", "acme/alpha-core"], taskId: null },
+        { ...withAlpha, projects: [tracked] },
+      ),
+    ).toMatchObject({
+      kind: "ready",
+      repositories: ["/projects/Global/claims", "/projects/Alpha/alpha-core"],
+    });
   });
 
   it("refuses a project the member's catalogue does not list", () => {
