@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   accountLinksUrl,
+  type LinearLink,
   rememberRows,
   rowsToDo,
   type SetupProgress,
@@ -11,9 +12,12 @@ import {
   shouldShowStep,
 } from "./setupModel";
 
-const progress = (github: AuthorisationView, linear: StartListState): SetupProgress => ({
+const progress = (
+  github: AuthorisationView,
+  linear: StartListState | LinearLink,
+): SetupProgress => ({
   github: { kind: "loaded", value: github },
-  linear: { kind: "loaded", value: linear },
+  linear: { kind: "loaded", value: typeof linear === "string" ? { state: linear } : linear },
 });
 
 const statuses = (value: SetupProgress) =>
@@ -45,6 +49,33 @@ describe("setupRows", () => {
     for (const state of ["ready", "not-synced", "unreachable"] as const) {
       expect(statuses(progress({ state: "ready" }, state)).linear).toBe("done");
     }
+  });
+
+  it("names the GitHub and Linear accounts each link is for", () => {
+    const rows = setupRows(
+      progress(
+        {
+          state: "not-authorised",
+          linkedLogin: "rosa",
+          linkedAvatarUrl: "https://avatars.githubusercontent.com/u/7",
+        },
+        {
+          state: "unreachable",
+          linkedHandle: "rosa.l",
+          linkedName: "Rosa Lind",
+          linkedAvatarUrl: null,
+        },
+      ),
+    );
+    expect(rows.map((row) => row.account)).toEqual([
+      { handle: "rosa", name: null, avatarUrl: "https://avatars.githubusercontent.com/u/7" },
+      null,
+      { handle: "rosa.l", name: "Rosa Lind", avatarUrl: null },
+    ]);
+  });
+
+  it("names no Linear account when the backend leaves it out", () => {
+    expect(setupRows(progress({ state: "ready" }, "ready"))[2]?.account).toBeNull();
   });
 
   it("offers no button for what only an admin can fix", () => {

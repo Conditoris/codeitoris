@@ -27,6 +27,7 @@ export const AuthorisationView = Schema.Struct({
   linkedLogin: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** The GitHub account the stored token acts as. */
   authorisedLogin: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  linkedAvatarUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type AuthorisationView = typeof AuthorisationView.Type;
 

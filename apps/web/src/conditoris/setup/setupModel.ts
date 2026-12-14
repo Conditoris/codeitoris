@@ -1,8 +1,21 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { AuthorisationView } from "@conditoris/client/setup";
-import type { StartListState } from "@conditoris/client/tickets";
+import type { StartListView } from "@conditoris/client/tickets";
 
 export type SetupRowId = "github" | "app" | "linear";
+
+/** The parts of the get-started list that say whether, and as whom, Linear is linked. */
+export type LinearLink = Pick<
+  StartListView,
+  "state" | "linkedHandle" | "linkedName" | "linkedAvatarUrl"
+>;
+
+/** The outside account a row is linked as. */
+export interface LinkedAccount {
+  readonly handle: string;
+  readonly name: string | null;
+  readonly avatarUrl: string | null;
+}
 
 /**
  * `todo` has a button that fixes it. `waiting` needs an earlier row first, `unavailable` needs an
@@ -18,7 +31,8 @@ export interface SetupRow {
   /** What finishing the row unlocks, in one sentence. */
   readonly unlocks: string;
   readonly status: SetupRowStatus;
-  /** The account it is done as, or why it cannot be done yet. */
+  readonly account: LinkedAccount | null;
+  /** Why it cannot be done yet, or what else to know about it. */
   readonly detail: string | null;
   readonly action: { readonly kind: SetupAction; readonly label: string } | null;
 }
@@ -30,7 +44,7 @@ export type Check<T> =
 
 export interface SetupProgress {
   readonly github: Check<AuthorisationView>;
-  readonly linear: Check<StartListState>;
+  readonly linear: Check<LinearLink>;
 }
 
 const LINKS_UNAVAILABLE = "The platform does not share linked accounts with Codeitoris yet.";
@@ -39,21 +53,31 @@ const GITHUB = {
   id: "github",
   title: "Link GitHub",
   unlocks: "Pull requests and reviews show up under your own name.",
+  account: null,
 } as const;
 const APP = {
   id: "app",
   title: "Authorise the Codeitoris GitHub App",
   unlocks: "Sessions open pull requests as you, and you review them from Codeitoris.",
+  account: null,
 } as const;
 const LINEAR = {
   id: "linear",
   title: "Link Linear",
   unlocks: "Tickets assigned to you show up with Start buttons.",
+  account: null,
 } as const;
 
 const linkGitHub = { kind: "link-github", label: "Link GitHub" } as const;
 const linkLinear = { kind: "link-linear", label: "Link Linear" } as const;
 const authorise = (label: string) => ({ kind: "authorise-app", label }) as const;
+
+const linkedAccount = (
+  handle: string | null | undefined,
+  name: string | null | undefined,
+  avatarUrl: string | null | undefined,
+): LinkedAccount | null =>
+  handle == null ? null : { handle, name: name ?? null, avatarUrl: avatarUrl ?? null };
 
 function gitHubRows(check: Check<AuthorisationView>): [SetupRow, SetupRow] {
   if (check.kind === "checking") {
@@ -68,9 +92,9 @@ function gitHubRows(check: Check<AuthorisationView>): [SetupRow, SetupRow] {
       { ...APP, status: "unknown", detail: null, action: null },
     ];
   }
-  const { state, linkedLogin, authorisedLogin } = check.value;
-  const linkedAs = linkedLogin == null ? null : `Linked as @${linkedLogin}`;
-  const linked = { ...GITHUB, status: "done", detail: linkedAs, action: null } as const;
+  const { state, linkedLogin, authorisedLogin, linkedAvatarUrl } = check.value;
+  const account = linkedAccount(linkedLogin, null, linkedAvatarUrl);
+  const linked = { ...GITHUB, status: "done", account, detail: null, action: null } as const;
   switch (state) {
     case "off":
       return [
@@ -130,14 +154,15 @@ function gitHubRows(check: Check<AuthorisationView>): [SetupRow, SetupRow] {
   }
 }
 
-function linearRow(check: Check<StartListState>): SetupRow {
+function linearRow(check: Check<LinearLink>): SetupRow {
   switch (check.kind) {
     case "checking":
       return { ...LINEAR, status: "checking", detail: null, action: null };
     case "failed":
       return { ...LINEAR, status: "unknown", detail: check.message, action: linkLinear };
   }
-  switch (check.value) {
+  const { state, linkedHandle, linkedName, linkedAvatarUrl } = check.value;
+  switch (state) {
     case "not-connected":
       return {
         ...LINEAR,
@@ -152,7 +177,13 @@ function linearRow(check: Check<StartListState>): SetupRow {
     case "ready":
     case "not-synced":
     case "unreachable":
-      return { ...LINEAR, status: "done", detail: null, action: null };
+      return {
+        ...LINEAR,
+        status: "done",
+        account: linkedAccount(linkedHandle, linkedName, linkedAvatarUrl),
+        detail: null,
+        action: null,
+      };
   }
 }
 
