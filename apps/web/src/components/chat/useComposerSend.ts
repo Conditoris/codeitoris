@@ -143,6 +143,7 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import { routeBeforeSend } from "../../conditoris/routing/draftRouting";
+import { askBeforeSend } from "../../conditoris/hotfix/hotfixChats";
 import { ticketWorktreeBranch } from "../../conditoris/tickets/ticketBranches";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
@@ -838,6 +839,18 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: sendContextPreviewAnnotations,
         direct: directAnnotation,
       });
+    const hotfix =
+      directAnnotation ||
+      detachedOverride ||
+      queuedRunEdit.isEditing ||
+      multipleModelSelections !== null ||
+      !activeProject
+        ? null
+        : askBeforeSend(routeThreadKey, promptAtSend, sendInFlightRef);
+    if (hotfix !== null) {
+      promptAtSend = await hotfix;
+      if (isCurrentRouteThread()) promptRef.current = promptAtSend;
+    }
     // A direct "send annotation" writes the draft and sends in the same tick; the reference
     // must be in the text now, not after the next render.
     const draftPrompt = directAnnotation
