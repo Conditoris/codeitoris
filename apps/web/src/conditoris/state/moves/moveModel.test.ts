@@ -3,12 +3,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { sampleAction } from "../../deploy/deployStub";
 import {
+  canCancel,
+  canStop,
   changelogLines,
   groupMoves,
   isAsPlanned,
   people,
   secondPersonLine,
   timeChoices,
+  windowText,
 } from "./moveModel";
 
 const plan: MovePlan = {
@@ -30,6 +33,7 @@ const action = sampleAction("act-1", {
 
 const move: MoveView = {
   id: "move-1",
+  group: "group-1",
   to: "production",
   network: "north",
   bundles: ["acme/claims"],
@@ -51,17 +55,55 @@ describe("starting a move", () => {
     expect(isAsPlanned(move, action, undefined)).toBe(false);
   });
 
-  it("keeps one click on two networks together, and apart from another person's", () => {
-    const south = { ...move, id: "move-2", network: "south", createdAt: "2026-12-14T10:00:01Z" };
-    const later = { ...move, id: "move-3", createdAt: "2026-12-14T10:05:00Z" };
-    expect(groupMoves([move, south, later]).map((group) => group.ids)).toEqual([
-      ["move-1", "move-2"],
-      ["move-3"],
+  it("keeps the moves of one request together, and apart from the next request", () => {
+    const later = { ...move, id: "move-2", group: "group-2", createdAt: "2026-12-14T10:00:01Z" };
+    const south = { ...move, id: "move-3", network: "south" };
+    expect(groupMoves([move, later, south]).map((group) => group.ids)).toEqual([
+      ["move-1", "move-3"],
+      ["move-2"],
     ]);
+  });
+
+  it("offers cancel before a move starts and stop while it runs", () => {
+    expect(canCancel(move)).toBe(true);
+    expect(canCancel({ ...move, state: "scheduled" })).toBe(true);
+    expect(canCancel({ ...move, state: "running" })).toBe(false);
+    expect(canStop({ ...move, state: "running" })).toBe(true);
+    expect(canStop({ ...move, state: "paused" })).toBe(true);
+    expect(canStop(move)).toBe(false);
   });
 });
 
 describe("the move window", () => {
+  it("tells a stopped move from one that never started", () => {
+    const view = {
+      builtAt: "2026-12-14T10:00:00Z",
+      pullRequestsConnected: true,
+      networks: [],
+      stages: [],
+      moves: [],
+      problems: [],
+    };
+    const viewer = { id: "m-you", deployer: true };
+    const now = Date.parse("2026-12-14T10:10:00Z");
+    const stopped: MoveView = {
+      ...move,
+      state: "cancelled",
+      steps: [
+        { name: "Survival", state: "done" },
+        { name: "Proxies", state: "waiting" },
+      ],
+      attention: "Stopped by Sam before Proxies.",
+    };
+    expect(windowText([stopped], "stopped", view, viewer, now)).toEqual({
+      title: "claims stopped",
+      intro: "Stopped by Sam before Proxies.",
+    });
+    expect(windowText([{ ...move, state: "cancelled" }], "stopped", view, viewer, now).title).toBe(
+      "claims did not start",
+    );
+  });
+
   it("names who approved and who was asked", () => {
     const half = {
       ...action,

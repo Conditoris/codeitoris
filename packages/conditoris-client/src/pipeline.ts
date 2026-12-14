@@ -83,9 +83,12 @@ export type MoveStep = typeof MoveStep.Type;
  */
 export const MoveView = Schema.Struct({
   id: Schema.String,
+  /** The same for every move one request started, one per network. */
+  group: Schema.String,
   to: Schema.Literals(["staging", "production"]),
   network: Schema.String,
   bundles: Schema.Array(Schema.String),
+  /** A stopped move ends `cancelled`, with `attention` saying who stopped it and where. */
   state: Schema.Literals([
     "approval",
     "scheduled",
@@ -167,6 +170,16 @@ export function makePipelineClient(call: BackendCall) {
     start: (request: MoveRequest) =>
       call("POST", "/pipeline/moves", decodeMoves, { body: request }),
     move: (id: string) => call("GET", movePath(id), decodeMove),
+    /**
+     * Cancels a move still waiting for approval or for its start time by rejecting its action. 409
+     * once it started.
+     */
+    cancel: (id: string, reason?: string) =>
+      call("POST", movePath(id, "/cancel"), decodeMove, {
+        body: reason === undefined ? {} : { reason },
+      }),
+    /** Ends a running or paused move once the step running now finishes. 409 when it isn't running. */
+    stop: (id: string) => call("POST", movePath(id, "/stop"), decodeMove),
     /** Stops before the next server. The one restarting finishes. */
     pause: (id: string) => call("POST", movePath(id, "/pause"), decodeMove),
     resume: (id: string) => call("POST", movePath(id, "/resume"), decodeMove),

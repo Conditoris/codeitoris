@@ -83,8 +83,11 @@ export const PendingActionView = Schema.Struct({
   rules: Schema.Array(RuleHit),
   confirmations: Schema.Array(Confirmation),
   youConfirmed: Schema.Boolean,
-  /** Names of the members who can still confirm it and have it in their inbox. */
-  asked: optional(Schema.Array(Schema.String)),
+  /**
+   * Names of the members who can still confirm it and were seen with `deploy` on its network in the
+   * last hour. Empty once it no longer takes confirmations.
+   */
+  asked: Schema.Array(Schema.String),
   /** Whether the viewer holds `deploy` on this action's network now. */
   viewerCanDeploy: Schema.Boolean,
   /** Peak hour and player threshold warnings from when it was proposed. Never a block. */

@@ -68,6 +68,7 @@ export function sampleAction(
     rules: [],
     confirmations: [],
     youConfirmed: false,
+    asked: [],
     viewerCanDeploy: true,
     warnings: [],
     createdAt: at(-4),
@@ -405,13 +406,6 @@ export function createStubDeployApi(): StubDeployApi {
       refuse(400, "Type `production` to confirm a production action.");
     }
     const required = request.askForSecond === true ? Math.max(found.required, 2) : found.required;
-    if (
-      required > 1 &&
-      found.proposer.session != null &&
-      found.proposer.memberId === SAMPLE_VIEWER_ID
-    ) {
-      refuse(409, "Your agent proposed this action, so you cannot confirm it.");
-    }
     const confirmations = [...found.confirmations, { ...you, at: at(0) }];
     const complete = confirmations.length >= required;
     return replace({

@@ -213,12 +213,9 @@ describe("the confirm screen", () => {
       .toBeVisible();
   });
 
-  it("tells the proposer of a two-confirmer action why they can't confirm", async () => {
+  it("lets the member whose agent proposed a two-confirmer action give one confirmation", async () => {
     await using _screen = await confirm("act-own");
-    await expect
-      .element(page.getByText(/Your agent proposed this, and it needs two/))
-      .toBeVisible();
-    await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("form", { name: "Confirm" })).toBeVisible();
   });
 
   it("hides the form while it is still checking who the viewer is", async () => {

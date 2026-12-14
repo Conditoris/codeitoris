@@ -459,12 +459,13 @@ bundle never carries it.
 
 Files outside the state and deploy folders that this feature changes:
 
-| File                                            | Why                                                 | Patch                                                                             |
-| ----------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `apps/web/src/routeTree.gen.ts`                 | TanStack Router lists the state and deploy routes.  | Generated.                                                                        |
-| `apps/web/src/conditoris/ConditorisNav.tsx`     | The sidebar needs the State entry.                  | Renders `StateNavItem`, which counts the actions waiting for the member.          |
-| `apps/web/src/conditoris/inbox/InboxButton.tsx` | Pending actions belong in the inbox and its banner. | Polls the pending actions store and renders `InboxActions` above the other items. |
-| `apps/web/src/conditoris/inbox/inboxModel.ts`   | The banner line counts actions to confirm.          | `waitingLine` takes an `actions` count and names it first.                        |
+| File                                            | Why                                                                                                   | Patch                                                                                                                                                                                                                        |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/routeTree.gen.ts`                 | TanStack Router lists the state and deploy routes.                                                    | Generated.                                                                                                                                                                                                                   |
+| `apps/web/src/conditoris/ConditorisNav.tsx`     | The sidebar needs the State entry.                                                                    | Renders `StateNavItem`, which counts the actions waiting for the member.                                                                                                                                                     |
+| `apps/web/src/conditoris/inbox/InboxButton.tsx` | Pending actions belong in the inbox and its banner.                                                   | Polls the pending actions store and renders `InboxActions` above the other items.                                                                                                                                            |
+| `apps/web/src/conditoris/inbox/inboxModel.ts`   | The banner line counts actions to confirm.                                                            | `waitingLine` takes an `actions` count and names it first.                                                                                                                                                                   |
+| `apps/web/src/components/ChatView.tsx`          | A message to the deploy agent is sent, not left in a new chat's composer, and only the chat can send. | Names upstream's idle check for the work-locally resend `draftSendIdle` and passes it to `useSendWhenOpened` (`apps/web/src/conditoris/chatStart/sendWhenOpened.ts`), which sends a draft that `sendWhenOpened` marked once. |
 
 ## TestPilot
 

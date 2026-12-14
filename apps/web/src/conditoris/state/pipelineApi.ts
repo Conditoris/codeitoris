@@ -16,6 +16,8 @@ function samplePipelineApi(): PipelineApi {
     plan: (request) => load().then((api) => api.plan(request)),
     start: (request) => load().then((api) => api.start(request)),
     move: (id) => load().then((api) => api.move(id)),
+    cancel: (id, reason) => load().then((api) => api.cancel(id, reason)),
+    stop: (id) => load().then((api) => api.stop(id)),
     pause: (id) => load().then((api) => api.pause(id)),
     resume: (id) => load().then((api) => api.resume(id)),
   };

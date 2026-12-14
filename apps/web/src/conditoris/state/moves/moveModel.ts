@@ -98,6 +98,15 @@ export function windowPhase(
   return PHASE_ORDER.find((phase) => phases.has(phase)) ?? "waiting";
 }
 
+/** A stopped move ends `cancelled` like one cancelled before its start, but its action ran. */
+const wasStarted = (move: MoveView) =>
+  move.action?.state === "executed" || move.steps.some((step) => step.state !== "waiting");
+
+/** Cancel takes back a move nobody started yet. Stop ends one that runs after its current step. */
+export const canCancel = (move: MoveView) =>
+  move.state === "approval" || move.state === "scheduled";
+export const canStop = (move: MoveView) => move.state === "running" || move.state === "paused";
+
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const uncapital = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
@@ -192,10 +201,12 @@ export function windowText(
         intro: attention ?? "It stopped at the step that failed.",
       };
     case "stopped":
-      return {
-        title: `${names} did not start`,
-        intro: attention ?? "Not enough people approved in time. Nothing moved.",
-      };
+      return moves.some(wasStarted)
+        ? { title: `${names} stopped`, intro: attention ?? "Someone stopped it part way." }
+        : {
+            title: `${names} did not start`,
+            intro: attention ?? "Not enough people approved in time. Nothing moved.",
+          };
     case "done":
       return {
         title: `${names} ${areIs} ${production ? "in production" : "on staging"}`,
@@ -250,8 +261,6 @@ export interface MoveGroup {
   readonly moves: ReadonlyArray<MoveView>;
 }
 
-const SAME_CLICK_MS = 10_000;
-
 /**
  * The moves to show as under way: every open one, and a failed one until a newer move replaces it.
  * One click on several networks makes a move for each, so those share a row and a window.
@@ -272,20 +281,14 @@ export function openMoveGroups(moves: ReadonlyArray<MoveView>): ReadonlyArray<Mo
   return groupMoves(open);
 }
 
+/** The moves one request started, in the order they first appear. */
 export function groupMoves(moves: ReadonlyArray<MoveView>): ReadonlyArray<MoveGroup> {
-  const groups: Array<Array<MoveView>> = [];
-  for (const move of moves) {
-    const group = groups.find(
-      ([first]) =>
-        first!.to === move.to &&
-        first!.startedBy === move.startedBy &&
-        first!.network !== move.network &&
-        Math.abs(Date.parse(first!.createdAt) - Date.parse(move.createdAt)) <= SAME_CLICK_MS,
-    );
-    if (group === undefined) groups.push([move]);
-    else group.push(move);
-  }
-  return groups.map((group) => ({ ids: group.map((move) => move.id), moves: group }));
+  const groups = new Map<string, Array<MoveView>>();
+  for (const move of moves) groups.set(move.group, [...(groups.get(move.group) ?? []), move]);
+  return [...groups.values()].map((group) => ({
+    ids: group.map((move) => move.id),
+    moves: group,
+  }));
 }
 
 /** Where a group of moves stands, in a few words for its row. */
@@ -315,7 +318,7 @@ export function groupLine(group: MoveGroup, viewer: Viewer, now: number): string
     case "failed":
       return lead.attention ?? (at === null ? "Failed" : `Failed at ${uncapital(at)}`);
     case "stopped":
-      return "Did not start";
+      return wasStarted(lead) ? "Stopped" : "Did not start";
     case "done":
       return "Done";
   }
@@ -414,7 +417,7 @@ export function people(action: PendingActionView, network: string): ReadonlyArra
     approved: true,
   }));
   if (action.waitingFor === 0) return approved;
-  const asked = action.asked ?? [];
+  const { asked } = action;
   const name =
     asked.length === 0
       ? `${approved.length === 0 ? "Anyone" : "Someone else"} who can deploy ${network}`

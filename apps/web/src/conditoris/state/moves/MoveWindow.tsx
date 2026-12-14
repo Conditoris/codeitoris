@@ -24,7 +24,15 @@ import { pipelineApi } from "../pipelineApi";
 import { type MoveTarget, networkName } from "../pipelineModel";
 import { ApproveForm, MoveSteps, People } from "./MoveApproval";
 import { MoveChangelog, OwnChangelog, RollbackPanel } from "./MoveDone";
-import { bundlesOf, movePhase, networksOf, windowPhase, windowText } from "./moveModel";
+import {
+  bundlesOf,
+  canCancel,
+  canStop,
+  movePhase,
+  networksOf,
+  windowPhase,
+  windowText,
+} from "./moveModel";
 import { Refusal } from "./MoveParts";
 
 const POLL_MS = 3_000;
@@ -130,10 +138,40 @@ export function MoveWindow({
       </Button>
     );
     if (!canDeploy) return close;
+    const cancel = moves.some(canCancel) ? (
+      <Button
+        variant="ghost"
+        className="sm:me-auto"
+        disabled={busy}
+        onClick={() => void each(canCancel, (move) => pipelineApi.cancel(move.id))}
+      >
+        {several ? "Cancel these moves" : "Cancel this move"}
+      </Button>
+    ) : null;
+    const stop = moves.some(canStop) ? (
+      <Button
+        variant="destructive-outline"
+        className="sm:me-auto"
+        disabled={busy}
+        onClick={() => void each(canStop, (move) => pipelineApi.stop(move.id))}
+      >
+        Stop after this step
+      </Button>
+    ) : null;
     switch (phase) {
+      case "approve":
+      case "waiting":
+      case "scheduled":
+        return (
+          <>
+            {cancel}
+            {close}
+          </>
+        );
       case "watch":
         return (
           <>
+            {cancel}
             {close}
             <Button
               disabled={busy}
@@ -152,6 +190,7 @@ export function MoveWindow({
       case "running":
         return (
           <>
+            {stop}
             <Button
               variant="outline"
               disabled={busy}
@@ -170,6 +209,7 @@ export function MoveWindow({
       case "paused":
         return (
           <>
+            {stop}
             {close}
             <Button
               disabled={busy}

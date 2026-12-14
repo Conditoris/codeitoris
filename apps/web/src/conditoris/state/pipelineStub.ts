@@ -169,6 +169,8 @@ interface SampleMove {
   done: number;
   paused: boolean;
   finished: boolean;
+  /** Set by stop or cancel: it ends with this line, as the backend's `attention`. */
+  ended: string | null;
 }
 
 export interface SampleOptions {
@@ -213,8 +215,9 @@ export function createStubPipelineApi(
     );
     const two = production && bundles.some((id) => bundleOf(id).servers === "Every server");
     const busy = moves.some(
-      ({ view, finished }) =>
+      ({ view, finished, ended }) =>
         !finished &&
+        ended === null &&
         view.network === network &&
         view.to === request.to &&
         view.state !== "cancelled",
@@ -286,7 +289,7 @@ export function createStubPipelineApi(
       });
     }
     const started = deploy.peek(move.actionId).state === "executed";
-    if (!started || move.finished || move.paused) return;
+    if (!started || move.finished || move.paused || move.ended !== null) return;
     move.since ??= Date.now();
     while (Date.now() - move.since >= stepMs && move.done < move.view.steps.length) {
       move.done += 1;
@@ -297,6 +300,7 @@ export function createStubPipelineApi(
 
   const stateOf = (move: SampleMove, action: PendingActionView): MoveView["state"] => {
     if (move.finished) return "done";
+    if (move.ended !== null) return "cancelled";
     if (action.state === "executed") return move.paused ? "paused" : "running";
     if (action.state === "pending") return "approval";
     return action.state === "scheduled" || action.state === "watching" ? "scheduled" : "cancelled";
@@ -320,13 +324,14 @@ export function createStubPipelineApi(
       })),
       action,
       ...(state === "done" && move.view.to === "production" ? { release: SAMPLE_RELEASE_ID } : {}),
+      ...(move.ended === null ? {} : { attention: move.ended }),
     };
   };
 
   const find = (id: string) =>
     moves.find(({ view }) => view.id === id) ?? refuse(404, `No move ${id}.`);
 
-  const start = (request: MoveRequest, network: string): SampleMove => {
+  const start = (request: MoveRequest, network: string, group: string): SampleMove => {
     const plan = planFor(request, network);
     const id = `move-${moves.length + 1}`;
     const names = plan.bundles.map((bundle) => bundleOf(bundle).name).join(", ");
@@ -343,7 +348,7 @@ export function createStubPipelineApi(
         required: plan.confirmers.confirmers,
         waitingFor: plan.confirmers.confirmers,
         rules: plan.confirmers.rules,
-        ...(two ? { asked: ["Sam", "Kim"] } : {}),
+        asked: two ? ["Sam", "Kim"] : [],
         createdAt: at(0),
         expiresAt: at(10),
       }),
@@ -351,6 +356,7 @@ export function createStubPipelineApi(
     const move: SampleMove = {
       view: {
         id,
+        group,
         to: request.to,
         network,
         bundles: plan.bundles,
@@ -364,6 +370,7 @@ export function createStubPipelineApi(
       done: 0,
       paused: false,
       finished: false,
+      ended: null,
     };
     moves.unshift(move);
     return move;
@@ -404,9 +411,35 @@ export function createStubPipelineApi(
     start: async (request) => {
       const blocked = request.networks.flatMap((network) => planFor(request, network).blockers);
       if (blocked.length > 0) refuse(409, blocked.join(" "));
-      return request.networks.map((network) => viewOf(start(request, network)));
+      const group = `group-${moves.length + 1}`;
+      return request.networks.map((network) => viewOf(start(request, network, group)));
     },
     move: async (id) => viewOf(find(id)),
+    cancel: async (id, reason) => {
+      const move = find(id);
+      const state = viewOf(move).state;
+      if (state !== "approval" && state !== "scheduled") {
+        refuse(409, `The move is ${state}, so it can no longer be cancelled.`);
+      }
+      deploy.change(move.actionId, {
+        state: "rejected",
+        waitingFor: 0,
+        asked: [],
+        ...(reason === undefined ? {} : { outcome: reason }),
+      });
+      move.ended = `Cancelled by ${you.memberName}.`;
+      return viewOf(move);
+    },
+    stop: async (id) => {
+      const move = find(id);
+      const state = viewOf(move).state;
+      if (state !== "running" && state !== "paused") {
+        refuse(409, `The move is ${state}, so there is nothing to stop.`);
+      }
+      const next = move.view.steps[move.done]?.name.toLowerCase() ?? "the end";
+      move.ended = `Stopped by ${you.memberName} before ${next}.`;
+      return viewOf(move);
+    },
     pause: async (id) => {
       const move = find(id);
       if (viewOf(move).state !== "running") refuse(409, "This move is not running.");
