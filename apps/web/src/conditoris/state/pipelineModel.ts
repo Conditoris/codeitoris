@@ -27,7 +27,6 @@ export type Picked = Readonly<Record<OpenStage, ReadonlyArray<string>>>;
 
 export const NOTHING_PICKED: Picked = { ready: [], staging: [] };
 
-export const TARGET: Record<OpenStage, MoveTarget> = { ready: "staging", staging: "production" };
 export const ORIGIN: Record<MoveTarget, OpenStage> = { staging: "ready", production: "staging" };
 
 const KIND_RANK: Record<ChangeKind, number> = { feature: 0, fix: 1, chore: 2 };
@@ -134,7 +133,7 @@ export const goesLine = (
 };
 
 /** A bundle's name in whatever stage it is in, or its repository's name once it has left them all. */
-export function bundleName(view: PipelineView, id: string): string {
+function bundleName(view: PipelineView, id: string): string {
   for (const stage of view.stages) {
     const bundle = stage.bundles.find((candidate) => candidate.id === id);
     if (bundle !== undefined) return bundle.name;

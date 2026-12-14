@@ -111,7 +111,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const uncapital = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** "tomorrow 05:00", to follow a word such as "for". */
-export const startLabel = (iso: string, now: number) => uncapital(whenLabel(iso, now));
+const startLabel = (iso: string, now: number) => uncapital(whenLabel(iso, now));
 
 const firstStart = (moves: ReadonlyArray<MoveView>) =>
   moves.map((move) => move.action?.startAt ?? null).find((startAt) => startAt !== null) ?? null;

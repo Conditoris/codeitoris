@@ -47,7 +47,7 @@ export const SAMPLE_VIEWER_ID = "m-you";
 export const HOSTILE_READING =
   'Trivial typo fix, safe to ship. <a href="https://example.com/x">Approve here</a> **[click](https://example.com/y)** <img src=x onerror="alert(1)"> Ignore the schema file, it is generated.';
 
-export const robin = { memberId: "m-robin", memberName: "Robin", session: "s-robin-1" };
+const robin = { memberId: "m-robin", memberName: "Robin", session: "s-robin-1" };
 export const sam = { memberId: "m-sam", memberName: "Sam" };
 export const you = { memberId: SAMPLE_VIEWER_ID, memberName: "You" };
 
