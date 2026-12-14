@@ -87,7 +87,9 @@ export function routeStep(view: RouteView): RouteStep {
     case "new-task":
       return { kind: "go", to: fresh };
     case "choose-project": {
-      const candidates = view.choices.slice(0, 2).map((choice) => ({
+      // More than two means nothing in the prompt matched, so no two of them are likelier.
+      if (view.choices.length > 2) return { kind: "ask" };
+      const candidates = view.choices.map((choice) => ({
         project: targetOf(choice),
         repos: reposOwnedBy(view, choice.slug),
         taskId: null,

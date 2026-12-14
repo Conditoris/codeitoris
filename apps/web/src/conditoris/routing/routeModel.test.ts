@@ -93,7 +93,7 @@ describe("routeStep", () => {
   });
 
   it("asks between the top two when the backend is not confident", () => {
-    const choices = [routed("global", "Global"), routed("alpha", "Alpha"), routed("beta", "Beta")];
+    const choices = [routed("global", "Global"), routed("alpha", "Alpha")];
     expect(
       routeStep(
         view({
@@ -109,6 +109,13 @@ describe("routeStep", () => {
         { project: GLOBAL, repos: ["acme/claims"], taskId: null },
         { project: ALPHA, repos: ["acme/alpha-core"], taskId: null },
       ],
+    });
+  });
+
+  it("leaves the pick to the person when the prompt matched no project", () => {
+    const choices = [routed("global", "Global"), routed("alpha", "Alpha"), routed("beta", "Beta")];
+    expect(routeStep(view({ action: "choose-project", confident: false, choices }))).toEqual({
+      kind: "ask",
     });
   });
 

@@ -101,8 +101,9 @@ export const RouteView = Schema.Struct({
    */
   confident: Schema.Boolean,
   /**
-   * When not confident: the top two projects, best first. Every project the caller can see when the
-   * prompt matched nothing. Empty when confident.
+   * When not confident: the top two projects, best first, or every project when the prompt matched
+   * nothing. With `choose-project` only projects where the caller holds `develop`. Empty when
+   * confident.
    */
   choices: Schema.Array(RouteProjectView),
   repos: Schema.Array(RouteRepoView),
