@@ -1,526 +1,257 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { NetworkView } from "@conditoris/client/memory";
-import type {
-  LiveGroupView,
-  MergedPull,
-  StateEventView,
-  StateView,
-} from "@conditoris/client/state";
+import type { PipelineView } from "@conditoris/client/pipeline";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { TriangleAlertIcon } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { useState } from "react";
 
-import { Badge } from "~/components/ui/badge";
+import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { ScrollArea } from "~/components/ui/scroll-area";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
-import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
-import { cn } from "~/lib/utils";
+import { useStableCallback } from "~/hooks/useStableCallback";
 
-import { useNow } from "../board/useNow";
-import { ConditorisPageShell, LoadingRows, LoadProblem } from "../ConditorisPageShell";
-import { loadMemberAccess } from "../memberAccess";
+import { ConditorisPageShell, LoadingRows } from "../ConditorisPageShell";
+import { usePendingActionsStore } from "../deploy/pendingActionsStore";
+import { SampleDataNote } from "../deploy/SampleDataNote";
+import { useVisibleInterval } from "../devservers/useVisibleInterval";
+import { SummariesProblem } from "../summaries/SummariesProblem";
 import { useBackendData } from "../useBackendData";
-import { SHARED_CODE, stateApi } from "./stateApi";
+import { ChangeTable, type Picking } from "./ChangeTable";
+import { DeployAgentPanel } from "./DeployAgentPanel";
+import { openMoveGroups } from "./moves/moveModel";
+import { MoveReview } from "./moves/MoveReview";
+import { MoveWindow } from "./moves/MoveWindow";
 import {
-  headline,
-  lastChange,
-  learningOf,
-  reportingLabel,
-  shortCommit,
-  stagingDifferences,
-  versionsOf,
-  whenLabel,
-} from "./statePresentation";
+  countLabel,
+  type MoveTarget,
+  movableNetworks,
+  NOTHING_PICKED,
+  type OpenStage,
+  ORIGIN,
+  type Picked,
+  pickedBundles,
+  stageOf,
+  togglePick,
+} from "./pipelineModel";
+import { pipelineApi } from "./pipelineApi";
 
-// Briefs rebuild at most every 30 seconds, so a faster poll would show nothing new.
-const REFRESH_MS = 30_000;
-const SHARED_CODE_LABEL = "Shared code";
+const IDLE_REFRESH_MS = 30_000;
+const MOVING_REFRESH_MS = 5_000;
 
-const loadNetworks = () => loadMemberAccess().then((member) => member.networks);
-
-function Section({
-  id,
-  title,
-  children,
-}: {
-  readonly id: string;
-  readonly title: ReactNode;
-  readonly children: ReactNode;
-}) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <h3 id={id} className="flex items-center gap-2 font-semibold text-sm">
-        {title}
-      </h3>
-      {children}
-    </section>
-  );
-}
-
-function Placeholder({ children }: { readonly children: ReactNode }) {
-  return <p className="text-muted-foreground text-sm">{children}</p>;
-}
-
-function Stat({ value, label, warn = false }: { value: string; label: string; warn?: boolean }) {
-  return (
-    <div className="flex flex-col">
-      <span className={cn("font-semibold text-2xl", warn && "text-warning-foreground")}>
-        {value}
-      </span>
-      <span className="text-muted-foreground text-sm">{label}</span>
-    </div>
-  );
-}
-
-function Stats({ view, now }: { readonly view: StateView; readonly now: number }) {
-  const changed = lastChange(view);
-  return (
-    <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-      <Stat
-        value={reportingLabel(view.gamemodesRunning, view.gamemodes)}
-        label="gamemodes running"
-        warn={view.gamemodesRunning < view.gamemodes}
-      />
-      <Stat
-        value={reportingLabel(view.serversReporting, view.servers)}
-        label="servers reporting"
-        warn={view.serversReporting < view.servers}
-      />
-      {changed === null ? (
-        <Stat
-          value={view.lastHeardAt == null ? "None yet" : whenLabel(view.lastHeardAt, now)}
-          label="last heartbeat"
-        />
-      ) : (
-        <Stat
-          value={whenLabel(changed.since!, now)}
-          label={`last version change, ${changed.name}`}
-        />
-      )}
-    </div>
-  );
-}
+const loadPipeline = () => pipelineApi.pipeline();
 
 function Problems({ problems }: { readonly problems: ReadonlyArray<string> }) {
   if (problems.length === 0) return null;
   return (
-    <Section
-      id="state-problems"
-      title={
-        <>
-          Needs attention <Badge variant="warning">{problems.length}</Badge>
-        </>
-      }
-    >
-      <ul className="border-b">
-        {problems.map((problem) => (
-          <li key={problem} className="flex items-start gap-3 border-t py-3 text-sm">
-            <TriangleAlertIcon
-              aria-hidden="true"
-              className="mt-0.5 size-4 shrink-0 text-warning-foreground"
-            />
-            {problem}
-          </li>
-        ))}
-      </ul>
-    </Section>
+    <ul aria-label="Problems" className="flex flex-col gap-1.5 text-sm">
+      {problems.map((problem) => (
+        <li key={problem} className="flex items-start gap-2">
+          <TriangleAlertIcon
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-warning-foreground"
+          />
+          {problem}
+        </li>
+      ))}
+    </ul>
   );
 }
 
-const GROUP_COLUMNS = "grid grid-cols-[8rem_minmax(0,1fr)_7.5rem_5rem] gap-3";
-
-function GroupRow({ group, now }: { readonly group: LiveGroupView; readonly now: number }) {
-  const silent = group.servers.filter((server) => server.silent).map((server) => server.name);
-  return (
-    <li className={cn(GROUP_COLUMNS, "items-center border-b py-2.5 text-sm")}>
-      <span className="truncate font-medium">{group.name}</span>
-      <span className="flex min-w-0 flex-col">
-        {group.mixed ? (
-          <>
-            <span>
-              <Badge variant="warning">Mixed versions</Badge>
-            </span>
-            <span className="truncate font-mono text-muted-foreground text-xs">
-              {versionsOf(group).join(", ")}
-            </span>
-          </>
-        ) : group.commit == null ? (
-          <span className="text-muted-foreground">Not reporting</span>
-        ) : (
-          <>
-            <span className="truncate">{group.commitMessage}</span>
-            <span className="font-mono text-muted-foreground text-xs">
-              {shortCommit(group.commit)}
-            </span>
-          </>
-        )}
-      </span>
-      <span className="text-muted-foreground">
-        {group.since == null ? "" : whenLabel(group.since, now)}
-      </span>
-      <span className="flex flex-col">
-        <span className={cn(group.reporting < group.known && "text-warning-foreground")}>
-          {reportingLabel(group.reporting, group.known)}
-        </span>
-        {silent.length === 0 ? null : (
-          <span className="truncate text-muted-foreground text-xs">{silent.join(", ")} silent</span>
-        )}
-      </span>
-    </li>
-  );
-}
-
-function GroupTable({
-  label,
-  groups,
-  now,
+function Tables({
+  view,
+  picked,
+  onPick,
 }: {
-  readonly label: string;
-  readonly groups: ReadonlyArray<LiveGroupView>;
-  readonly now: number;
+  readonly view: PipelineView;
+  readonly picked: Picked;
+  readonly onPick: (stage: OpenStage, bundle: string) => void;
 }) {
+  const pickReady = useStableCallback((bundle: string) => onPick("ready", bundle));
+  const pickStaging = useStableCallback((bundle: string) => onPick("staging", bundle));
+  if (!view.pullRequestsConnected) {
+    return (
+      <Empty size="compact" className="min-h-40">
+        <EmptyHeader>
+          <EmptyTitle>Changes unknown</EmptyTitle>
+          <EmptyDescription>
+            The backend isn't reading pull requests yet, so it can't say what is waiting or what
+            went out.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+  const ready = stageOf(view, "ready");
+  const staging = stageOf(view, "staging");
+  const pickingOf = (stage: OpenStage, onPickHere: Picking["onPick"]): Picking | null => {
+    const movable = stageOf(view, stage)
+      .bundles.filter((bundle) => movableNetworks(bundle, view.networks).length > 0)
+      .map((bundle) => bundle.id);
+    return movable.length === 0 ? null : { movable, picked: picked[stage], onPick: onPickHere };
+  };
   return (
-    <div className="flex flex-col">
-      <div
-        aria-hidden="true"
-        className={cn(GROUP_COLUMNS, "border-b pb-1.5 font-medium text-muted-foreground text-xs")}
-      >
-        <span>Gamemode</span>
-        <span>Version</span>
-        <span>Since</span>
-        <span>Servers</span>
-      </div>
-      <ul aria-label={label}>
-        {groups.map((group) => (
-          <GroupRow key={group.name} group={group} now={now} />
-        ))}
-      </ul>
+    <div className="flex flex-wrap items-start gap-x-7 gap-y-9">
+      <ChangeTable
+        title="Ready for testing"
+        line={countLabel(ready.changes.length)}
+        changes={ready.changes}
+        networks={view.networks}
+        picking={pickingOf("ready", pickReady)}
+      />
+      <ChangeTable
+        title="Staging"
+        line={countLabel(staging.changes.length)}
+        changes={staging.changes}
+        networks={view.networks}
+        picking={pickingOf("staging", pickStaging)}
+      />
+      <ChangeTable
+        title="Production"
+        line="Latest on each server"
+        changes={stageOf(view, "production").changes}
+        networks={view.networks}
+        picking={null}
+      />
     </div>
   );
 }
 
-function Running({ view, now }: { readonly view: StateView; readonly now: number }) {
-  if (!view.listening) {
-    return (
-      <Section id="state-running" title="What's running">
-        <Empty size="compact" className="min-h-32">
-          <EmptyHeader>
-            <EmptyTitle>No live versions</EmptyTitle>
-            <EmptyDescription>
-              Live versions appear once the heartbeat listener is configured. Until then agents are
-              told that what runs on production is unknown.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </Section>
-    );
-  }
-  const staging = stagingDifferences(view);
-  return (
-    <Section id="state-running" title="What's running">
-      {view.production.length === 0 ? (
-        <Placeholder>
-          No production server has sent a heartbeat since the backend started.
-        </Placeholder>
-      ) : (
-        <GroupTable label="Production" groups={view.production} now={now} />
-      )}
-      {view.staging.length === 0 ? null : staging.length === 0 ? (
-        <Placeholder>Staging runs the same as production.</Placeholder>
-      ) : (
-        <>
-          <h4 className="mt-3 font-medium text-muted-foreground text-xs">
-            On staging, where it differs from production
-          </h4>
-          <GroupTable label="Staging" groups={staging} now={now} />
-        </>
-      )}
-    </Section>
-  );
+/** A move being looked over before it starts. It lives only in the window that shows it. */
+interface Review {
+  readonly to: MoveTarget;
+  readonly bundles: ReadonlyArray<string>;
 }
 
-function HeldDevServers({ held }: { readonly held: ReadonlyArray<string> }) {
-  if (held.length === 0) return null;
-  return (
-    <Section
-      id="state-devservers"
-      title={
-        <>
-          Dev servers in use <Badge variant="secondary">{held.length}</Badge>
-        </>
-      }
-    >
-      <ul aria-label="Dev servers in use" className="flex flex-col gap-1 text-sm">
-        {held.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-      <Link
-        to="/dev-servers"
-        className="self-start text-muted-foreground text-xs underline underline-offset-4 hover:text-foreground"
-      >
-        Open dev servers
-      </Link>
-    </Section>
-  );
-}
-
-function PullLine({ pull }: { readonly pull: MergedPull }) {
-  return (
-    <span>
-      {pull.repo} #{pull.number} {pull.title}
-    </span>
-  );
-}
-
-function LearningLink({ event }: { readonly event: StateEventView }) {
-  const id = learningOf(event);
-  if (id === null) return null;
-  return (
-    <Link
-      to="/learnings"
-      search={{ learning: id }}
-      className="text-muted-foreground text-xs underline underline-offset-4 hover:text-foreground"
-    >
-      Open learning
-    </Link>
-  );
-}
-
-function Recently({ view, now }: { readonly view: StateView; readonly now: number }) {
-  const rows = [
-    ...view.recent.map((event) => ({
-      key: `event:${event.id}`,
-      at: event.at,
-      body: (
-        <span className="flex min-w-0 flex-col">
-          <span>
-            {event.text} <LearningLink event={event} />
-          </span>
-          {event.why == null || event.why === event.text ? null : (
-            <span className="text-muted-foreground text-xs">{event.why}</span>
-          )}
-        </span>
-      ),
-    })),
-    ...view.merged.map((pull) => ({
-      key: `pull:${pull.repo}#${pull.number}`,
-      at: pull.mergedAt,
-      body: <PullLine pull={pull} />,
-    })),
-  ].toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
-
-  return (
-    <Section id="state-recent" title="Last 7 days">
-      {rows.length === 0 ? (
-        <Placeholder>Nothing changed in the last 7 days.</Placeholder>
-      ) : (
-        <ul className="flex flex-col gap-2 text-sm">
-          {rows.map((row) => (
-            <li key={row.key} className="flex items-baseline gap-3">
-              <span className="w-28 shrink-0 text-muted-foreground text-xs">
-                {whenLabel(row.at, now)}
-              </span>
-              {row.body}
-            </li>
-          ))}
-        </ul>
-      )}
-      {view.pullRequestsConnected ? null : (
-        <Placeholder>Merged pull requests show here once Codeitoris records them.</Placeholder>
-      )}
-    </Section>
-  );
-}
-
-function NextUp({ view }: { readonly view: StateView }) {
-  return (
-    <Section id="state-next" title="Next up">
-      {!view.pullRequestsConnected ? (
-        <Placeholder>
-          What waits in dev shows here once Codeitoris records merged pull requests.
-        </Placeholder>
-      ) : view.waitingInDev.length === 0 ? (
-        <Placeholder>Nothing waits in dev.</Placeholder>
-      ) : (
-        <ul aria-label="Waiting in dev" className="flex flex-col gap-1 text-sm">
-          {view.waitingInDev.map((pull) => (
-            <li key={`${pull.repo}#${pull.number}`}>
-              <PullLine pull={pull} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {!view.ticketsConnected ? (
-        <Placeholder>Linear tickets show here once Codeitoris reads them.</Placeholder>
-      ) : view.upcoming.length === 0 ? (
-        <Placeholder>No Linear ticket is in progress or next up.</Placeholder>
-      ) : (
-        <ul aria-label="Linear tickets" className="flex flex-col gap-1 text-sm">
-          {view.upcoming.map((ticket) => (
-            <li key={ticket.key}>
-              <span className="font-mono text-muted-foreground text-xs">{ticket.key}</span>{" "}
-              {ticket.title}{" "}
-              <span className="text-muted-foreground text-xs">
-                {[ticket.state, ticket.assignee, ticket.cycle].filter(Boolean).join(" · ")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
-  );
-}
-
-function Brief({ view, now }: { readonly view: StateView; readonly now: number }) {
-  const { brief } = view;
-  return (
-    <details className="border-t pt-4">
-      <summary className="cursor-pointer font-semibold text-sm">
-        What agents are told{" "}
-        <span className="font-normal text-muted-foreground">
-          · {brief.tokens} of {brief.budget} tokens, built {whenLabel(brief.builtAt, now)}
-        </span>
-      </summary>
-      <pre className="mt-3 whitespace-pre-wrap rounded-xl border bg-card p-3.5 font-mono text-xs leading-relaxed">
-        {brief.text}
-      </pre>
-    </details>
-  );
-}
-
-function NetworkState({ view }: { readonly view: StateView }) {
-  const now = useNow();
-  const shared = view.project === SHARED_CODE;
-  return (
-    <WorkspacePageContainer width="wide" className="gap-7">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-semibold text-xl">{headline(view)}</h2>
-        <p className="text-muted-foreground text-sm">
-          {shared
-            ? "Changes to the code every network shares. Agents in shared repositories get the same picture when a session starts."
-            : `What runs on ${view.displayName} right now, from the servers' own heartbeats. Agents get the same picture when a session starts.`}
-        </p>
-      </div>
-      {shared || !view.listening ? null : <Stats view={view} now={now} />}
-      <Problems problems={view.problems} />
-      {shared ? null : <Running view={view} now={now} />}
-      {shared ? null : <HeldDevServers held={view.heldDevServers ?? []} />}
-      <Recently view={view} now={now} />
-      {shared ? null : <NextUp view={view} />}
-      <Brief view={view} now={now} />
-    </WorkspacePageContainer>
-  );
-}
-
-function ProjectState({ project }: { readonly project: string }) {
-  const { state, reload } = useBackendData(project, stateApi.view);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the backend, which has no state stream yet.
-  useEffect(() => {
-    const interval = window.setInterval(() => void reload(), REFRESH_MS);
-    return () => window.clearInterval(interval);
-  }, [reload]);
-
-  return (
-    <ScrollArea className="min-h-0 flex-1">
-      {state.kind === "loaded" ? (
-        <>
-          {state.staleBecause === null ? null : (
-            <div className="px-5 pt-4 sm:px-6">
-              <LoadProblem state={state} what="the state" onRetry={() => void reload()} />
-            </div>
-          )}
-          <NetworkState view={state.data} />
-        </>
-      ) : (
-        <WorkspacePageContainer width="wide">
-          {state.kind === "loading" ? (
-            <LoadingRows />
-          ) : (
-            <LoadProblem state={state} what="the state" onRetry={() => void reload()} />
-          )}
-        </WorkspacePageContainer>
-      )}
-    </ScrollArea>
-  );
-}
-
-function NetworkPicker({
-  networks,
-  project,
-  onPick,
-}: {
-  readonly networks: ReadonlyArray<NetworkView>;
-  readonly project: string;
-  readonly onPick: (project: string) => void;
-}) {
-  const label = (slug: string) =>
-    slug === SHARED_CODE
-      ? SHARED_CODE_LABEL
-      : (networks.find((network) => network.slug === slug)?.displayName ?? slug);
-  return (
-    <Select
-      value={project}
-      onValueChange={(value) => {
-        if (value !== null && value !== project) onPick(value);
-      }}
-    >
-      <SelectTrigger aria-label="Network" size="sm" className="w-auto min-w-40">
-        <SelectValue>{label(project)}</SelectValue>
-      </SelectTrigger>
-      <SelectPopup>
-        {networks.map((network) => (
-          <SelectItem key={network.slug} value={network.slug}>
-            {network.displayName}
-          </SelectItem>
-        ))}
-        <SelectItem value={SHARED_CODE}>{SHARED_CODE_LABEL}</SelectItem>
-      </SelectPopup>
-    </Select>
-  );
-}
-
-/** The State page beside the Board: what runs on a network and what changed. See plan 7.14. */
-export function StatePage() {
+function Board({ view, reload }: { readonly view: PipelineView; readonly reload: () => void }) {
   const navigate = useNavigate();
-  const search = useSearch({ strict: false });
-  const { state: networks, reload } = useBackendData(null, loadNetworks);
-  const project =
-    search.network ?? (networks.kind === "loaded" ? (networks.data[0]?.slug ?? SHARED_CODE) : null);
+  const search: { readonly move?: string } = useSearch({ strict: false });
+  const [picked, setPicked] = useState<Picked>(NOTHING_PICKED);
+  const [review, setReview] = useState<Review | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const shown = review === null && search.move !== undefined ? search.move.split(",") : null;
 
+  const show = (ids: ReadonlyArray<string> | null, because: string | null = null) => {
+    setReview(null);
+    setRefusal(because);
+    void navigate({ to: "/state", search: ids === null ? {} : { move: ids.join(",") } });
+  };
+  const startReview = (next: Review) => {
+    show(null);
+    setReview(next);
+  };
+  const changed = useStableCallback(() => {
+    reload();
+    void usePendingActionsStore.getState().load();
+  });
+  // Closing the review while its move starts leaves the window closed. The move shows under Running now.
+  const started = useStableCallback(
+    (of: Review, ids: ReadonlyArray<string>, because: string | null) => {
+      changed();
+      setPicked((current) => ({
+        ...current,
+        [ORIGIN[of.to]]: current[ORIGIN[of.to]].filter((id) => !of.bundles.includes(id)),
+      }));
+      if (review === of) show(ids, because);
+    },
+  );
+
+  return (
+    <div className="flex min-h-full flex-col">
+      <div className="flex flex-1 flex-col gap-5 px-5 pt-6 pb-10 sm:px-6">
+        <SampleDataNote />
+        <Problems problems={view.problems} />
+        <Tables
+          view={view}
+          picked={picked}
+          onPick={(stage, bundle) => setPicked((current) => togglePick(current, stage, bundle))}
+        />
+      </div>
+      <DeployAgentPanel
+        view={view}
+        picked={picked}
+        groups={openMoveGroups(view.moves)}
+        onReview={(to) =>
+          startReview({
+            to,
+            bundles: pickedBundles(view, picked, ORIGIN[to]).map((bundle) => bundle.id),
+          })
+        }
+        onShow={(ids) => show(ids)}
+      />
+      <Dialog
+        open={review !== null || shown !== null}
+        onOpenChange={(open) => {
+          if (!open) show(null);
+        }}
+      >
+        <DialogPopup className="max-w-xl">
+          {review !== null ? (
+            <MoveReview
+              key={`${review.to}:${review.bundles.join(",")}`}
+              view={view}
+              to={review.to}
+              bundles={review.bundles}
+              onStarted={(ids, because) => started(review, ids, because)}
+              onClose={() => show(null)}
+            />
+          ) : shown !== null ? (
+            <MoveWindow
+              key={shown.join(",")}
+              view={view}
+              ids={shown}
+              refusal={refusal}
+              onRefusal={setRefusal}
+              onChanged={changed}
+              onReview={startReview}
+              onClose={() => show(null)}
+            />
+          ) : null}
+        </DialogPopup>
+      </Dialog>
+    </div>
+  );
+}
+
+/**
+ * The State page: every change on every network by the stage it has reached, and the way to send it
+ * to the next one. `?move=` opens the window of moves that have started.
+ */
+export function StatePage() {
+  const { state, reload } = useBackendData(null, loadPipeline);
+  const moving = state.kind === "loaded" && openMoveGroups(state.data.moves).length > 0;
+  useVisibleInterval(() => void reload(), moving ? MOVING_REFRESH_MS : IDLE_REFRESH_MS);
   return (
     <ConditorisPageShell
       area="state"
       title="State"
       actions={
-        networks.kind === "loaded" && project !== null ? (
-          <NetworkPicker
-            networks={networks.data}
-            project={project}
-            onPick={(network) => void navigate({ to: "/state", search: { network } })}
-          />
-        ) : null
+        <Link
+          to="/state/details"
+          className="text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground"
+        >
+          Details
+        </Link>
       }
     >
-      {networks.kind === "failed" ? (
-        <WorkspacePageContainer width="wide">
-          <LoadProblem state={networks} what="your networks" onRetry={() => void reload()} />
-        </WorkspacePageContainer>
-      ) : project === null ? (
-        <WorkspacePageContainer width="wide">
-          <LoadingRows />
-        </WorkspacePageContainer>
-      ) : (
-        <ProjectState key={project} project={project} />
-      )}
+      <ScrollArea className="min-h-0 flex-1">
+        {state.kind === "loaded" ? (
+          <>
+            {state.staleBecause === null ? null : (
+              <div className="px-5 pt-4 sm:px-6">
+                <SummariesProblem state={state} what="changes" onRetry={() => void reload()} />
+              </div>
+            )}
+            <Board view={state.data} reload={() => void reload()} />
+          </>
+        ) : (
+          <div className="px-5 pt-6 sm:px-6">
+            {state.kind === "loading" ? (
+              <LoadingRows />
+            ) : (
+              <SummariesProblem state={state} what="changes" onRetry={() => void reload()} />
+            )}
+          </div>
+        )}
+      </ScrollArea>
     </ConditorisPageShell>
   );
 }

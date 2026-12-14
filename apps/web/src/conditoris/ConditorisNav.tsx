@@ -18,7 +18,6 @@ import { codeitorisApi } from "./codeitorisApi";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { CodeitorisMark } from "./CodeitorisMark";
 import { connectionPresentation, isSigningIn } from "./connectionPresentation";
-import { DeployNavItem } from "./deploy/DeployNavItem";
 import { IdeNavItem } from "./ide/IdeNavItem";
 import { useStartOnIde } from "./ide/startPage";
 import { ReviewsNavItem } from "./review/ReviewsNavItem";
@@ -146,7 +145,6 @@ export function ConditorisNav() {
           <>
             <BoardNavItem />
             <StateNavItem />
-            <DeployNavItem />
             <ReviewsNavItem />
           </>
         ) : null}

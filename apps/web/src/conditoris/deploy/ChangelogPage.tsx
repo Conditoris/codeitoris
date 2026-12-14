@@ -1,7 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { ChangelogView } from "@conditoris/client/deploy";
 import { Link, useBlocker } from "@tanstack/react-router";
-import { CheckIcon, CopyIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -10,7 +9,6 @@ import { Label } from "~/components/ui/label";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Textarea } from "~/components/ui/textarea";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
-import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
 import { useNow } from "../board/useNow";
 import { ConditorisPageShell, LoadingRows } from "../ConditorisPageShell";
@@ -18,36 +16,13 @@ import { whenLabel } from "../state/statePresentation";
 import { SummariesProblem } from "../summaries/SummariesProblem";
 import { useAction } from "../useAction";
 import { useBackendData } from "../useBackendData";
+import { CopyChangelogButton } from "./CopyChangelogButton";
 import { deployApi } from "./deployApi";
 import { addChangelogLine } from "./deployModel";
 import { Section } from "./DeployOverviewSections";
-import { SampleDataNote } from "./DeployPage";
 import { ReleaseChecks } from "./ReleaseChecks";
 import { loadCanDeploy, loadChangelog } from "./releaseContent";
-
-function CopyButton({ text }: { readonly text: string }) {
-  const [failed, setFailed] = useState(false);
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    onCopy: () => setFailed(false),
-    onError: () => setFailed(true),
-  });
-  return (
-    <span className="inline-flex items-center gap-2">
-      <Button type="button" variant="outline" onClick={() => copyToClipboard(text, undefined)}>
-        {isCopied ? <CheckIcon /> : <CopyIcon />}
-        {isCopied ? "Copied" : "Copy for Discord"}
-      </Button>
-      <span role="status" className="sr-only">
-        {isCopied ? "Changelog copied" : ""}
-      </span>
-      {failed ? (
-        <span role="alert" className="text-destructive-foreground text-xs">
-          Couldn't copy. Select the text and copy it yourself.
-        </span>
-      ) : null}
-    </span>
-  );
-}
+import { SampleDataNote } from "./SampleDataNote";
 
 interface ReleaseKey {
   readonly network: string;
@@ -102,7 +77,7 @@ function ChangelogEditor({
           <Button type="submit" disabled={!changed || pending !== null}>
             Save
           </Button>
-          <CopyButton text={saved.copyText} />
+          <CopyChangelogButton text={saved.copyText} />
         </div>
         {changed ? (
           <p className="text-muted-foreground text-xs">
@@ -205,7 +180,7 @@ function NoNetwork() {
           <EmptyTitle>No network in the link</EmptyTitle>
           <EmptyDescription>
             This changelog link doesn't say which network the release belongs to. Open it again from
-            the Deploy tab.
+            the State page.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -258,15 +233,15 @@ function ChangelogContent({ network, releaseId }: ReleaseKey) {
 export function ChangelogPage({ network, releaseId }: ReleaseKey) {
   return (
     <ConditorisPageShell
-      area="deploy"
+      area="state"
       title="Changelog"
       actions={
         <Link
-          to="/deploy"
+          to="/state/details"
           search={network === "" ? {} : { network }}
           className="text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground"
         >
-          Back to Deploy
+          Back to Details
         </Link>
       }
     >

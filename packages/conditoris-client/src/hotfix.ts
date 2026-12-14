@@ -1,0 +1,115 @@
+import * as Schema from "effect/Schema";
+
+import { type BackendCall, PendingActionView } from "./deploy.ts";
+import { MoveStep } from "./pipeline.ts";
+
+/**
+ * Bodies of the backend's `/v1/hotfixes` routes: a fix that starts from what production runs now and
+ * goes out without waiting for `dev`. See plan section 8.10.
+ */
+
+const optional = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.NullOr(schema));
+
+export const HotfixRisk = Schema.Struct({
+  level: Schema.Literals(["low", "risky"]),
+  /** One plain line each, the backend's own rules first. */
+  reasons: Schema.Array(Schema.String),
+  confirmers: Schema.Number,
+});
+export type HotfixRisk = typeof HotfixRisk.Type;
+
+export const HotfixBranch = Schema.Struct({
+  repo: Schema.String,
+  /** `hotfix/<release>-<n>`. */
+  branch: Schema.String,
+  /** The commit production runs, which the branch starts from. */
+  base: Schema.String,
+});
+export type HotfixBranch = typeof HotfixBranch.Type;
+
+export const HotfixPull = Schema.Struct({
+  repo: Schema.String,
+  number: Schema.Number,
+  title: Schema.String,
+  url: Schema.String,
+  author: Schema.String,
+  into: Schema.String,
+  state: Schema.Literals(["open", "merged", "closed"]),
+});
+export type HotfixPull = typeof HotfixPull.Type;
+
+export const HotfixState = Schema.Literals([
+  /** Branches exist and the fix is being written or reviewed. */
+  "fixing",
+  /** The fix is merged into the hotfix branch and its image is building. */
+  "building",
+  /** Built, and waiting for someone to choose the check and deploy it. */
+  "ready",
+  "checking",
+  "approval",
+  "deploying",
+  "live",
+  "failed",
+  "cancelled",
+]);
+export type HotfixState = typeof HotfixState.Type;
+
+export const HotfixView = Schema.Struct({
+  id: Schema.String,
+  network: Schema.String,
+  broken: Schema.String,
+  /** What the fix does, once there is a pull request. */
+  title: optional(Schema.String),
+  state: HotfixState,
+  servers: Schema.String,
+  branches: Schema.Array(HotfixBranch),
+  pulls: Schema.Array(HotfixPull),
+  /** Null until there is a fix to read. */
+  risk: optional(HotfixRisk),
+  /** The written reason, when it skips the staging check. */
+  skipStaging: optional(Schema.String),
+  steps: Schema.Array(MoveStep),
+  action: optional(PendingActionView),
+  /** The pull requests that bring a live fix back into `main` and `dev`. */
+  back: Schema.Array(HotfixPull),
+  startedBy: Schema.String,
+  createdAt: Schema.String,
+  attention: optional(Schema.String),
+});
+export type HotfixView = typeof HotfixView.Type;
+
+export interface HotfixRequest {
+  readonly network: string;
+  readonly broken: string;
+  /** Repositories the fix touches, as `owner/name`. Needed when there is no pull request. */
+  readonly repos?: ReadonlyArray<string>;
+  /** An existing pull request, as `owner/name#46`. Its commits are brought onto the hotfix branch. */
+  readonly pull?: string;
+}
+
+export interface HotfixDeployRequest {
+  /** At least 10 characters. Leave it out to run the short check on staging first. */
+  readonly skipStaging?: string;
+}
+
+const decodeHotfix = Schema.decodeUnknownSync(HotfixView);
+const decodeHotfixes = Schema.decodeUnknownSync(Schema.Array(HotfixView));
+
+const hotfixPath = (id: string, rest = "") => `/hotfixes/${encodeURIComponent(id)}${rest}`;
+
+export function makeHotfixClient(call: BackendCall) {
+  return {
+    /** Open ones, and those not yet back in `dev`, newest first. */
+    hotfixes: () => call("GET", "/hotfixes", decodeHotfixes),
+    hotfix: (id: string) => call("GET", hotfixPath(id), decodeHotfix),
+    /** Makes the branches. 409 while another hotfix of the network is open. */
+    start: (request: HotfixRequest) => call("POST", "/hotfixes", decodeHotfix, { body: request }),
+    /** Runs the short check, or asks for the approval at once when it skips staging. */
+    deploy: (id: string, request: HotfixDeployRequest) =>
+      call("POST", hotfixPath(id, "/deploy"), decodeHotfix, { body: request }),
+    /** Before it goes live. */
+    cancel: (id: string) => call("POST", hotfixPath(id, "/cancel"), decodeHotfix),
+  };
+}
+
+export type HotfixClient = ReturnType<typeof makeHotfixClient>;

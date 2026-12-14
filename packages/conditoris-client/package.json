@@ -35,6 +35,10 @@
       "types": "./src/desktopBridge.ts",
       "import": "./src/desktopBridge.ts"
     },
+    "./hotfix": {
+      "types": "./src/hotfix.ts",
+      "import": "./src/hotfix.ts"
+    },
     "./localApi": {
       "types": "./src/localApi.ts",
       "import": "./src/localApi.ts"
@@ -46,6 +50,10 @@
     "./memory": {
       "types": "./src/memory.ts",
       "import": "./src/memory.ts"
+    },
+    "./pipeline": {
+      "types": "./src/pipeline.ts",
+      "import": "./src/pipeline.ts"
     },
     "./pkce": {
       "types": "./src/pkce.ts",

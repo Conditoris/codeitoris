@@ -35,6 +35,7 @@ const ACTION = {
   rules: [{ rule: "schema-path", confirmers: 2, detail: "A schema file changed", path: "a.sql" }],
   confirmations: [{ memberId: "m-2", memberName: "Sam", at: "2026-12-11T10:00:00Z" }],
   youConfirmed: false,
+  asked: [],
   viewerCanDeploy: true,
   warnings: ["112 players are online, above the threshold of 80."],
   createdAt: "2026-12-11T09:55:00Z",

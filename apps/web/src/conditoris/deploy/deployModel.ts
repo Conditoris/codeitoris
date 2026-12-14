@@ -38,17 +38,14 @@ export function accessBlock(action: PendingActionView, viewer: Viewer): string |
 }
 
 /**
- * Why this viewer can't confirm, whatever they type, or null. The backend refuses the proposer
- * only when the action needs two confirmers.
+ * Why this viewer can't confirm, whatever they type, or null. The proposer, or the member whose
+ * agent proposed it, may be one of two confirmers. The second has to be someone else.
  */
 export function viewerBlock(action: PendingActionView, viewer: Viewer): string | null {
   const access = accessBlock(action, viewer);
   if (access !== null) return access;
   if (action.youConfirmed) {
     return "You confirmed this already. A second member with deploy has to give the other confirmation.";
-  }
-  if (action.required >= 2 && action.proposer.memberId === viewer.id) {
-    return "You proposed this, and it needs two confirmers, so two other members with deploy have to confirm it.";
   }
   return null;
 }

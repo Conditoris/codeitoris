@@ -1,7 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { PendingActionView } from "@conditoris/client/deploy";
 import { Link } from "@tanstack/react-router";
-import * as Schema from "effect/Schema";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -9,7 +8,6 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 
 import { useNow } from "../board/useNow";
-import { CodeitorisApiError } from "../codeitorisApi";
 import { ConditorisPageShell, LoadingRows } from "../ConditorisPageShell";
 import { useVisibleInterval } from "../devservers/useVisibleInterval";
 import { whenLabel } from "../state/statePresentation";
@@ -17,8 +15,8 @@ import { StatusPill } from "../StatusPill";
 import { SummariesProblem } from "../summaries/SummariesProblem";
 import { messageOf, useBackendData } from "../useBackendData";
 import { FrozenParameters, ReleaseReading, Requirement } from "./ConfirmDetails";
-import { type ConfirmCalls, ConfirmForm } from "./ConfirmForm";
-import { deployApi } from "./deployApi";
+import { confirmCalls } from "./confirmCalls";
+import { ConfirmForm } from "./ConfirmForm";
 import {
   accessBlock,
   actionPill,
@@ -30,24 +28,9 @@ import {
   viewerBlock,
   type Viewer,
 } from "./deployModel";
-import { SampleDataNote } from "./DeployPage";
 import { usePendingActionsStore, useViewer } from "./pendingActionsStore";
 import { loadAction } from "./releaseContent";
-
-const isApiError = Schema.is(CodeitorisApiError);
-
-/** A 403 means the member lost `deploy`, so the tab and banner must catch up. */
-function recheckOnForbidden(error: unknown): never {
-  if (isApiError(error) && error.status === 403) {
-    void usePendingActionsStore.getState().recheckDeployer();
-  }
-  throw error;
-}
-
-const calls: ConfirmCalls = {
-  confirm: (id, request) => deployApi.confirm(id, request).catch(recheckOnForbidden),
-  schedule: (id, startAt) => deployApi.schedule(id, startAt).catch(recheckOnForbidden),
-};
+import { SampleDataNote } from "./SampleDataNote";
 
 type Settle = (refusal: string | null) => void;
 
@@ -59,9 +42,8 @@ function WatchButton({ action, onSettled }: { action: PendingActionView; onSettl
       disabled={pending}
       onClick={() => {
         setPending(true);
-        deployApi
+        confirmCalls
           .watch(action.id)
-          .catch(recheckOnForbidden)
           .then(
             () => onSettled(null),
             (error: unknown) => onSettled(messageOf(error)),
@@ -200,7 +182,7 @@ function ConfirmScreen({
       {action.state === "pending" && !isExpired(action, now) && blocked !== null ? (
         <p className="border-t pt-5 text-sm">{blocked}</p>
       ) : takesConfirmation(action, now) ? (
-        <ConfirmForm action={action} now={now} calls={calls} onSettled={onSettled} />
+        <ConfirmForm action={action} now={now} calls={confirmCalls} onSettled={onSettled} />
       ) : null}
     </WorkspacePageContainer>
   );
@@ -211,7 +193,7 @@ const ACTION_POLL_MS = 15_000;
 
 /**
  * The confirm screen for one pending action, built from the backend's record of it. A page of its
- * own, opened from the banner, the inbox or Deploy, so nothing pops up over other work.
+ * own, opened from the banner, the inbox or a move, so nothing pops up over other work.
  */
 export function ConfirmPage({ actionId }: { readonly actionId: string }) {
   const { state, reload } = useBackendData(actionId, loadAction);
@@ -225,14 +207,14 @@ export function ConfirmPage({ actionId }: { readonly actionId: string }) {
   };
   return (
     <ConditorisPageShell
-      area="deploy"
+      area="state"
       title="Confirm"
       actions={
         <Link
-          to="/deploy"
+          to="/state"
           className="text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground"
         >
-          Back to Deploy
+          Back to State
         </Link>
       }
     >

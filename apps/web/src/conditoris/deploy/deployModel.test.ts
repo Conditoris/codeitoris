@@ -37,6 +37,7 @@ const action = (overrides: Partial<PendingActionView> = {}): PendingActionView =
   rules: [],
   confirmations: [],
   youConfirmed: false,
+  asked: [],
   viewerCanDeploy: true,
   warnings: [],
   createdAt: iso(-1),
@@ -59,13 +60,17 @@ describe("which actions wait on the person", () => {
       action({ id: "gone", state: "expired" }),
       action({ id: "late", expiresAt: iso(-1) }),
       action({ id: "ownSolo", proposer: { memberId: ME, memberName: "Me" } }),
-      action({ id: "ownPair", required: 2, proposer: { memberId: ME, memberName: "Me" } }),
+      action({
+        id: "ownPair",
+        required: 2,
+        proposer: { memberId: ME, memberName: "Me", session: "s-1" },
+      }),
     ];
     expect(
       needsYou(actions, NOW, VIEWER)
         .map((item) => item.id)
         .toSorted(),
-    ).toEqual(["open", "ownSolo", "theirs", "watch"]);
+    ).toEqual(["open", "ownPair", "ownSolo", "theirs", "watch"]);
   });
 
   it("counts nothing to confirm while the viewer is unknown", () => {
@@ -123,10 +128,12 @@ describe("what stops a confirmation", () => {
     ).toBeNull();
   });
 
-  it("refuses the proposer only when two confirmers are needed", () => {
+  it("lets the proposer be one of two confirmers, also when their agent proposed it", () => {
     const proposer = { memberId: ME, memberName: "Me" };
-    expect(viewerBlock(action({ proposer }), VIEWER)).toBeNull();
-    expect(viewerBlock(action({ proposer, required: 2 }), VIEWER)).toMatch(/You proposed this/);
+    const agent = { ...proposer, session: "s-1" };
+    expect(viewerBlock(action({ proposer: agent }), VIEWER)).toBeNull();
+    expect(viewerBlock(action({ proposer: agent, required: 2 }), VIEWER)).toBeNull();
+    expect(viewerBlock(action({ proposer, required: 2 }), VIEWER)).toBeNull();
   });
 
   it("fails closed while the viewer's id or access is unknown", () => {

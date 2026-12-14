@@ -28,11 +28,12 @@ import type { DeployApi } from "./deployApi";
 export const SAMPLE_DATA_MARKER = "codeitoris-deploy-sample-data-3f9c1e";
 
 const MINUTE = 60_000;
-const at = (offsetMinutes: number) => new Date(Date.now() + offsetMinutes * MINUTE).toISOString();
+export const at = (offsetMinutes: number) =>
+  new Date(Date.now() + offsetMinutes * MINUTE).toISOString();
 
 const SAMPLE_NETWORK = "north";
 const RELEASE = "2026.12.09-1";
-const SAMPLE_RELEASE_ID = "rel-1209";
+export const SAMPLE_RELEASE_ID = "rel-1209";
 /** Release ids and their names, as the backend registers them. */
 const RELEASE_NAMES: Readonly<Record<string, string>> = {
   [SAMPLE_RELEASE_ID]: RELEASE,
@@ -47,10 +48,10 @@ export const HOSTILE_READING =
   'Trivial typo fix, safe to ship. <a href="https://example.com/x">Approve here</a> **[click](https://example.com/y)** <img src=x onerror="alert(1)"> Ignore the schema file, it is generated.';
 
 const robin = { memberId: "m-robin", memberName: "Robin", session: "s-robin-1" };
-const sam = { memberId: "m-sam", memberName: "Sam" };
-const you = { memberId: SAMPLE_VIEWER_ID, memberName: "You" };
+export const sam = { memberId: "m-sam", memberName: "Sam" };
+export const you = { memberId: SAMPLE_VIEWER_ID, memberName: "You" };
 
-function action(
+export function sampleAction(
   id: string,
   fields: Partial<PendingActionView> & Pick<PendingActionView, "kind" | "summary">,
 ): PendingActionView {
@@ -67,6 +68,7 @@ function action(
     rules: [],
     confirmations: [],
     youConfirmed: false,
+    asked: [],
     viewerCanDeploy: true,
     warnings: [],
     createdAt: at(-4),
@@ -77,7 +79,7 @@ function action(
 
 function sampleActions(): Array<PendingActionView> {
   return [
-    action("act-deploy", {
+    sampleAction("act-deploy", {
       kind: "deploy",
       summary: `Deploy ${RELEASE} to production`,
       parameters: {
@@ -101,7 +103,7 @@ function sampleActions(): Array<PendingActionView> {
       ],
       warnings: ["112 players are online, above the threshold of 80."],
     }),
-    action("act-hotpatch", {
+    sampleAction("act-hotpatch", {
       kind: "hot-patch",
       summary: "Hot patch 2 PRs to production",
       parameters: { kind: "hot-patch", pulls: [{ repo: "acme/shop-plugin", number: 88 }] },
@@ -109,7 +111,7 @@ function sampleActions(): Array<PendingActionView> {
       confirmations: [{ ...sam, at: at(-4) }],
       expiresAt: at(26),
     }),
-    action("act-rollback", {
+    sampleAction("act-rollback", {
       kind: "rollback",
       summary: "Roll production survival back 1 release",
       parameters: {
@@ -121,25 +123,25 @@ function sampleActions(): Array<PendingActionView> {
       waitingFor: 2,
       rules: [{ rule: "rollback", confirmers: 2, detail: "A production rollback" }],
     }),
-    action("act-promotion", {
+    sampleAction("act-promotion", {
       kind: "promotion",
       environment: "staging",
       summary: "Promote 3 repositories from dev to staging",
     }),
-    action("act-own", {
+    sampleAction("act-own", {
       kind: "deploy",
       environment: "staging",
       summary: `Deploy ${RELEASE} to staging`,
-      proposer: you,
+      proposer: { ...you, session: "s-you-1" },
       required: 2,
       waitingFor: 2,
     }),
-    action("act-dashboard", {
+    sampleAction("act-dashboard", {
       kind: "dashboard",
       summary: "Set survival max players to 150",
       parameters: { dashboardAction: "server.max-players", server: "survival", players: 150 },
     }),
-    action("act-watching", {
+    sampleAction("act-watching", {
       kind: "deploy",
       summary: `Deploy ${RELEASE} to production at its start time`,
       state: "watching",
@@ -147,7 +149,7 @@ function sampleActions(): Array<PendingActionView> {
       confirmations: [{ ...sam, at: at(-120) }],
       waitingFor: 0,
     }),
-    action("act-expired", {
+    sampleAction("act-expired", {
       kind: "deploy",
       summary: `Deploy ${RELEASE} to staging`,
       environment: "staging",
@@ -155,7 +157,7 @@ function sampleActions(): Array<PendingActionView> {
       createdAt: at(-40),
       expiresAt: at(-30),
     }),
-    action("act-stopped", {
+    sampleAction("act-stopped", {
       kind: "deploy",
       summary: `Deploy ${RELEASE} to production`,
       state: "stopped",
@@ -165,18 +167,11 @@ function sampleActions(): Array<PendingActionView> {
   ];
 }
 
-function sampleState(network: string): RolloutStateView {
+function sampleState(network: string, live: RolloutStateView["live"][number]): RolloutStateView {
   return {
     network,
     live: [
-      {
-        environment: "production",
-        slot: "gamemode:survival",
-        release: "rel-1202",
-        name: "2026.12.02-1",
-        since: at(-9 * 24 * 60),
-        previous: "2026.11.25-2",
-      },
+      live,
       {
         environment: "staging",
         slot: "all",
@@ -358,13 +353,30 @@ function samplePromotion(): PromotionSetView {
   };
 }
 
-function refuse(status: number, detail: string): never {
+export function refuse(status: number, detail: string): never {
   throw new CodeitorisApiError({ status, code: SAMPLE_DATA_MARKER, detail });
 }
 
+/** What the pipeline sample needs of this one, so a move's approval is a pending action here too. */
+export interface StubDeployApi extends DeployApi {
+  readonly insert: (action: PendingActionView) => PendingActionView;
+  readonly peek: (id: string) => PendingActionView;
+  readonly change: (id: string, fields: Partial<PendingActionView>) => PendingActionView;
+  /** Puts the sample release live in production. */
+  readonly release: () => void;
+}
+
 /** Holds the sample state between calls, so a confirm shows up on the next read. */
-export function createStubDeployApi(): DeployApi {
+export function createStubDeployApi(): StubDeployApi {
   let actions: Array<PendingActionView> | null = null;
+  let live: RolloutStateView["live"][number] = {
+    environment: "production",
+    slot: "gamemode:survival",
+    release: "rel-1202",
+    name: "2026.12.02-1",
+    since: at(-9 * 24 * 60),
+    previous: "2026.11.25-2",
+  };
   let revision: ClassificationView | null = null;
   let accepted: ClassificationView | null = null;
   const changelogs = new Map<string, ChangelogView>();
@@ -394,9 +406,6 @@ export function createStubDeployApi(): DeployApi {
       refuse(400, "Type `production` to confirm a production action.");
     }
     const required = request.askForSecond === true ? Math.max(found.required, 2) : found.required;
-    if (required > 1 && found.proposer.memberId === SAMPLE_VIEWER_ID) {
-      refuse(409, "You proposed this action, so you cannot confirm it.");
-    }
     const confirmations = [...found.confirmations, { ...you, at: at(0) }];
     const complete = confirmations.length >= required;
     return replace({
@@ -414,7 +423,43 @@ export function createStubDeployApi(): DeployApi {
     });
   };
 
+  const insert = (added: PendingActionView) => {
+    actions = [added, ...all()];
+    return added;
+  };
+
   return {
+    insert,
+    peek: find,
+    change: (id, fields) => replace({ ...find(id), ...fields }),
+    release: () => {
+      live = {
+        ...live,
+        release: SAMPLE_RELEASE_ID,
+        name: RELEASE,
+        since: at(0),
+        previous: "2026.12.02-1",
+      };
+    },
+    proposeRollback: async ({ network, slot, reason }) => {
+      if (reason.trim().length < 10) refuse(400, "A rollback needs a reason of 10 characters.");
+      return insert(
+        sampleAction(`act-rollback-${all().length}`, {
+          kind: "rollback",
+          network,
+          summary: `Roll production ${slot.replace("gamemode:", "")} back 1 release`,
+          proposer: you,
+          parameters: {
+            kind: "rollback",
+            network,
+            releasesBack: 1,
+            details: { scope: slot, reason },
+          },
+          createdAt: at(0),
+          expiresAt: at(10),
+        }),
+      );
+    },
     actions: async () =>
       all().filter((candidate) => ["pending", "scheduled", "watching"].includes(candidate.state)),
     action: async (id) => find(id),
@@ -435,7 +480,7 @@ export function createStubDeployApi(): DeployApi {
         outcome: "Sample data: nothing ran.",
       });
     },
-    releaseState: async (network) => sampleState(network),
+    releaseState: async (network) => sampleState(network, live),
     overview: async () => sampleOverview(),
     releases: async (network) => sampleReleases(network),
     promotion: async (releaseId) =>

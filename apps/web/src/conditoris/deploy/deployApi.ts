@@ -32,6 +32,7 @@ function sampleDeployApi(): DeployApi {
     confirm: (id, request) => load().then((api) => api.confirm(id, request)),
     schedule: (id, startAt) => load().then((api) => api.schedule(id, startAt)),
     watch: (id) => load().then((api) => api.watch(id)),
+    proposeRollback: (request) => load().then((api) => api.proposeRollback(request)),
     releaseState: (network) => load().then((api) => api.releaseState(network)),
     overview: () => load().then((api) => api.overview()),
     releases: (network) => load().then((api) => api.releases(network)),

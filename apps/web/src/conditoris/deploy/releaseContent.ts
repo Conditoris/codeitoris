@@ -15,7 +15,7 @@ function whenNamed<A>(parts: Readonly<Record<string, string>>, load: () => Promi
   return blank === undefined
     ? load()
     : Promise.reject(
-        new Error(`The link names no ${blank[0]}. Open it again from the Deploy tab.`),
+        new Error(`The link names no ${blank[0]}. Open it again from the State page.`),
       );
 }
 
@@ -28,7 +28,7 @@ export function loadReleaseContent(key: string) {
   return whenNamed({ network, release }, () => deployApi.releaseContent(network, release));
 }
 
-/** The network's line on the Deploy tab, or null when the member can't deploy it. */
+/** The network's line on its Details page, or null when the member can't deploy it. */
 export const loadNetworkOverview = (network: string) =>
   whenNamed({ network }, () =>
     deployApi.overview().then((all) => all.find((one) => one.network === network) ?? null),
