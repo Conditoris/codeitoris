@@ -93,6 +93,7 @@ export interface HotfixDeployRequest {
 }
 
 const decodeHotfix = Schema.decodeUnknownSync(HotfixView);
+const decodeAction = Schema.decodeUnknownSync(PendingActionView);
 const decodeHotfixes = Schema.decodeUnknownSync(Schema.Array(HotfixView));
 
 const hotfixPath = (id: string, rest = "") => `/hotfixes/${encodeURIComponent(id)}${rest}`;
@@ -109,6 +110,11 @@ export function makeHotfixClient(call: BackendCall) {
       call("POST", hotfixPath(id, "/deploy"), decodeHotfix, { body: request }),
     /** Before it goes live. */
     cancel: (id: string) => call("POST", hotfixPath(id, "/cancel"), decodeHotfix),
+    /**
+     * Once it is live, or failed partway through production: proposes putting back what its servers
+     * ran before. Nothing restarts until the returned action is confirmed.
+     */
+    rollBack: (id: string) => call("POST", hotfixPath(id, "/rollback"), decodeAction),
   };
 }
 

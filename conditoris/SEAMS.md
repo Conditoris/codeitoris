@@ -495,6 +495,22 @@ Files outside the state and deploy folders that this feature changes:
 | `apps/web/src/conditoris/inbox/inboxModel.ts`   | The banner line counts actions to confirm.                                                            | `waitingLine` takes an `actions` count and names it first.                                                                                                                                                                   |
 | `apps/web/src/components/ChatView.tsx`          | A message to the deploy agent is sent, not left in a new chat's composer, and only the chat can send. | Names upstream's idle check for the work-locally resend `draftSendIdle` and passes it to `useSendWhenOpened` (`apps/web/src/conditoris/chatStart/sendWhenOpened.ts`), which sends a draft that `sendWhenOpened` marked once. |
 
+## Hotfix
+
+The hotfix window, its chat keyword and the Hotfix button live in `apps/web/src/conditoris/hotfix/`.
+They read the backend's `/v1/hotfixes` routes through `makeHotfixClient` in
+`packages/conditoris-client/src/hotfix.ts`, and approve through the pending action routes. Sample
+data from `hotfixStub.ts` loads the same way as the deploy sample, with `VITE_DEPLOY_SAMPLE=1`.
+
+A chat message that mentions a hotfix waits for the person's answer before it sends. The send asks
+through a registry the composer bar fills in, so a chat with no bar, or a member without `deploy`,
+pays one map lookup.
+
+| File                                              | Why                                                                                     | Patch                                                                                                                                                                                                                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/chat/useComposerSend.ts` | Only the composer's send knows a message is about to go, with its attachments and mode. | Before it builds the prompt, awaits `askBeforeSend` (`apps/web/src/conditoris/hotfix/hotfixChats.ts`) and sends what it resolves with. Skipped for annotations, dictation, queued edits, multiple models and chats with no project. |
+| `apps/web/src/components/ChatView.tsx`            | The "Sends as a hotfix" line and a hotfix chat's pill sit above the composer.           | Renders `<HotfixComposerBar />` (`apps/web/src/conditoris/hotfix/HotfixComposerBar.tsx`) after `ChildThreadApprovals`.                                                                                                              |
+
 ## TestPilot
 
 The environment server's bridge (`apps/server/src/conditoris/testpilot/`) answers the backend's

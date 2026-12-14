@@ -89,6 +89,7 @@ import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import { ThreadTaskBanner } from "../conditoris/board/ThreadTaskBanner";
+import { HotfixComposerBar } from "../conditoris/hotfix/HotfixComposerBar";
 import { DraftGetStarted } from "../conditoris/tickets/DraftGetStarted";
 import * as Schema from "effect/Schema";
 import {
@@ -4245,6 +4246,16 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <HotfixComposerBar
+                      threadKey={routeThreadKey}
+                      target={composerDraftTarget}
+                      project={activeProject ?? null}
+                      asking={
+                        !queuedRunEdit.isEditing &&
+                        activePendingUserInput === null &&
+                        multipleModelSelections === null
+                      }
+                    />
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
