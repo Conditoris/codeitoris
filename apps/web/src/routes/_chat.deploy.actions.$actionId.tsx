@@ -7,7 +7,7 @@ function ConfirmRoute() {
   return <ConfirmPage key={actionId} actionId={actionId} />;
 }
 
-/** A pending action's confirm screen, opened from the banner, the inbox or the Deploy tab. */
+/** A pending action's confirm screen, opened from the banner, the inbox or the State page. */
 export const Route = createFileRoute("/_chat/deploy/actions/$actionId")({
   component: ConfirmRoute,
 });

@@ -39,6 +39,31 @@ vi.mock(import("../memberAccess"), async (original) => {
     },
   };
 });
+vi.mock(import("../state/stateApi"), async (original) => ({
+  ...(await original()),
+  stateApi: {
+    view: async (project: string) => ({
+      project,
+      displayName: "North",
+      builtAt: "2026-12-09T10:00:00Z",
+      listening: false,
+      gamemodesRunning: 0,
+      gamemodes: 0,
+      serversReporting: 0,
+      servers: 0,
+      production: [],
+      staging: [],
+      problems: [],
+      recent: [],
+      pullRequestsConnected: false,
+      merged: [],
+      waitingInDev: [],
+      ticketsConnected: false,
+      upcoming: [],
+      brief: { text: "", tokens: 0, budget: 0, builtAt: "2026-12-09T10:00:00Z" },
+    }),
+  },
+}));
 vi.mock(import("./deployApi"), async (original) => {
   const actual = await original();
   const forward = <K extends keyof DeployApi>(key: K) =>
@@ -58,6 +83,7 @@ vi.mock(import("./deployApi"), async (original) => {
         return state.api!.schedule(id, startAt);
       },
       watch: forward("watch"),
+      proposeRollback: forward("proposeRollback"),
       releaseState: forward("releaseState"),
       overview: forward("overview"),
       releases: forward("releases"),
@@ -78,7 +104,7 @@ import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { usePendingActionsStore } from "./pendingActionsStore";
 import { ChangelogPage } from "./ChangelogPage";
 import { ConfirmPage } from "./ConfirmPage";
-import { DeployPage } from "./DeployPage";
+import { DetailsPage } from "../state/DetailsPage";
 import { ReleaseChecks } from "./ReleaseChecks";
 import { createStubDeployApi, HOSTILE_READING, SAMPLE_VIEWER_ID } from "./deployStub";
 
@@ -111,9 +137,9 @@ const confirm = (id: string) => {
   setUp();
   return render(<ConfirmPage actionId={id} />, { router: "/deploy" });
 };
-const deployTab = (capability: "view" | "deploy" = "deploy") => {
+const details = (capability: "view" | "deploy" = "deploy") => {
   setUp(capability);
-  return render(<DeployPage />, { router: "/deploy" });
+  return render(<DetailsPage />, { router: "/state/details" });
 };
 const typeProduction = async () => {
   await userEvent.click(page.getByRole("textbox", { name: "Type production to confirm" }));
@@ -189,7 +215,9 @@ describe("the confirm screen", () => {
 
   it("tells the proposer of a two-confirmer action why they can't confirm", async () => {
     await using _screen = await confirm("act-own");
-    await expect.element(page.getByText(/You proposed this, and it needs two/)).toBeVisible();
+    await expect
+      .element(page.getByText(/Your agent proposed this, and it needs two/))
+      .toBeVisible();
     await expect.element(page.getByRole("form", { name: "Confirm" })).not.toBeInTheDocument();
   });
 
@@ -382,19 +410,9 @@ describe("the confirm screen", () => {
   });
 });
 
-describe("the Deploy tab", () => {
-  it("offers only the networks the member can deploy", async () => {
-    await using _screen = await deployTab();
-    await expect
-      .element(page.getByRole("heading", { name: "Players on North have 2026.12.02-1" }))
-      .toBeVisible();
-    await userEvent.click(page.getByRole("combobox", { name: "Network" }));
-    await expect.element(page.getByRole("option", { name: "North" })).toBeVisible();
-    await expect.element(page.getByRole("option", { name: "South" })).not.toBeInTheDocument();
-  });
-
+describe("the Details page", () => {
   it("shows a split rollout with the backend's safe next step", async () => {
-    await using _screen = await deployTab();
+    await using _screen = await details();
     const servers = page.getByRole("list", { name: "Servers in ro-318" });
     await expect.element(servers.getByText(": survival-01, survival-02")).toBeVisible();
     await expect.element(page.getByText(/Roll back production gamemode:survival/)).toBeVisible();
@@ -402,7 +420,7 @@ describe("the Deploy tab", () => {
   });
 
   it("shows slots, notes, schedules, incidents and rollbacks from the release state", async () => {
-    await using _screen = await deployTab();
+    await using _screen = await details();
     const slots = page.getByRole("list", { name: "Environments" });
     await expect.element(slots.getByText("gamemode:survival")).toBeVisible();
     await expect
@@ -419,7 +437,7 @@ describe("the Deploy tab", () => {
   });
 
   it("shows players, the deploy limits, quiet servers and each release's requirement", async () => {
-    await using _screen = await deployTab();
+    await using _screen = await details();
     await expect
       .element(
         page.getByText(
@@ -443,14 +461,15 @@ describe("the Deploy tab", () => {
   it("says why player counts are missing and still lists the releases", async () => {
     setUp();
     state.api = { ...state.api!, overview: () => Promise.reject(new Error("Backend down.")) };
-    await using _screen = await render(<DeployPage />, { router: "/deploy" });
+    await using _screen = await render(<DetailsPage />, { router: "/state/details" });
     await expect.element(page.getByText("Backend down.")).toBeVisible();
     await expect.element(page.getByRole("list", { name: "Releases" })).toBeVisible();
   });
 
-  it("is empty for a member without deploy anywhere", async () => {
-    await using _screen = await deployTab("view");
-    await expect.element(page.getByText("No network to deploy")).toBeVisible();
+  it("leaves out the release records for a member without deploy", async () => {
+    await using _screen = await details("view");
+    await expect.element(page.getByRole("region", { name: "Next up" })).toBeVisible();
+    await expect.element(page.getByRole("list", { name: "Releases" })).not.toBeInTheDocument();
   });
 });
 
@@ -477,7 +496,7 @@ describe("the changelog screen", () => {
     const text = page.getByRole("textbox", { name: "Discord text" });
     await userEvent.fill(text, "Edited but not saved");
     await expect.element(page.getByText(/Copy gives the saved text/)).toBeVisible();
-    await page.getByRole("link", { name: "Back to Deploy" }).click();
+    await page.getByRole("link", { name: "Back to Details" }).click();
     await expect.element(page.getByText("Your edits aren't saved. Leave anyway?")).toBeVisible();
     await page.getByRole("button", { name: "Stay" }).click();
     await expect.element(text).toHaveValue("Edited but not saved");

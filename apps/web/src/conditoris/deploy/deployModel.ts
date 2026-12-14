@@ -38,8 +38,9 @@ export function accessBlock(action: PendingActionView, viewer: Viewer): string |
 }
 
 /**
- * Why this viewer can't confirm, whatever they type, or null. The backend refuses the proposer
- * only when the action needs two confirmers.
+ * Why this viewer can't confirm, whatever they type, or null. Someone who started the action here
+ * has read it, so they count as one of two. An agent's proposal has been read by nobody yet, so the
+ * member it speaks for can't be one of the two.
  */
 export function viewerBlock(action: PendingActionView, viewer: Viewer): string | null {
   const access = accessBlock(action, viewer);
@@ -47,8 +48,9 @@ export function viewerBlock(action: PendingActionView, viewer: Viewer): string |
   if (action.youConfirmed) {
     return "You confirmed this already. A second member with deploy has to give the other confirmation.";
   }
-  if (action.required >= 2 && action.proposer.memberId === viewer.id) {
-    return "You proposed this, and it needs two confirmers, so two other members with deploy have to confirm it.";
+  const agentProposed = action.proposer.session != null;
+  if (action.required >= 2 && agentProposed && action.proposer.memberId === viewer.id) {
+    return "Your agent proposed this, and it needs two confirmers, so two other members with deploy have to confirm it.";
   }
   return null;
 }

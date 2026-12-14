@@ -1,10 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { DeployPage } from "../conditoris/deploy/DeployPage";
-
-/** `network` is the network on show; the first one the member can deploy when absent. */
+/** The State page took over from the Deploy page, so old links land there. */
 export const Route = createFileRoute("/_chat/deploy/")({
-  validateSearch: (raw: Record<string, unknown>): { network?: string } =>
-    typeof raw.network === "string" && raw.network !== "" ? { network: raw.network } : {},
-  component: DeployPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/state", replace: true });
+  },
 });

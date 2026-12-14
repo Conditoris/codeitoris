@@ -4,8 +4,6 @@ import type { ProjectView } from "@conditoris/client/memory";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useState } from "react";
 
-import { toastManager } from "~/components/ui/toast";
-import { useComposerDraftStore } from "~/composerDraftStore";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useProjects } from "~/state/entities";
 
@@ -13,6 +11,7 @@ import { loadCatalogProjects, memberAccess } from "../memberAccess";
 import { messageOf, useBackendData } from "../useBackendData";
 import { catalogueProjectOf, followUpProject } from "./askModel";
 import { ALL_PROJECTS, useAskStore } from "./askStore";
+import { offerToReplaceDraft } from "./keptDraft";
 
 const loadProjects = (wanted: boolean): Promise<ReadonlyArray<ProjectView> | null> =>
   wanted ? loadCatalogProjects() : Promise.resolve(null);
@@ -53,21 +52,9 @@ function useContinueInChat(
           return;
         }
         onStarted();
-        const drafts = useComposerDraftStore.getState();
-        if (drafts.getComposerDraft(opened.draftId)?.prompt === prompt) return;
-        // An existing draft in that project keeps its text, so the follow-up waits on a choice.
-        const id = toastManager.add({
-          type: "info",
-          title: "Your draft was kept",
-          description: `The chat in ${target.project.title} already had text in it.`,
-          timeout: 0,
-          actionProps: {
-            children: "Replace it with the follow-up",
-            onClick: () => {
-              toastManager.close(id);
-              useComposerDraftStore.getState().setPrompt(opened.draftId, prompt);
-            },
-          },
+        offerToReplaceDraft(opened.draftId, prompt, {
+          projectTitle: target.project.title,
+          action: "Replace it with the follow-up",
         });
       },
       (error: unknown) => onFailed(messageOf(error)),

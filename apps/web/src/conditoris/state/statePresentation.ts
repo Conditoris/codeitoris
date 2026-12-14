@@ -64,7 +64,7 @@ const startOfDay = (time: number) => {
   return date.getTime();
 };
 
-/** "Today 09:58", "Yesterday 21:10" or "Dec 3", in the viewer's time zone. */
+/** "Today 09:58", "Yesterday 21:10", "Tomorrow 05:00" or "Dec 3", in the viewer's time zone. */
 export function whenLabel(iso: string, now: number): string {
   const time = Date.parse(iso);
   const days = Math.round((startOfDay(now) - startOfDay(time)) / DAY_MS);
@@ -72,7 +72,9 @@ export function whenLabel(iso: string, now: number): string {
     hour: "2-digit",
     minute: "2-digit",
   });
-  if (days <= 0) return `Today ${clock}`;
+  if (days === 0) return `Today ${clock}`;
   if (days === 1) return `Yesterday ${clock}`;
-  return new Date(time).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (days === -1) return `Tomorrow ${clock}`;
+  const date = new Date(time).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return days < 0 ? `${date}, ${clock}` : date;
 }

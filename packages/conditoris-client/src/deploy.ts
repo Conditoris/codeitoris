@@ -83,6 +83,8 @@ export const PendingActionView = Schema.Struct({
   rules: Schema.Array(RuleHit),
   confirmations: Schema.Array(Confirmation),
   youConfirmed: Schema.Boolean,
+  /** Names of the members who can still confirm it and have it in their inbox. */
+  asked: optional(Schema.Array(Schema.String)),
   /** Whether the viewer holds `deploy` on this action's network now. */
   viewerCanDeploy: Schema.Boolean,
   /** Peak hour and player threshold warnings from when it was proposed. Never a block. */
@@ -104,6 +106,15 @@ export interface ConfirmRequest {
   readonly typedEnvironment?: string;
   /** Raises the action to two confirmers. Nothing lowers it again. */
   readonly askForSecond?: boolean;
+}
+
+/** Takes one production slot back to the release it ran before. */
+export interface RollbackRequest {
+  readonly network: string;
+  /** A `SlotView.slot`, such as `gamemode:survival` or `proxies`. */
+  readonly slot: string;
+  /** 10 to 500 characters, kept with the rollback. */
+  readonly reason: string;
 }
 
 /** What one slot runs: staging as `all`, production per `gamemode:<slug>` and `proxies`. */
@@ -399,6 +410,17 @@ export function makeDeployClient(call: BackendCall) {
       call("POST", actionPath(id, "/schedule"), decodeAction, { body: { startAt } }),
     /** Says the member is watching a scheduled action whose time has come. */
     watch: (id: string) => call("POST", actionPath(id, "/watch"), decodeAction),
+    /** A pending action, which runs once enough members confirm it. */
+    proposeRollback: ({ network, slot, reason }: RollbackRequest) =>
+      call("POST", "/actions", decodeAction, {
+        body: {
+          kind: "rollback",
+          network,
+          environment: "production",
+          releasesBack: 1,
+          details: { scope: slot, reason },
+        },
+      }),
     releaseState: (network: string) =>
       call("GET", "/releases", decodeState, { query: { network } }),
     /** Every network the member can deploy, with its players and how its servers report. */

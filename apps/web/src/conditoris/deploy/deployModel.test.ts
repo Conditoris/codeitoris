@@ -59,7 +59,11 @@ describe("which actions wait on the person", () => {
       action({ id: "gone", state: "expired" }),
       action({ id: "late", expiresAt: iso(-1) }),
       action({ id: "ownSolo", proposer: { memberId: ME, memberName: "Me" } }),
-      action({ id: "ownPair", required: 2, proposer: { memberId: ME, memberName: "Me" } }),
+      action({
+        id: "ownPair",
+        required: 2,
+        proposer: { memberId: ME, memberName: "Me", session: "s-1" },
+      }),
     ];
     expect(
       needsYou(actions, NOW, VIEWER)
@@ -123,10 +127,14 @@ describe("what stops a confirmation", () => {
     ).toBeNull();
   });
 
-  it("refuses the proposer only when two confirmers are needed", () => {
+  it("refuses the member an agent proposed it for, only when two confirmers are needed", () => {
     const proposer = { memberId: ME, memberName: "Me" };
-    expect(viewerBlock(action({ proposer }), VIEWER)).toBeNull();
-    expect(viewerBlock(action({ proposer, required: 2 }), VIEWER)).toMatch(/You proposed this/);
+    const agent = { ...proposer, session: "s-1" };
+    expect(viewerBlock(action({ proposer: agent }), VIEWER)).toBeNull();
+    expect(viewerBlock(action({ proposer: agent, required: 2 }), VIEWER)).toMatch(
+      /Your agent proposed this/,
+    );
+    expect(viewerBlock(action({ proposer, required: 2 }), VIEWER)).toBeNull();
   });
 
   it("fails closed while the viewer's id or access is unknown", () => {

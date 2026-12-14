@@ -21,7 +21,6 @@ import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$proje
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatTicketsRouteImport } from './routes/_chat.tickets'
-import { Route as ChatStateRouteImport } from './routes/_chat.state'
 import { Route as ChatSkillsRouteImport } from './routes/_chat.skills'
 import { Route as ChatSetupRouteImport } from './routes/_chat.setup'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
@@ -34,10 +33,12 @@ import { Route as ChatDevServersRouteImport } from './routes/_chat.dev-servers'
 import { Route as ChatCodeitorisRouteImport } from './routes/_chat.codeitoris'
 import { Route as ChatBoardRouteImport } from './routes/_chat.board'
 import { Route as ChatSummariesIndexRouteImport } from './routes/_chat.summaries.index'
+import { Route as ChatStateIndexRouteImport } from './routes/_chat.state.index'
 import { Route as ChatReviewsIndexRouteImport } from './routes/_chat.reviews.index'
 import { Route as ChatDeployIndexRouteImport } from './routes/_chat.deploy.index'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSummariesSummaryIdRouteImport } from './routes/_chat.summaries.$summaryId'
+import { Route as ChatStateDetailsRouteImport } from './routes/_chat.state.details'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
 import { Route as ChatSettingsToolsRouteImport } from './routes/_chat.settings.tools'
@@ -132,11 +133,6 @@ const ChatTicketsRoute = ChatTicketsRouteImport.update({
   path: '/tickets',
   getParentRoute: () => ChatRoute,
 } as any)
-const ChatStateRoute = ChatStateRouteImport.update({
-  id: '/state',
-  path: '/state',
-  getParentRoute: () => ChatRoute,
-} as any)
 const ChatSkillsRoute = ChatSkillsRouteImport.update({
   id: '/skills',
   path: '/skills',
@@ -197,6 +193,11 @@ const ChatSummariesIndexRoute = ChatSummariesIndexRouteImport.update({
   path: '/summaries/',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatStateIndexRoute = ChatStateIndexRouteImport.update({
+  id: '/state/',
+  path: '/state/',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatReviewsIndexRoute = ChatReviewsIndexRouteImport.update({
   id: '/reviews/',
   path: '/reviews/',
@@ -216,6 +217,11 @@ const ThreadsEnvironmentIdThreadIdRoute =
 const ChatSummariesSummaryIdRoute = ChatSummariesSummaryIdRouteImport.update({
   id: '/summaries/$summaryId',
   path: '/summaries/$summaryId',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatStateDetailsRoute = ChatStateDetailsRouteImport.update({
+  id: '/state/details',
+  path: '/state/details',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatSettingsWorktreesRoute = ChatSettingsWorktreesRouteImport.update({
@@ -419,7 +425,6 @@ export interface FileRoutesByFullPath {
   '/settings': typeof ChatSettingsRouteWithChildren
   '/setup': typeof ChatSetupRoute
   '/skills': typeof ChatSkillsRoute
-  '/state': typeof ChatStateRoute
   '/tickets': typeof ChatTicketsRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
@@ -454,10 +459,12 @@ export interface FileRoutesByFullPath {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/state/details': typeof ChatStateDetailsRoute
   '/summaries/$summaryId': typeof ChatSummariesSummaryIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/deploy/': typeof ChatDeployIndexRoute
   '/reviews/': typeof ChatReviewsIndexRoute
+  '/state/': typeof ChatStateIndexRoute
   '/summaries/': typeof ChatSummariesIndexRoute
   '/deploy/actions/$actionId': typeof ChatDeployActionsActionIdRoute
   '/deploy/changelog/$releaseId': typeof ChatDeployChangelogReleaseIdRoute
@@ -482,7 +489,6 @@ export interface FileRoutesByTo {
   '/settings': typeof ChatSettingsRouteWithChildren
   '/setup': typeof ChatSetupRoute
   '/skills': typeof ChatSkillsRoute
-  '/state': typeof ChatStateRoute
   '/tickets': typeof ChatTicketsRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
@@ -518,10 +524,12 @@ export interface FileRoutesByTo {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/state/details': typeof ChatStateDetailsRoute
   '/summaries/$summaryId': typeof ChatSummariesSummaryIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/deploy': typeof ChatDeployIndexRoute
   '/reviews': typeof ChatReviewsIndexRoute
+  '/state': typeof ChatStateIndexRoute
   '/summaries': typeof ChatSummariesIndexRoute
   '/deploy/actions/$actionId': typeof ChatDeployActionsActionIdRoute
   '/deploy/changelog/$releaseId': typeof ChatDeployChangelogReleaseIdRoute
@@ -548,7 +556,6 @@ export interface FileRoutesById {
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
   '/_chat/setup': typeof ChatSetupRoute
   '/_chat/skills': typeof ChatSkillsRoute
-  '/_chat/state': typeof ChatStateRoute
   '/_chat/tickets': typeof ChatTicketsRoute
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
@@ -584,10 +591,12 @@ export interface FileRoutesById {
   '/_chat/settings/tools': typeof ChatSettingsToolsRoute
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/_chat/state/details': typeof ChatStateDetailsRoute
   '/_chat/summaries/$summaryId': typeof ChatSummariesSummaryIdRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/deploy/': typeof ChatDeployIndexRoute
   '/_chat/reviews/': typeof ChatReviewsIndexRoute
+  '/_chat/state/': typeof ChatStateIndexRoute
   '/_chat/summaries/': typeof ChatSummariesIndexRoute
   '/_chat/deploy/actions/$actionId': typeof ChatDeployActionsActionIdRoute
   '/_chat/deploy/changelog/$releaseId': typeof ChatDeployChangelogReleaseIdRoute
@@ -615,7 +624,6 @@ export interface FileRouteTypes {
     | '/settings'
     | '/setup'
     | '/skills'
-    | '/state'
     | '/tickets'
     | '/usage'
     | '/workflows'
@@ -650,10 +658,12 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/state/details'
     | '/summaries/$summaryId'
     | '/threads/$environmentId/$threadId'
     | '/deploy/'
     | '/reviews/'
+    | '/state/'
     | '/summaries/'
     | '/deploy/actions/$actionId'
     | '/deploy/changelog/$releaseId'
@@ -678,7 +688,6 @@ export interface FileRouteTypes {
     | '/settings'
     | '/setup'
     | '/skills'
-    | '/state'
     | '/tickets'
     | '/usage'
     | '/workflows'
@@ -714,10 +723,12 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/state/details'
     | '/summaries/$summaryId'
     | '/threads/$environmentId/$threadId'
     | '/deploy'
     | '/reviews'
+    | '/state'
     | '/summaries'
     | '/deploy/actions/$actionId'
     | '/deploy/changelog/$releaseId'
@@ -743,7 +754,6 @@ export interface FileRouteTypes {
     | '/_chat/settings'
     | '/_chat/setup'
     | '/_chat/skills'
-    | '/_chat/state'
     | '/_chat/tickets'
     | '/_chat/usage'
     | '/_chat/workflows'
@@ -779,10 +789,12 @@ export interface FileRouteTypes {
     | '/_chat/settings/tools'
     | '/_chat/settings/voice'
     | '/_chat/settings/worktrees'
+    | '/_chat/state/details'
     | '/_chat/summaries/$summaryId'
     | '/threads/$environmentId/$threadId'
     | '/_chat/deploy/'
     | '/_chat/reviews/'
+    | '/_chat/state/'
     | '/_chat/summaries/'
     | '/_chat/deploy/actions/$actionId'
     | '/_chat/deploy/changelog/$releaseId'
@@ -888,13 +900,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatTicketsRouteImport
       parentRoute: typeof ChatRoute
     }
-    '/_chat/state': {
-      id: '/_chat/state'
-      path: '/state'
-      fullPath: '/state'
-      preLoaderRoute: typeof ChatStateRouteImport
-      parentRoute: typeof ChatRoute
-    }
     '/_chat/skills': {
       id: '/_chat/skills'
       path: '/skills'
@@ -979,6 +984,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSummariesIndexRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/state/': {
+      id: '/_chat/state/'
+      path: '/state'
+      fullPath: '/state/'
+      preLoaderRoute: typeof ChatStateIndexRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/reviews/': {
       id: '/_chat/reviews/'
       path: '/reviews'
@@ -1005,6 +1017,13 @@ declare module '@tanstack/react-router' {
       path: '/summaries/$summaryId'
       fullPath: '/summaries/$summaryId'
       preLoaderRoute: typeof ChatSummariesSummaryIdRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/state/details': {
+      id: '/_chat/state/details'
+      path: '/state/details'
+      fullPath: '/state/details'
+      preLoaderRoute: typeof ChatStateDetailsRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/settings/worktrees': {
@@ -1326,16 +1345,17 @@ interface ChatRouteChildren {
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
   ChatSetupRoute: typeof ChatSetupRoute
   ChatSkillsRoute: typeof ChatSkillsRoute
-  ChatStateRoute: typeof ChatStateRoute
   ChatTicketsRoute: typeof ChatTicketsRoute
   ChatUsageRoute: typeof ChatUsageRoute
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
+  ChatStateDetailsRoute: typeof ChatStateDetailsRoute
   ChatSummariesSummaryIdRoute: typeof ChatSummariesSummaryIdRoute
   ChatDeployIndexRoute: typeof ChatDeployIndexRoute
   ChatReviewsIndexRoute: typeof ChatReviewsIndexRoute
+  ChatStateIndexRoute: typeof ChatStateIndexRoute
   ChatSummariesIndexRoute: typeof ChatSummariesIndexRoute
   ChatDeployActionsActionIdRoute: typeof ChatDeployActionsActionIdRoute
   ChatDeployChangelogReleaseIdRoute: typeof ChatDeployChangelogReleaseIdRoute
@@ -1355,16 +1375,17 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
   ChatSetupRoute: ChatSetupRoute,
   ChatSkillsRoute: ChatSkillsRoute,
-  ChatStateRoute: ChatStateRoute,
   ChatTicketsRoute: ChatTicketsRoute,
   ChatUsageRoute: ChatUsageRoute,
   ChatWorkflowsRoute: ChatWorkflowsRoute,
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
+  ChatStateDetailsRoute: ChatStateDetailsRoute,
   ChatSummariesSummaryIdRoute: ChatSummariesSummaryIdRoute,
   ChatDeployIndexRoute: ChatDeployIndexRoute,
   ChatReviewsIndexRoute: ChatReviewsIndexRoute,
+  ChatStateIndexRoute: ChatStateIndexRoute,
   ChatSummariesIndexRoute: ChatSummariesIndexRoute,
   ChatDeployActionsActionIdRoute: ChatDeployActionsActionIdRoute,
   ChatDeployChangelogReleaseIdRoute: ChatDeployChangelogReleaseIdRoute,

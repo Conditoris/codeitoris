@@ -133,4 +133,6 @@ it("labels times by day", () => {
   expect(whenLabel(new Date(2026, 11, 3, 21, 10).toISOString(), now)).not.toMatch(
     /Today|Yesterday/,
   );
+  expect(whenLabel(new Date(2026, 11, 10, 5, 0).toISOString(), now)).toMatch(/^Tomorrow /);
+  expect(whenLabel(new Date(2026, 11, 14, 5, 0).toISOString(), now)).toMatch(/14.*, /);
 });

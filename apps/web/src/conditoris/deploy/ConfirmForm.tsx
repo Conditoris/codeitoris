@@ -15,7 +15,7 @@ import { canSchedule, confirmBlocker, needsTypedEnvironment, toLocalInput } from
 const HOUR = 3_600_000;
 
 /** The backend's peak hour and player warnings. Never a block. */
-function Warnings({ warnings }: { readonly warnings: ReadonlyArray<string> }) {
+export function Warnings({ warnings }: { readonly warnings: ReadonlyArray<string> }) {
   return (
     <ul aria-label="Warnings" className="flex flex-col gap-1.5 text-sm">
       {warnings.map((warning) => (

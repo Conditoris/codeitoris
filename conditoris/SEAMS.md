@@ -444,21 +444,25 @@ the same way the IDE page does, with a first message that has the agent pass the
 `session_open` as `fromSummary`. The board shows "from summary" on sessions and tasks that came
 from one.
 
-## Deploy
+## State and deploy
 
-The Deploy tab, the confirm screen and the changelog screen live in
-`apps/web/src/conditoris/deploy/`, at routes `/deploy`, `/deploy/actions/$actionId` and
-`/deploy/changelog/$releaseId`. They read the backend's `/v1/actions` and `/v1/releases` routes
-through `makeDeployClient` in `packages/conditoris-client/src/deploy.ts`. Sample data from
-`deployStub.ts` loads only in a dev build started with `VITE_DEPLOY_SAMPLE=1`, through a dynamic
-import behind `import.meta.env.DEV`, so a production bundle never carries it.
+The State page (`apps/web/src/conditoris/state/`, route `/state`) shows every change by the stage
+it has reached and starts the moves that take it to staging and production. It reads the backend's
+`/v1/pipeline` routes through `makePipelineClient` in `packages/conditoris-client/src/pipeline.ts`.
+`/state/details` shows one network in full. The confirm screen and the changelog screen live in
+`apps/web/src/conditoris/deploy/`, at routes `/deploy/actions/$actionId` and
+`/deploy/changelog/$releaseId`, and read `/v1/actions` and `/v1/releases` through
+`makeDeployClient` in `packages/conditoris-client/src/deploy.ts`. `/deploy` redirects to `/state`.
+Sample data from `deployStub.ts` and `pipelineStub.ts` loads only in a dev build started with
+`VITE_DEPLOY_SAMPLE=1`, through a dynamic import behind `import.meta.env.DEV`, so a production
+bundle never carries it.
 
-Files outside the deploy folder that this feature changes:
+Files outside the state and deploy folders that this feature changes:
 
 | File                                            | Why                                                 | Patch                                                                             |
 | ----------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `apps/web/src/routeTree.gen.ts`                 | TanStack Router lists the three deploy routes here. | Generated.                                                                        |
-| `apps/web/src/conditoris/ConditorisNav.tsx`     | The sidebar needs the Deploy entry.                 | Renders `DeployNavItem` after the State entry. It hides itself without `deploy`.  |
+| `apps/web/src/routeTree.gen.ts`                 | TanStack Router lists the state and deploy routes.  | Generated.                                                                        |
+| `apps/web/src/conditoris/ConditorisNav.tsx`     | The sidebar needs the State entry.                  | Renders `StateNavItem`, which counts the actions waiting for the member.          |
 | `apps/web/src/conditoris/inbox/InboxButton.tsx` | Pending actions belong in the inbox and its banner. | Polls the pending actions store and renders `InboxActions` above the other items. |
 | `apps/web/src/conditoris/inbox/inboxModel.ts`   | The banner line counts actions to confirm.          | `waitingLine` takes an `actions` count and names it first.                        |
 
