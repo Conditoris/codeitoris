@@ -1,4 +1,3 @@
-/* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { AskAnswerView } from "@conditoris/client/ask";
 import type { ProjectView } from "@conditoris/client/memory";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
