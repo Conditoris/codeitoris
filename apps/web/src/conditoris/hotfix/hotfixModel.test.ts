@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { hotfixPlace, type HotfixAccess } from "./hotfixAccess";
-import { briefedHotfix, canRollBack, hotfixPrompt, hotfixToShow, parsePull } from "./hotfixModel";
-import { sampleAction, sampleHotfix } from "./hotfixStub";
+import {
+  briefedHotfix,
+  canCancel,
+  canRollBack,
+  hotfixPrompt,
+  hotfixToShow,
+  isOpen,
+  parsePull,
+} from "./hotfixModel";
+import { sampleHotfix } from "./hotfixStub";
 
 describe("parsePull", () => {
   const repos = ["acme/claims", "acme/shared"];
@@ -30,7 +38,7 @@ describe("hotfixPrompt", () => {
     expect(prompt.startsWith("hotfix the claims check\n\n")).toBe(true);
     expect(prompt).toContain("This chat is hotfix `hf-1` for alpha production.");
     expect(prompt).toContain(
-      "Branch `hotfix/2026.12.09-1-1` in `acme/claims`, already on GitHub. It starts at `4f1c2a9e0b7d`",
+      "Branch `hotfix/alpha-2026.12.09-1-1` in `acme/claims`, already on GitHub. It starts at `4f1c2a9e0b7d`",
     );
     expect(prompt).toContain("Open the fix as a pull request into that branch");
     expect(prompt).toContain("What is broken: Players can still use claims during events");
@@ -55,12 +63,30 @@ describe("hotfixToShow", () => {
 });
 
 describe("canRollBack", () => {
-  it("rolls back a live hotfix, or a failed one that reached production", () => {
+  it("rolls back a hotfix that production runs some of", () => {
     expect(canRollBack(sampleHotfix("live"))).toBe(true);
     expect(canRollBack(sampleHotfix("failed"))).toBe(false);
-    expect(
-      canRollBack(sampleHotfix("failed", { action: sampleAction({ state: "executed" }) })),
-    ).toBe(true);
+    expect(canRollBack(sampleHotfix("failed", { onProduction: true }))).toBe(true);
+    expect(canRollBack(sampleHotfix("ready", { onProduction: true }))).toBe(true);
+    expect(canRollBack(sampleHotfix("live", { onProduction: false }))).toBe(false);
+    expect(canRollBack(sampleHotfix("rolled-back"))).toBe(false);
+  });
+});
+
+describe("a hotfix that stopped partway", () => {
+  it("holds its network until it is rolled back, and can no longer be cancelled", () => {
+    const partly = sampleHotfix("failed", { onProduction: true });
+    expect(isOpen(partly)).toBe(true);
+    expect(canCancel(partly)).toBe(false);
+    expect(isOpen(sampleHotfix("failed"))).toBe(false);
+    expect(isOpen(sampleHotfix("rolled-back"))).toBe(false);
+    expect(isOpen(sampleHotfix("live"))).toBe(false);
+    expect(canCancel(sampleHotfix("ready"))).toBe(true);
+    expect(canCancel(sampleHotfix("deploying"))).toBe(false);
+  });
+
+  it("is not shown again once rolled back", () => {
+    expect(hotfixToShow([sampleHotfix("rolled-back")])).toBeNull();
   });
 });
 

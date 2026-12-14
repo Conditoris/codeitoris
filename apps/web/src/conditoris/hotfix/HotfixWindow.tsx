@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { PendingActionView } from "@conditoris/client/deploy";
 import type { HotfixRequest, HotfixView } from "@conditoris/client/hotfix";
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useId, useState } from "react";
 
@@ -11,6 +11,7 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { Spinner } from "~/components/ui/spinner";
+import { useThreadRefs } from "~/state/entities";
 
 import { useNow } from "../board/useNow";
 import { useVisibleInterval } from "../devservers/useVisibleInterval";
@@ -21,16 +22,16 @@ import { useBackendData } from "../useBackendData";
 import { type HotfixAccess, type HotfixPlace, useHotfixAccess } from "./hotfixAccess";
 import { hotfixApi } from "./hotfixApi";
 import { HotfixApproval } from "./HotfixApproval";
-import { chatOf, useHotfixChats } from "./hotfixChats";
+import { chatOf, linkHotfix, useHotfixChats } from "./hotfixChats";
 import {
   approvalEnded,
   approversLine,
+  canCancel,
   canRollBack,
   hotfixHeading,
   hotfixName,
   hotfixPrompt,
   hotfixToShow,
-  isOpen,
   MIN_SKIP_REASON,
   openOn,
   readablePrompt,
@@ -230,15 +231,21 @@ function ChatButton({
 }) {
   const navigate = useNavigate();
   const chat = useHotfixChats((state) => chatOf(state.links, hotfix.id));
+  const threads = useThreadRefs(chat === null && hotfix.thread != null);
   const opener = useOpenSessionDraft();
   const action = useAction<"open">();
   const repos = hotfix.branches.map((branch) => branch.repo);
-  const ref = chat === null ? null : parseScopedThreadKey(chat);
+  // A chat started on another device is found by the thread id the backend kept.
+  const ref =
+    chat === null
+      ? (threads.find((thread) => thread.threadId === hotfix.thread) ?? null)
+      : parseScopedThreadKey(chat);
   if (ref !== null) {
     return (
       <Button
         variant="outline"
         onClick={() => {
+          if (chat === null) linkHotfix(scopedThreadKey(ref), hotfix.id);
           onClose();
           void navigate({
             to: "/$environmentId/$threadId",
@@ -325,15 +332,28 @@ function HotfixDetail({
   const error =
     action.errorFor("deploy") ?? action.errorFor("cancel") ?? action.errorFor("rollback");
   const stale = state.staleBecause === null ? null : `Couldn't refresh it: ${state.staleBecause}`;
-  // Servers are restarting in production then, and stopping halfway leaves them mixed.
-  const cancel =
-    isOpen(hotfix) && hotfix.state !== "deploying" ? (
-      <CancelButton
-        pending={action.pending === "cancel"}
-        onCancel={() => void run("cancel", () => hotfixApi.cancel(hotfix.id))}
-      />
-    ) : null;
+  const cancel = canCancel(hotfix) ? (
+    <CancelButton
+      pending={action.pending === "cancel"}
+      onCancel={() => void run("cancel", () => hotfixApi.cancel(hotfix.id))}
+    />
+  ) : null;
   const close = <CloseButton onClose={onClose} />;
+  const rollBack = canRollBack(hotfix) ? (
+    <Button
+      variant="outline"
+      className="sm:me-auto"
+      disabled={action.pending !== null}
+      onClick={() =>
+        void run("rollback", () => hotfixApi.rollBack(hotfix.id)).then(
+          (proposed) => proposed !== null && setRollback(proposed),
+        )
+      }
+    >
+      {action.pending === "rollback" ? <Spinner /> : null}
+      Roll back
+    </Button>
+  ) : null;
   const deploy = (skipStaging: string | null) =>
     void run("deploy", () =>
       hotfixApi.deploy(hotfix.id, skipStaging === null ? {} : { skipStaging }),
@@ -370,7 +390,7 @@ function HotfixDetail({
             onDeploy={deploy}
             footer={
               <>
-                {cancel}
+                {rollBack ?? cancel}
                 {close}
               </>
             }
@@ -458,23 +478,7 @@ function HotfixDetail({
               {others}
             </DialogPanel>
             <DialogFooter>
-              {canRollBack(hotfix) ? (
-                <Button
-                  variant="outline"
-                  className="sm:me-auto"
-                  disabled={action.pending !== null}
-                  onClick={() =>
-                    void run("rollback", () => hotfixApi.rollBack(hotfix.id)).then(
-                      (proposed) => proposed !== null && setRollback(proposed),
-                    )
-                  }
-                >
-                  {action.pending === "rollback" ? <Spinner /> : null}
-                  Roll back
-                </Button>
-              ) : (
-                cancel
-              )}
+              {rollBack ?? cancel}
               {hotfix.state === "fixing" && !inChat ? (
                 <ChatButton hotfix={hotfix} onClose={onClose} />
               ) : null}
@@ -534,7 +538,10 @@ function HotfixHome({
   const hotfixes = state.kind === "loaded" ? state.data : [];
   const shown = picked === "new" ? null : (picked ?? hotfixToShow(hotfixes)?.id ?? null);
   const startable = access.networks.some((network) => openOn(hotfixes, network.slug) === null);
-  const others = hotfixes.filter((hotfix) => hotfix.id !== shown && hotfix.state !== "cancelled");
+  const others = hotfixes.filter(
+    (hotfix) =>
+      hotfix.id !== shown && hotfix.state !== "cancelled" && hotfix.state !== "rolled-back",
+  );
 
   if (shown === null) {
     return (
@@ -657,10 +664,13 @@ export interface HotfixQuestion {
  */
 export function HotfixAskWindow({
   question,
+  thread,
   onRunInChat,
   onStarted,
 }: {
   readonly question: HotfixQuestion | null;
+  /** The id of the chat thread that asked, kept with the hotfix. */
+  readonly thread: string | null;
   readonly onRunInChat: () => void;
   readonly onStarted: (hotfix: HotfixView) => void;
 }) {
@@ -680,7 +690,9 @@ export function HotfixAskWindow({
           onCancel={onRunInChat}
           onStart={(request) =>
             void start
-              .run("start", () => hotfixApi.start(request))
+              .run("start", () =>
+                hotfixApi.start(thread === null ? request : { ...request, thread }),
+              )
               .then((hotfix) => hotfix !== null && onStarted(hotfix))
           }
         />

@@ -241,7 +241,7 @@ describe("the hotfix keyword in a chat", () => {
     const text = (messages()[0] as { text: string }).text;
     expect(text).toContain("Hotfix: claims work during events");
     expect(text).toContain("This chat is hotfix `hf-7` for alpha production.");
-    expect(text).toContain("Branch `hotfix/2026.12.09-1-1` in `acme/claims`");
+    expect(text).toContain("Branch `hotfix/alpha-2026.12.09-1-1` in `acme/claims`");
     expect(text).toContain("It starts at `4f1c2a9e0b7d`");
     expect(text).toContain("Open the fix as a pull request into that branch");
     expect(state.starts).toEqual([

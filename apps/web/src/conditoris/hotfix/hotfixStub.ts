@@ -6,7 +6,7 @@ import type { MoveStep } from "@conditoris/client/pipeline";
 import { CodeitorisApiError } from "../codeitorisApi";
 import { SAMPLE_DATA_MARKER, SAMPLE_VIEWER_ID } from "../deploy/deployStub";
 import type { HotfixApi } from "./hotfixApi";
-import { MIN_SKIP_REASON } from "./hotfixModel";
+import { canCancel, canRollBack, isOpen, MIN_SKIP_REASON } from "./hotfixModel";
 
 /**
  * Sample hotfixes for a dev build started with `VITE_DEPLOY_SAMPLE=1`, shaped as the backend
@@ -16,6 +16,7 @@ import { MIN_SKIP_REASON } from "./hotfixModel";
 
 const at = (offsetMinutes: number) => new Date(Date.now() + offsetMinutes * 60_000).toISOString();
 const SERVERS = ["Arena", "Forest", "Zones, 9 servers", "Spawn, 2 servers"];
+const BRANCH = "hotfix/alpha-2026.12.09-1-1";
 
 function refuse(status: number, detail: string): never {
   throw new CodeitorisApiError({ status, code: SAMPLE_DATA_MARKER, detail });
@@ -64,7 +65,7 @@ export function sampleHotfix(
     broken: "Players can still use claims during events",
     state,
     servers: "Survival servers on Alpha",
-    branches: [{ repo: "acme/claims", branch: "hotfix/2026.12.09-1-1", base: "4f1c2a9e0b7d" }],
+    branches: [{ repo: "acme/claims", branch: BRANCH, base: "4f1c2a9e0b7d" }],
     pulls: [
       {
         repo: "acme/claims",
@@ -72,7 +73,7 @@ export function sampleHotfix(
         title: "Block claims on event servers",
         url: "https://github.com/acme/claims/pull/46",
         author: "Sam",
-        into: "hotfix/2026.12.09-1-1",
+        into: BRANCH,
         state: state === "fixing" ? "open" : "merged",
       },
     ],
@@ -80,6 +81,7 @@ export function sampleHotfix(
     back: [],
     startedBy: "Robin",
     createdAt: at(-20),
+    ...(state === "live" || state === "deploying" ? { onProduction: true } : {}),
     ...(fixed
       ? {
           title: "Claims are blocked in events",
@@ -138,6 +140,7 @@ export function createStubHotfixApi(): HotfixApi {
           : {
               ...hotfix,
               state: "live",
+              onProduction: true,
               steps: steps(SERVERS, hotfix.steps.length),
               back: [
                 { ...hotfix.pulls[0]!, number: 47, into: "main", state: "merged" },
@@ -178,11 +181,15 @@ export function createStubHotfixApi(): HotfixApi {
       waitingFor: Math.max(found.required - confirmations.length, 0),
       ...(done ? { state: "executed" as const } : {}),
     };
+    const rolledBack = hotfixes.find((candidate) => id === `act-rollback-${candidate.id}`);
+    if (done && rolledBack !== undefined) {
+      save({ ...rolledBack, state: "rolled-back", onProduction: false });
+    }
     const hotfix = hotfixes.find((candidate) => candidate.action?.id === id);
     if (hotfix !== undefined) {
       save(
         done && found.kind === "hot-patch"
-          ? { ...hotfix, state: "deploying", action, steps: steps(SERVERS, 0) }
+          ? { ...hotfix, state: "deploying", onProduction: true, action, steps: steps(SERVERS, 0) }
           : { ...hotfix, action },
       );
     }
@@ -193,19 +200,14 @@ export function createStubHotfixApi(): HotfixApi {
     hotfixes: async () => (hotfixes = hotfixes.map(advance)),
     hotfix: async (id) => save(advance(find(id))),
     start: async (request: HotfixRequest) => {
-      if (
-        hotfixes.some(
-          (hotfix) =>
-            hotfix.network === request.network &&
-            !["live", "failed", "cancelled"].includes(hotfix.state),
-        )
-      ) {
+      if (hotfixes.some((hotfix) => hotfix.network === request.network && isOpen(hotfix))) {
         refuse(409, `A hotfix of ${request.network} is open already.`);
       }
       const hotfix = sampleHotfix(request.pull === undefined ? "fixing" : "building", {
         id: `hf-${hotfixes.length + 1}`,
         network: request.network,
         broken: request.broken,
+        ...(request.thread === undefined ? {} : { thread: request.thread }),
       });
       hotfixes = [hotfix, ...hotfixes];
       return hotfix;
@@ -229,11 +231,11 @@ export function createStubHotfixApi(): HotfixApi {
     },
     cancel: async (id) => {
       const hotfix = find(id);
-      if (hotfix.state === "live") refuse(409, "The hotfix is live. Roll it back instead.");
+      if (!canCancel(hotfix)) refuse(409, `The hotfix is ${hotfix.state}. Roll it back instead.`);
       return save({ ...hotfix, state: "cancelled", action: null });
     },
     rollBack: async (id) => {
-      if (find(id).state !== "live") refuse(409, "Only a live hotfix can be rolled back.");
+      if (!canRollBack(find(id))) refuse(409, "No production server runs this hotfix.");
       action = sampleAction({
         id: `act-rollback-${id}`,
         kind: "rollback",

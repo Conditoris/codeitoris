@@ -20,7 +20,7 @@ export type HotfixRisk = typeof HotfixRisk.Type;
 
 export const HotfixBranch = Schema.Struct({
   repo: Schema.String,
-  /** `hotfix/<release>-<n>`. */
+  /** `hotfix/<network>-<release>-<n>`, the release being what production ran. */
   branch: Schema.String,
   /** The commit production runs, which the branch starts from. */
   base: Schema.String,
@@ -51,6 +51,8 @@ export const HotfixState = Schema.Literals([
   "live",
   "failed",
   "cancelled",
+  /** Production went back to what it ran before the hotfix. */
+  "rolled-back",
 ]);
 export type HotfixState = typeof HotfixState.Type;
 
@@ -75,6 +77,13 @@ export const HotfixView = Schema.Struct({
   startedBy: Schema.String,
   createdAt: Schema.String,
   attention: optional(Schema.String),
+  /** The id of the chat thread the fix is worked on in, so another device finds it. */
+  thread: optional(Schema.String),
+  /**
+   * Whether production may run any of it. Short of `live`, a deploy stopped partway, and the hotfix
+   * holds its network until it is rolled back or deployed everywhere. Absent means false.
+   */
+  onProduction: Schema.optionalKey(Schema.Boolean),
 });
 export type HotfixView = typeof HotfixView.Type;
 
@@ -85,6 +94,8 @@ export interface HotfixRequest {
   readonly repos?: ReadonlyArray<string>;
   /** An existing pull request, as `owner/name#46`. Its commits are brought onto the hotfix branch. */
   readonly pull?: string;
+  /** The id of the chat thread the fix is worked on in. At most 200 characters. */
+  readonly thread?: string;
 }
 
 export interface HotfixDeployRequest {
@@ -108,11 +119,11 @@ export function makeHotfixClient(call: BackendCall) {
     /** Runs the short check, or asks for the approval at once when it skips staging. */
     deploy: (id: string, request: HotfixDeployRequest) =>
       call("POST", hotfixPath(id, "/deploy"), decodeHotfix, { body: request }),
-    /** Before it goes live. */
+    /** Before it goes live, and while no production slot runs it. */
     cancel: (id: string) => call("POST", hotfixPath(id, "/cancel"), decodeHotfix),
     /**
-     * Once it is live, or failed partway through production: proposes putting back what its servers
-     * ran before. Nothing restarts until the returned action is confirmed.
+     * Once it is ready, live or failed while production runs some of it: proposes putting back what
+     * its servers ran before, every slot in one approval. Nothing restarts until the returned action is confirmed.
      */
     rollBack: (id: string) => call("POST", hotfixPath(id, "/rollback"), decodeAction),
   };

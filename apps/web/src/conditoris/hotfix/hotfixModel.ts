@@ -30,13 +30,33 @@ export function hotfixName(hotfix: HotfixView): string {
   return text.length <= MAX_TITLE ? text : `${text.slice(0, MAX_TITLE).trimEnd()}...`;
 }
 
-/** Whether it still blocks another hotfix of its network. */
+const ENDED: ReadonlyArray<HotfixState> = ["live", "failed", "cancelled", "rolled-back"];
+
+/**
+ * Whether it still blocks another hotfix of its network: it is under way, or a deploy stopped
+ * partway and part of production still runs it.
+ */
 export const isOpen = (hotfix: HotfixView) =>
-  !(["live", "failed", "cancelled"] as ReadonlyArray<HotfixState>).includes(hotfix.state);
+  !ENDED.includes(hotfix.state) || (hotfix.onProduction === true && hotfix.state !== "live");
+
+/** Whether part of production runs it while it is short of `live`. */
+export const isPartlyOut = (hotfix: HotfixView) =>
+  hotfix.onProduction === true && hotfix.state !== "live";
+
+/**
+ * The backend cancels only a hotfix under way that no server runs. While servers restart in
+ * production, stopping halfway would leave them mixed.
+ */
+export const canCancel = (hotfix: HotfixView) =>
+  !ENDED.includes(hotfix.state) && hotfix.state !== "deploying" && !isPartlyOut(hotfix);
 
 /** The one to show when the window opens again: an open one first, then one not back in `dev`. */
 export function hotfixToShow(hotfixes: ReadonlyArray<HotfixView>): HotfixView | null {
-  return hotfixes.find(isOpen) ?? hotfixes.find((hotfix) => hotfix.state !== "cancelled") ?? null;
+  return (
+    hotfixes.find(isOpen) ??
+    hotfixes.find((hotfix) => hotfix.state !== "cancelled" && hotfix.state !== "rolled-back") ??
+    null
+  );
 }
 
 export const openOn = (hotfixes: ReadonlyArray<HotfixView>, network: string | null) =>
@@ -94,9 +114,10 @@ export function pullPill(pull: HotfixPull): Pill {
   }
 }
 
-/** Whether production may have changed, so there is something to put back. */
+/** Whether production runs some of it, so there is something to put back. */
 export const canRollBack = (hotfix: HotfixView) =>
-  hotfix.state === "live" || (hotfix.state === "failed" && hotfix.action?.state === "executed");
+  (hotfix.state === "live" || hotfix.state === "ready" || hotfix.state === "failed") &&
+  hotfix.onProduction === true;
 
 /** An approval nobody can give any more, so the deploy has to be asked for again. */
 export const approvalEnded = (action: PendingActionView) =>
@@ -171,6 +192,8 @@ export function chatLine(hotfix: HotfixView | null): {
       return line("In production", "Show");
     case "failed":
       return line(hotfix?.attention ?? "It stopped before it finished", "Show");
+    case "rolled-back":
+      return line("Rolled back. Production runs what it ran before", "Show");
   }
 }
 
@@ -191,7 +214,12 @@ export function hotfixHeading(hotfix: HotfixView): {
     case "building":
       return { title: named, intro: "The fix is merged. Its image is building." };
     case "ready":
-      return { title: named, intro: null };
+      return {
+        title: named,
+        intro: isPartlyOut(hotfix)
+          ? "Its last deploy stopped partway, so some servers run it. Deploy it again to finish, or roll it back."
+          : null,
+      };
     case "checking":
       return {
         title: "Checking the hotfix on staging",
@@ -223,5 +251,10 @@ export function hotfixHeading(hotfix: HotfixView): {
       };
     case "cancelled":
       return { title: "Hotfix cancelled", intro: "Nothing from it went to players." };
+    case "rolled-back":
+      return {
+        title: "Hotfix rolled back",
+        intro: "Its servers run what they ran before it. A new hotfix of this network can start.",
+      };
   }
 }

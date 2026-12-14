@@ -34,7 +34,7 @@ export function linkHotfix(threadKey: string, hotfixId: string) {
   save(Object.fromEntries([...Object.entries(others), [threadKey, hotfixId]].slice(-KEPT)));
 }
 
-/** A cancelled hotfix leaves its chats as normal ones, which can ask for another. */
+/** A cancelled or rolled-back hotfix leaves its chats as normal ones, which can ask for another. */
 export const unlinkHotfix = (hotfixId: string) =>
   save(
     Object.fromEntries(

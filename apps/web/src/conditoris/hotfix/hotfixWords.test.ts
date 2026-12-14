@@ -30,7 +30,7 @@ describe("asksForHotfix", () => {
     "quick-fix",
     "fix it quickly",
     "look at docs/hotfix.md",
-    "check out hotfix/2026.12.09-1",
+    "check out hotfix/alpha-2026.12.09-1-1",
     "merge hotfix-claims",
     "read hotfix.md",
     "@hotfix",

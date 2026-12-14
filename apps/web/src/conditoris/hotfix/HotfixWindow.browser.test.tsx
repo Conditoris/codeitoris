@@ -129,7 +129,9 @@ describe("HotfixWindow", () => {
       "https://github.com/acme/claims/pull/46",
     );
     await userEvent.click(dialog().getByRole("button", { name: "Start the hotfix" }));
-    await expect.element(dialog().getByText("hotfix/2026.12.09-1-1 in acme/claims")).toBeVisible();
+    await expect
+      .element(dialog().getByText("hotfix/alpha-2026.12.09-1-1 in acme/claims"))
+      .toBeVisible();
     expect(state.calls).toEqual([
       `start ${JSON.stringify({ network: "alpha", broken: "Claims work during events", pull: "acme/claims#46" })}`,
     ]);
@@ -271,9 +273,10 @@ describe("HotfixWindow", () => {
     await shot("10-rollback");
   });
 
-  it("shows where a failed hotfix stopped", async () => {
+  it("shows where a failed hotfix stopped, and offers to roll back what went out", async () => {
     await setUp([
       sampleHotfix("failed", {
+        onProduction: true,
         attention: "Forest did not come back after the restart.",
         steps: [
           { name: "Arena", state: "done" },
@@ -283,6 +286,10 @@ describe("HotfixWindow", () => {
     ]);
     await using _ = await open("hf-1");
     await expect.element(dialog().getByText("The hotfix stopped")).toBeVisible();
+    await expect.element(dialog().getByRole("button", { name: "Roll back" })).toBeVisible();
+    await expect
+      .element(dialog().getByRole("button", { name: "Cancel hotfix" }))
+      .not.toBeInTheDocument();
     await shot("11-failed");
   });
 

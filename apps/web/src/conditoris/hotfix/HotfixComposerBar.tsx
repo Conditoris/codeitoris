@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { HotfixView } from "@conditoris/client/hotfix";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import * as Schema from "effect/Schema";
 import { useEffect, useRef, useState } from "react";
 
@@ -33,7 +34,8 @@ const loadChatHotfix = async (id: string): Promise<HotfixView> => {
     if (isApiError(cause) && cause.status === 404) unlinkHotfix(id);
     throw cause;
   });
-  if (hotfix.state === "cancelled") unlinkHotfix(id);
+  // Both free the network, so the chat can ask for another hotfix.
+  if (hotfix.state === "cancelled" || hotfix.state === "rolled-back") unlinkHotfix(id);
   return hotfix;
 };
 
@@ -146,6 +148,7 @@ export function HotfixComposerBar({
       ) : null}
       <HotfixAskWindow
         question={question}
+        thread={parseScopedThreadKey(threadKey)?.threadId ?? null}
         onRunInChat={() =>
           settle((prompt) => {
             declineHotfix(target, prompt);
