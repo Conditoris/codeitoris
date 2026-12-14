@@ -56,5 +56,13 @@ export function useIdeLayout() {
   const update = (change: Partial<IdeLayout>) => {
     setStored((current) => clampLayout({ ...current, ...change }));
   };
-  return { layout, update };
+  // A drag handler outlives the render it started in, so it adds to the stored size,
+  // never to a size it captured.
+  const resize = (size: "sessionsWidth" | "treeWidth" | "drawerShare", delta: number) => {
+    setStored((current) => {
+      const layout = clampLayout(current);
+      return clampLayout({ ...layout, [size]: layout[size] + delta });
+    });
+  };
+  return { layout, update, resize };
 }
