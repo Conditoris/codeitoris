@@ -35,7 +35,7 @@ const isInside = (folder: string, root: string) => {
 };
 
 /** `root` joined with `name`, with the separator `root` already uses. */
-export function joinFolder(root: string, name: string): string {
+function joinFolder(root: string, name: string): string {
   const base = trimSlash(root);
   return `${base}${base.includes("\\") ? "\\" : "/"}${name}`;
 }
@@ -67,7 +67,7 @@ export function serverProjectFor<P extends LocalProject>(
 }
 
 /** The server whose name `project` carries, for headings and pickers. */
-export function serverOfProject(
+function serverOfProject(
   project: LocalProject,
   servers: ReadonlyArray<ProjectView>,
 ): ProjectView | null {
