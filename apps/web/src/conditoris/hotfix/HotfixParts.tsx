@@ -73,7 +73,7 @@ export function TextButton(props: ComponentProps<"button">) {
   );
 }
 
-export function PullLink({ pull }: { readonly pull: HotfixPull }) {
+function PullLink({ pull }: { readonly pull: HotfixPull }) {
   return (
     <TextButton
       title={pull.title}

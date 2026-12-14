@@ -40,8 +40,7 @@ export const isOpen = (hotfix: HotfixView) =>
   !ENDED.includes(hotfix.state) || (hotfix.onProduction === true && hotfix.state !== "live");
 
 /** Whether part of production runs it while it is short of `live`. */
-export const isPartlyOut = (hotfix: HotfixView) =>
-  hotfix.onProduction === true && hotfix.state !== "live";
+const isPartlyOut = (hotfix: HotfixView) => hotfix.onProduction === true && hotfix.state !== "live";
 
 /**
  * The backend cancels only a hotfix under way that no server runs. While servers restart in

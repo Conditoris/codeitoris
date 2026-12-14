@@ -23,7 +23,7 @@ export interface HotfixAccess {
   readonly folderRepos: ReadonlyArray<FolderRepoView>;
 }
 
-export function hotfixAccess(
+function hotfixAccess(
   { access, networks, projects }: Awaited<ReturnType<typeof loadMemberAccess>>,
   folderRepos: ReadonlyArray<FolderRepoView>,
 ): HotfixAccess {

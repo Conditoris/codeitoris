@@ -108,7 +108,7 @@ export function sampleHotfix(
 }
 
 /** Holds the sample hotfixes between calls. */
-export function createStubHotfixApi(): HotfixApi {
+function createStubHotfixApi(): HotfixApi {
   let hotfixes: Array<HotfixView> = [];
   let action: PendingActionView | null = null;
   const find = (id: string) =>
