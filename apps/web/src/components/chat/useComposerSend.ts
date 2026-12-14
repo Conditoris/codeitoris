@@ -142,6 +142,7 @@ import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
+import { routeBeforeSend } from "../../conditoris/routing/draftRouting";
 import { ticketWorktreeBranch } from "../../conditoris/tickets/ticketBranches";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
@@ -1987,6 +1988,16 @@ export function useComposerSend(input: ComposerSendInput) {
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
+    const routed =
+      draftId && isLocalDraftThread && isDraftHeroState && !args[3]
+        ? routeBeforeSend(draftId)
+        : null;
+    if (routed !== null) {
+      if ((await routed) && currentRouteThreadKeyRef.current === routeThreadKey) {
+        return sendWithEnvironmentRefreshLatest(...args);
+      }
+      return;
+    }
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);

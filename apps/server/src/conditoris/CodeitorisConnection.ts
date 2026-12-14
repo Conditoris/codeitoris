@@ -54,6 +54,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { openBackendSession } from "./backendSessionOpen.ts";
+import { rememberThreadTask, takeThreadTask } from "./threadTasks.ts";
 import { codeitorisMcpServer, registerCodeitorisSession } from "./codeitorisMcpServer.ts";
 import { CodeitorisStore, type PendingRevoke } from "./CodeitorisStore.ts";
 
@@ -103,6 +104,11 @@ export class CodeitorisConnection extends Context.Service<
      * token, since a request sent before a new sign-in can come back after it.
      */
     readonly endSession: (reason: string, token: string) => Effect.Effect<void>;
+    /** Has `thread`'s session join `taskId` when it opens, across a restart of this server. */
+    readonly rememberThreadTask: (
+      thread: string,
+      taskId: string,
+    ) => Effect.Effect<void, CodeitorisRequestError>;
   }
 >()("t3/conditoris/CodeitorisConnection") {}
 
@@ -777,13 +783,60 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     if (baseUrl === null || token === null) return null;
     return { baseUrl, token, client: clientFor(baseUrl, token) } satisfies ActiveSession;
   });
+  const threadTaskLock = yield* Semaphore.make(1);
+  const rememberTask = (thread: string, taskId: string) =>
+    threadTaskLock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          const entries = yield* store.readThreadTasks;
+          yield* store.writeThreadTasks(rememberThreadTask(entries, thread, taskId, now));
+        }),
+      )
+      .pipe(
+        Effect.mapError(
+          (error) =>
+            new CodeitorisRequestError({
+              status: 500,
+              code: "codeitoris.settings-unwritable",
+              detail: error.message,
+            }),
+        ),
+      );
+  // A file it can't read only costs the join; the session still opens on a task of its own.
+  const takeTask = (thread: string | null) =>
+    thread === null
+      ? Effect.succeed(null)
+      : threadTaskLock
+          .withPermits(1)(
+            Effect.gen(function* () {
+              const now = yield* Clock.currentTimeMillis;
+              const taken = takeThreadTask(yield* store.readThreadTasks, thread, now);
+              if (taken.taskId !== null) yield* store.writeThreadTasks(taken.entries);
+              return taken.taskId;
+            }),
+          )
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Codeitoris couldn't read the task a new thread joins.", {
+                detail: error.message,
+              }).pipe(Effect.as(null)),
+            ),
+          );
+
   const openSessionContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof openBackendSession>>>();
   registerCodeitorisSession(activeSession, ({ baseUrl, token }, place) =>
-    openBackendSession(
-      { baseUrl, token, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) },
-      place,
-    ).pipe(Effect.provide(openSessionContext)),
+    takeTask(place.thread).pipe(
+      Effect.flatMap((taskId) =>
+        openBackendSession(
+          { baseUrl, token, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) },
+          place,
+          taskId,
+        ),
+      ),
+      Effect.provide(openSessionContext),
+    ),
   );
 
   yield* Effect.addFinalizer(() => stopAttempt);
@@ -799,6 +852,7 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     signOut,
     activeSession,
     endSession,
+    rememberThreadTask: rememberTask,
   });
 });
 

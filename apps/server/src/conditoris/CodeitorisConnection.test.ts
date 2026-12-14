@@ -457,6 +457,22 @@ describe("CodeitorisConnection", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.live("keeps the task a new thread joins in the store, so a restart still has it", () => {
+    const { layer } = testLayer(
+      { down: true },
+      { backendUrl: BACKEND, threadTasks: [{ thread: "thread-0", taskId: "task-0", at: 0 }] },
+    );
+    return Effect.gen(function* () {
+      yield* (yield* CodeitorisConnection).rememberThreadTask("thread-1", "task-1");
+      const stored = yield* (yield* CodeitorisStore).readThreadTasks;
+      // The hour-old entry from before is dropped as it is rewritten.
+      assert.deepStrictEqual(
+        stored.map(({ thread, taskId }) => ({ thread, taskId })),
+        [{ thread: "thread-1", taskId: "task-1" }],
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
   it.live("keeps the session when the backend is only unreachable", () => {
     const { layer } = testLayer({ down: true }, { backendUrl: BACKEND, token: "token-ada" });
     return Effect.gen(function* () {

@@ -8,6 +8,7 @@ import {
   SignInReturn,
   SignInReturnAddress,
   StartSignInRequest,
+  ThreadTaskRequest,
 } from "@conditoris/client/localApi";
 import {
   CodeIntelRequest,
@@ -474,6 +475,22 @@ const folderReposRoute = (
     }),
   );
 
+/** Puts a new thread's session on a task when it opens. See `threadTasks.ts`. */
+const threadTaskRoute = (connection: CodeitorisConnection["Service"]) =>
+  route(
+    "POST",
+    "/thread-task",
+    AuthOrchestrationOperateScope,
+    Effect.gen(function* () {
+      const body = yield* jsonBody(ThreadTaskRequest);
+      if (body._tag === "None" || body.value.thread === "" || body.value.taskId === "") {
+        return problem(400, "codeitoris.bad-request", "Send the thread and the task it joins.");
+      }
+      yield* connection.rememberThreadTask(body.value.thread, body.value.taskId);
+      return HttpServerResponse.empty({ status: 204 });
+    }),
+  );
+
 /** A folder that one of this machine's projects names, or a worktree this server made. */
 const isKnownFolder = Effect.fn("Codeitoris.isKnownFolder")(function* (
   folder: string,
@@ -749,6 +766,7 @@ export const routes = Layer.unwrap(
       signOutRoute,
       skillDiskRoute(makeLocalRepos(), diskContext, projects),
       folderReposRoute(makeFolderRepos(), diskContext, projects),
+      threadTaskRoute(connection),
       worktreeRoute(diskContext, projects, isManagedWorktreePath),
       reviewPlaceRoute(cache, diskContext, projects, isManagedWorktreePath),
       reviewCacheRoute(cache),

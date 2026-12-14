@@ -84,4 +84,22 @@ describe("CodeitorisStore in WSL", () => {
       assert.deepStrictEqual(yield* store.readPendingRevokes, []);
     }).pipe(Effect.provide(storeWith("/nonexistent/codeitoris-session"))),
   );
+
+  it.effect(
+    "keeps the tasks new threads join in its own state folder, read from disk each time",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* CodeitorisStore;
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        assert.deepStrictEqual(yield* store.readThreadTasks, []);
+        const tasks = [{ thread: "thread-1", taskId: "task-1", at: 1_000 }];
+        yield* store.writeThreadTasks(tasks);
+        assert.include(
+          yield* fileSystem.readFileString(`${config.stateDir}/codeitoris-thread-tasks.json`),
+          "task-1",
+        );
+        assert.deepStrictEqual(yield* store.readThreadTasks, tasks);
+      }).pipe(Effect.provide(storeWith("/nonexistent/codeitoris-session"))),
+  );
 });

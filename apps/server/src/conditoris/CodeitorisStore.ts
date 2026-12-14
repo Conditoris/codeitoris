@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { ThreadTask } from "./threadTasks.ts";
 
 const SESSION_TOKEN_SECRET = "codeitoris-backend-session";
 // Sessions signed out here while the backend was down. They hold tokens, so they live with them.
@@ -30,6 +31,11 @@ const PendingRevokes = Schema.fromJsonString(Schema.Array(PendingRevoke));
 const decodePendingRevokes = Schema.decodeUnknownEffect(PendingRevokes);
 const encodePendingRevokes = Schema.encodeEffect(PendingRevokes);
 const SETTINGS_FILE = "codeitoris.json";
+// This server's own threads, so it stays in this server's state folder even when the session is shared.
+const THREAD_TASKS_FILE = "codeitoris-thread-tasks.json";
+const ThreadTasks = Schema.fromJsonString(Schema.Array(ThreadTask));
+const decodeThreadTasks = Schema.decodeUnknownEffect(ThreadTasks);
+const encodeThreadTasks = Schema.encodeEffect(ThreadTasks);
 
 // Kept out of settings.json: its schema is upstream's contract, which the fork does not patch.
 const StoredSettings = Schema.Struct({ backendUrl: Schema.NullOr(Schema.String) });
@@ -57,6 +63,11 @@ export class CodeitorisStore extends Context.Service<
     readonly readPendingRevokes: Effect.Effect<ReadonlyArray<PendingRevoke>, CodeitorisStoreError>;
     readonly writePendingRevokes: (
       pending: ReadonlyArray<PendingRevoke>,
+    ) => Effect.Effect<void, CodeitorisStoreError>;
+    /** Tasks new threads join when their sessions open. */
+    readonly readThreadTasks: Effect.Effect<ReadonlyArray<ThreadTask>, CodeitorisStoreError>;
+    readonly writeThreadTasks: (
+      tasks: ReadonlyArray<ThreadTask>,
     ) => Effect.Effect<void, CodeitorisStoreError>;
   }
 >()("t3/conditoris/CodeitorisStore") {}
@@ -193,6 +204,23 @@ const makeWith = Effect.fn("CodeitorisStore.make")(function* (pointerPath: strin
         )
     ).pipe(Effect.mapError(failedTo("save the sign-outs it still owes the backend")));
 
+  const threadTasksPath = path.join(config.stateDir, THREAD_TASKS_FILE);
+  const readThreadTasks = fileSystem.readFileString(threadTasksPath).pipe(
+    Effect.flatMap(decodeThreadTasks),
+    Effect.catchIf(isNotFound, () => Effect.succeed([] as ReadonlyArray<ThreadTask>)),
+    Effect.mapError(failedTo("read the tasks its new threads join")),
+  );
+
+  const writeThreadTasks = (tasks: ReadonlyArray<ThreadTask>) =>
+    encodeThreadTasks(tasks).pipe(
+      Effect.flatMap((contents) =>
+        writeFileStringAtomically({ filePath: threadTasksPath, contents: `${contents}\n` }),
+      ),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(failedTo("save the tasks its new threads join")),
+    );
+
   return CodeitorisStore.of({
     readBackendUrl,
     writeBackendUrl,
@@ -200,6 +228,8 @@ const makeWith = Effect.fn("CodeitorisStore.make")(function* (pointerPath: strin
     writeToken,
     readPendingRevokes,
     writePendingRevokes,
+    readThreadTasks,
+    writeThreadTasks,
   });
 });
 
@@ -220,6 +250,7 @@ export const layerMemory = (
     backendUrl?: string | null;
     token?: string | null;
     pendingRevokes?: ReadonlyArray<PendingRevoke>;
+    threadTasks?: ReadonlyArray<ThreadTask>;
   } = {},
 ) =>
   Layer.effect(
@@ -228,6 +259,7 @@ export const layerMemory = (
       const backendUrl = yield* Ref.make(initial.backendUrl ?? null);
       const token = yield* Ref.make(initial.token ?? null);
       const pending = yield* Ref.make(initial.pendingRevokes ?? []);
+      const threadTasks = yield* Ref.make(initial.threadTasks ?? []);
       return CodeitorisStore.of({
         readBackendUrl: Ref.get(backendUrl),
         writeBackendUrl: Effect.fn("CodeitorisStore.writeBackendUrl")((url) =>
@@ -238,6 +270,10 @@ export const layerMemory = (
         readPendingRevokes: Ref.get(pending),
         writePendingRevokes: Effect.fn("CodeitorisStore.writePendingRevokes")((next) =>
           Ref.set(pending, next),
+        ),
+        readThreadTasks: Ref.get(threadTasks),
+        writeThreadTasks: Effect.fn("CodeitorisStore.writeThreadTasks")((next) =>
+          Ref.set(threadTasks, next),
         ),
       });
     }),

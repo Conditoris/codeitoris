@@ -63,6 +63,10 @@
       "types": "./src/problem.ts",
       "import": "./src/problem.ts"
     },
+    "./route": {
+      "types": "./src/route.ts",
+      "import": "./src/route.ts"
+    },
     "./schemas": {
       "types": "./src/schemas.ts",
       "import": "./src/schemas.ts"

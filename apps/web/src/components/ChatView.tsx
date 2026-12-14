@@ -4533,7 +4533,7 @@ export default function ChatView(props: ChatViewProps) {
                       ) : null}
                       {isDraftHeroState && composerBannerItems.length === 0 ? (
                         <div className="absolute inset-x-0 top-full pt-4 [@media(max-height:34rem)]:static">
-                          <DraftGetStarted />
+                          <DraftGetStarted draftId={draftId} />
                         </div>
                       ) : null}
                     </div>

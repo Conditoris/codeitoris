@@ -9,6 +9,7 @@ import { catalogueProjectOf } from "../ask/askModel";
 import { offerToReplaceDraft } from "../ask/keptDraft";
 import { sendWhenOpened } from "../chatStart/sendWhenOpened";
 import { loadMemberAccess } from "../memberAccess";
+import { skipRouting } from "../routing/draftRouting";
 import { messageOf } from "../useBackendData";
 
 /**
@@ -53,6 +54,7 @@ export function useDeployChat() {
         prompt,
       });
       if (opened === null) return "Codeitoris could not open a new chat.";
+      skipRouting(opened.draftId);
       // A draft with the person's own text keeps it, and that text is never sent for them.
       if (useComposerDraftStore.getState().getComposerDraft(opened.draftId)?.prompt === prompt) {
         sendWhenOpened(opened.draftId);
