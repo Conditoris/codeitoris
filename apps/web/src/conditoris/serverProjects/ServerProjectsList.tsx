@@ -87,7 +87,9 @@ export function ServerProjectsList({ heading = null }: { readonly heading?: Reac
   const act = (key: string, work: (onStep: (step: string) => void) => Promise<unknown>) => {
     if (busy !== null) return;
     setBusy({ key, step: "Starting" });
-    setErrors(({ [key]: _old, ...rest }) => rest);
+    setErrors((current) =>
+      Object.fromEntries(Object.entries(current).filter(([name]) => name !== key)),
+    );
     void work((step) => setBusy({ key, step }))
       .catch((error: unknown) => setErrors((current) => ({ ...current, [key]: messageOf(error) })))
       .finally(() => {
