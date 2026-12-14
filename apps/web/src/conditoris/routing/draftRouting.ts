@@ -44,6 +44,8 @@ const contexts = new Map<DraftId, () => RoutingContext>();
 const waiting = new Map<DraftId, (go: boolean) => void>();
 /** Drafts routing has placed, so the send that follows goes straight through, once. */
 const placed = new Set<DraftId>();
+/** Drafts opened on a project their opener chose, which routing leaves where they are. */
+const pinned = new Set<DraftId>();
 
 function settle(draftId: DraftId, go: boolean) {
   const resolve = waiting.get(draftId);
@@ -212,7 +214,7 @@ const run = (draftId: DraftId, work: () => Promise<unknown>) =>
  * promise, and only the first of several presses gets true.
  */
 export function routeBeforeSend(draftId: DraftId): Promise<boolean> | null {
-  if (placed.has(draftId)) return null;
+  if (placed.has(draftId) || pinned.has(draftId)) return null;
   const status = useCodeitorisStatusStore.getState().status;
   if (!contexts.has(draftId) || status?.account.state !== "signed-in") return null;
   if (waiting.has(draftId)) return Promise.resolve(false);
@@ -226,6 +228,11 @@ export function routeBeforeSend(draftId: DraftId): Promise<boolean> | null {
   const picked = useRoutingStore.getState().picked[draftId]?.slug ?? null;
   run(draftId, () => route(draftId, picked));
   return promise;
+}
+
+/** Keeps routing off `draftId`, for a chat opened on the project it has to run in. */
+export function skipRouting(draftId: DraftId) {
+  pinned.add(draftId);
 }
 
 /** The start screen's answers to what routing asked. Each one ends or moves on the wait. */
