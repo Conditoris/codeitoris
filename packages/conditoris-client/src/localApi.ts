@@ -112,6 +112,13 @@ export type CallbackOutcome = typeof CallbackOutcome.Type;
 export const SetBackendRequest = Schema.Struct({ url: Schema.NullOr(Schema.String) });
 export type SetBackendRequest = typeof SetBackendRequest.Type;
 
+/**
+ * A new thread that should join a task: the server passes `taskId` to the thread's first
+ * `session_open`, so the backend puts the session on the task and tells its owner.
+ */
+export const ThreadTaskRequest = Schema.Struct({ thread: Schema.String, taskId: Schema.String });
+export type ThreadTaskRequest = typeof ThreadTaskRequest.Type;
+
 /** Problem document the local routes answer with, the same shape as the backend's. */
 export const LocalProblem = Schema.Struct({
   title: Schema.String,

@@ -4,8 +4,11 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
+import type { DraftId } from "~/composerDraftStore";
 
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+import { RouteChoice } from "../routing/RouteChoice";
+import { useRoutingStore } from "../routing/routingStore";
 import { useBackendData } from "../useBackendData";
 import { ticketsApi } from "./ticketsApi";
 
@@ -102,10 +105,17 @@ function GetStartedList() {
 }
 
 /**
- * The get-started list under a new chat's composer: the member's assigned tickets that have not
- * started. Start opens the ticket on the Tickets page, where the repositories and branch are picked.
+ * Under a new chat's composer: what routing asks while a send waits, else the get-started list of
+ * the member's assigned tickets that have not started. Start opens the ticket on the Tickets page,
+ * where the repositories and branch are picked.
  */
-export function DraftGetStarted() {
+export function DraftGetStarted({ draftId }: { readonly draftId: DraftId | null }) {
   const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
-  return signedIn ? <GetStartedList /> : null;
+  const phase = useRoutingStore((state) => (draftId === null ? undefined : state.phases[draftId]));
+  if (!signedIn) return null;
+  return draftId !== null && phase !== undefined ? (
+    <RouteChoice draftId={draftId} phase={phase} />
+  ) : (
+    <GetStartedList />
+  );
 }

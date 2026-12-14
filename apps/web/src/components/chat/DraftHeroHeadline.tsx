@@ -50,6 +50,7 @@ import { InlineButton } from "../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 import { TriageDraftHero } from "./TriageDraftHero";
+import { ServerHeroHeading } from "../../conditoris/routing/ServerHeroHeading";
 
 const ADD_PROJECT_VALUE = "add-project";
 
@@ -368,7 +369,7 @@ export function DraftHeroHeadline({
     );
   }
 
-  return (
+  const upstreamHeading = (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       {hasResolvedProject && !isScratchDraft ? (
         <DraftHeroProjectHeading projectName={resolvedProjectTitle ?? gt`Choose a project`}>
@@ -400,4 +401,5 @@ export function DraftHeroHeadline({
       )}
     </div>
   );
+  return <ServerHeroHeading draftId={draftId} upstream={upstreamHeading} />;
 }

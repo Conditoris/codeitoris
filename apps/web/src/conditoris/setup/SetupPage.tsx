@@ -7,6 +7,7 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { ConditorisPageShell } from "../ConditorisPageShell";
+import { ServerProjectsList } from "../serverProjects/ServerProjectsList";
 import { setupAccountOf, writeSetupMemory } from "./setupMemory";
 import { bothLoaded, rememberRows, rowsToDo, setupRows } from "./setupModel";
 import { SetupRows } from "./SetupRows";
@@ -41,6 +42,9 @@ export function SetupPage() {
             </p>
           </div>
           <SetupRows rows={rows} pollFast />
+          <ServerProjectsList
+            heading={<h2 className="mt-2 font-semibold text-xl">Servers on this machine</h2>}
+          />
           <div className="flex items-center justify-end gap-2 border-t pt-4">
             {left === 0 ? (
               <Button onClick={close}>Continue</Button>

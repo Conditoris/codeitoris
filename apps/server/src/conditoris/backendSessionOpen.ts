@@ -166,15 +166,19 @@ export const callSessionTool = Effect.fn("Codeitoris.callSessionTool")(function*
  * Registers the thread's session with the backend, as the agent's own `session_open` would, so a
  * session shows even when its agent never calls the backend. Skips a folder with no GitHub
  * repository. Never fails. A refusal is logged once, and the agent can still call `session_open`
- * itself.
+ * itself. With `taskId` the session joins that task.
  */
 export const openBackendSession = Effect.fn("Codeitoris.openBackendSession")(function* (
   backend: BackendClientOptions,
   place: SessionPlace,
+  taskId: string | null = null,
 ) {
   const repos = yield* gitHubReposIn(place.workingDirectory);
   if (repos.length === 0) return;
-  const failure = yield* callSessionTool(backend, place, "session_open", { repos });
+  const failure = yield* callSessionTool(backend, place, "session_open", {
+    repos,
+    ...(taskId === null ? {} : { taskId }),
+  });
   if (failure !== null) {
     yield* Effect.logWarning("Could not register the thread's session with Codeitoris.", {
       workingDirectory: place.workingDirectory,

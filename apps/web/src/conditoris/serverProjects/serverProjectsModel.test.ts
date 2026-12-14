@@ -1,0 +1,201 @@
+import type { ProjectView } from "@conditoris/client/memory";
+import { describe, expect, it } from "vite-plus/test";
+
+import { setUpServerProject, type SetupOps } from "./setupServerProject";
+import {
+  type LocalProject,
+  legacyProjects,
+  planSetup,
+  serverFolder,
+  serverProjectFor,
+} from "./serverProjectsModel";
+
+const GLOBAL: ProjectView = {
+  slug: "global",
+  displayName: "Global",
+  repos: [{ name: "Acme/Core" }, { name: "acme/claims" }, { name: "other/claims" }],
+};
+const ALPHA: ProjectView = {
+  slug: "alpha",
+  displayName: "Alpha",
+  repos: [{ name: "acme/alpha-core" }],
+};
+
+const identity = (owner: string, name: string) => ({
+  canonicalKey: `github.com/${owner}/${name}`,
+  locator: { source: "git-remote" as const, remoteName: "origin", remoteUrl: "" },
+  owner,
+  name,
+});
+
+describe("serverProjectFor", () => {
+  const folder: LocalProject = { title: "Global", workspaceRoot: "D:\\Projects\\Global" };
+
+  it("finds the folder project named after the server", () => {
+    expect(serverProjectFor(GLOBAL, [folder], null)).toBe(folder);
+  });
+
+  it("finds it by folder after a rename", () => {
+    const renamed = { ...folder, title: "Shared code" };
+    expect(serverProjectFor(GLOBAL, [renamed], "D:\\Projects")).toBe(renamed);
+  });
+
+  it("never takes a checkout of one repository, an archived project or scratch", () => {
+    const checkout = { ...folder, repositoryIdentity: identity("acme", "core") };
+    const archived = { ...folder, archivedAt: "2026-12-01T00:00:00Z" };
+    expect(serverProjectFor(GLOBAL, [checkout, archived], "D:\\Projects")).toBeNull();
+  });
+
+  it("puts a new server folder under the folder for new projects", () => {
+    expect(serverFolder("D:\\Projects\\", ALPHA)).toBe("D:\\Projects\\Alpha");
+    expect(serverFolder("/home/me/projects", ALPHA)).toBe("/home/me/projects/Alpha");
+  });
+});
+
+describe("planSetup", () => {
+  it("keeps what the project holds, tracks other checkouts and clones the rest once", () => {
+    const existing: LocalProject = {
+      title: "Global",
+      workspaceRoot: "/p/Global",
+      trackedFolders: [{ path: "/p/Global/claims", name: "claims" }],
+    };
+    const plan = planSetup({
+      server: GLOBAL,
+      repos: ["acme/claims", "Acme/Core", "acme/core", "other/claims", "acme/shops"],
+      existing,
+      folderRepos: [
+        { folder: "/p/Global/claims", name: "acme/claims" },
+        { folder: "/code/core-lib", name: "acme/core" },
+      ],
+      newProjectsRoot: "/p",
+    });
+    expect(plan).toEqual({
+      folder: "/p/Global",
+      present: ["acme/claims"],
+      track: [{ repo: "Acme/Core", path: "/code/core-lib" }],
+      clone: [
+        { repo: "other/claims", path: "/p/Global/claims" },
+        { repo: "acme/shops", path: "/p/Global/shops" },
+      ],
+    });
+  });
+
+  it("names a clone after its owner when another repository took the name", () => {
+    const plan = planSetup({
+      server: GLOBAL,
+      repos: ["acme/claims", "other/claims"],
+      existing: null,
+      folderRepos: [],
+      newProjectsRoot: "/p",
+    });
+    expect(plan.clone.map((entry) => entry.path)).toEqual([
+      "/p/Global/claims",
+      "/p/Global/other-claims",
+    ]);
+  });
+});
+
+describe("legacyProjects", () => {
+  it("offers to move a single-repository project into the server that owns its repository", () => {
+    const core = {
+      title: "core-lib",
+      workspaceRoot: "/code/core",
+      repositoryIdentity: identity("acme", "core"),
+    };
+    const unknown = {
+      title: "Notes",
+      workspaceRoot: "/code/notes",
+      repositoryIdentity: identity("me", "notes"),
+    };
+    const server = { title: "Global", workspaceRoot: "/p/Global" };
+    const plainFolder = { title: "alpha-core", workspaceRoot: "/code/alpha-core" };
+    expect(
+      legacyProjects(
+        [core, unknown, server, plainFolder],
+        [GLOBAL, ALPHA],
+        [{ folder: "/code/alpha-core", name: "acme/alpha-core" }],
+      ),
+    ).toEqual([
+      { project: core, server: GLOBAL },
+      { project: plainFolder, server: ALPHA },
+    ]);
+  });
+});
+
+describe("setUpServerProject", () => {
+  interface Project extends LocalProject {
+    readonly id: string;
+  }
+
+  function fakeOps(initial: Project[], folderRepos: Array<{ folder: string; name: string }>) {
+    const log: string[] = [];
+    const projects = [...initial];
+    const ops: SetupOps<Project> = {
+      projects: () => projects,
+      createProject: async (folder, title) => {
+        log.push(`create ${folder}`);
+        const project = { id: "new", title, workspaceRoot: folder };
+        projects.push(project);
+        return project;
+      },
+      folderRepos: async () => folderRepos,
+      track: async (_project, folders) => {
+        log.push(`track ${folders.map((folder) => folder.path).join(",")}`);
+      },
+      clone: async (repo, path) => {
+        if (repo === "acme/broken") throw new Error("access denied");
+        log.push(`clone ${repo} ${path}`);
+      },
+      rescan: async (_project, paths) => {
+        log.push(`rescan ${paths.join(",")}`);
+      },
+    };
+    return { ops, log };
+  }
+
+  it("creates the folder project, reuses checkouts on disk and clones only what is missing", async () => {
+    const { ops, log } = fakeOps([], [{ folder: "/code/core", name: "acme/core" }]);
+    const steps: string[] = [];
+    const project = await setUpServerProject(
+      { server: GLOBAL, repos: ["acme/core", "acme/claims"], newProjectsRoot: "/p" },
+      ops,
+      (step) => steps.push(step),
+    );
+    expect(project.workspaceRoot).toBe("/p/Global");
+    expect(log).toEqual([
+      "create /p/Global",
+      "track /code/core",
+      "clone acme/claims /p/Global/claims",
+      "rescan /p/Global/claims",
+    ]);
+    expect(steps).toEqual(["Adding Global", "Adding core", "Cloning claims (1 of 1)"]);
+  });
+
+  it("does nothing on disk for a server already set up", async () => {
+    const existing = {
+      id: "g",
+      title: "Global",
+      workspaceRoot: "/p/Global",
+      trackedFolders: [{ path: "/p/Global/core", name: "core" }],
+    };
+    const { ops, log } = fakeOps([existing], [{ folder: "/p/Global/core", name: "acme/core" }]);
+    expect(
+      await setUpServerProject(
+        { server: GLOBAL, repos: ["acme/core"], newProjectsRoot: "/p" },
+        ops,
+      ),
+    ).toBe(existing);
+    expect(log).toEqual([]);
+  });
+
+  it("keeps the clones that worked and fails with the ones that did not", async () => {
+    const { ops, log } = fakeOps([], []);
+    await expect(
+      setUpServerProject(
+        { server: GLOBAL, repos: ["acme/broken", "acme/claims"], newProjectsRoot: "/p" },
+        ops,
+      ),
+    ).rejects.toThrow("Couldn't clone acme/broken: access denied");
+    expect(log).toContain("rescan /p/Global/claims");
+  });
+});

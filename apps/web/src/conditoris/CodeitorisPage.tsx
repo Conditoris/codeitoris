@@ -24,6 +24,7 @@ import { cancelCodeitorisSignIn, startCodeitorisSignIn } from "./desktopSignIn";
 import { CodeIntelSection } from "./codeIntel/CodeIntelSection";
 import { ErrorReportsSection } from "./errorReporting/ErrorReportsSection";
 import { StartPageSection } from "./ide/StartPageSection";
+import { ServerProjectsList } from "./serverProjects/ServerProjectsList";
 import { SetupRows } from "./setup/SetupRows";
 import { setupRows } from "./setup/setupModel";
 import { useSetupStore } from "./setup/setupStore";
@@ -361,6 +362,16 @@ function LinkedAccountsSection() {
   );
 }
 
+function ServerProjectsSection() {
+  return (
+    <SettingsSection title="Servers on this machine">
+      <div className="px-3 py-3 sm:px-4">
+        <ServerProjectsList />
+      </div>
+    </SettingsSection>
+  );
+}
+
 /** The Codeitoris page: the backend address, sign-in, linked accounts and this account's machines. */
 export function CodeitorisPage() {
   const status = useCodeitorisStatusStore((state) => state.status);
@@ -415,6 +426,7 @@ export function CodeitorisPage() {
             {status?.account.state === "signed-in" && status.reachability?.reachable !== false ? (
               <>
                 <LinkedAccountsSection />
+                <ServerProjectsSection />
                 <MachinesSection
                   key={status.account.session?.id ?? "session"}
                   currentSessionId={status.account.session?.id ?? null}

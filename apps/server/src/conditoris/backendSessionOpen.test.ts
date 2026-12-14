@@ -158,6 +158,27 @@ describe("openBackendSession", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  effectIt.effect("joins the task it was given", () =>
+    Effect.gen(function* () {
+      const { requests, backend } = recordBackend();
+      yield* openBackendSession(
+        backend,
+        { workingDirectory: "/work/codeitoris", thread: "thread-1" },
+        "task-7",
+      ).pipe(
+        Effect.provideService(
+          ProcessRunner.ProcessRunner,
+          stubGit({ "/work/codeitoris": { origin: "https://github.com/conditoris/codeitoris" } }),
+        ),
+      );
+      const body = requests[0]?.body as { params: { arguments: unknown } } | undefined;
+      expect(body?.params.arguments).toEqual({
+        repos: [{ name: "conditoris/codeitoris", path: "/work/codeitoris" }],
+        taskId: "task-7",
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   effectIt.effect("finds the repositories directly inside a folder that is not one", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

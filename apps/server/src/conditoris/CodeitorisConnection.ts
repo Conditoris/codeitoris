@@ -54,6 +54,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { openBackendSession } from "./backendSessionOpen.ts";
+import { threadTasks } from "./threadTasks.ts";
 import { codeitorisMcpServer, registerCodeitorisSession } from "./codeitorisMcpServer.ts";
 import { CodeitorisStore, type PendingRevoke } from "./CodeitorisStore.ts";
 
@@ -783,6 +784,7 @@ const make = Effect.fn("CodeitorisConnection.make")(function* (options: Connecti
     openBackendSession(
       { baseUrl, token, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) },
       place,
+      threadTasks.take(place.thread),
     ).pipe(Effect.provide(openSessionContext)),
   );
 

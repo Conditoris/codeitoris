@@ -273,10 +273,36 @@ does not create a branch or a thread from an issue, and its Linear driver uses e
 key, so nothing there was reused. The one gap was the worktree's branch name: upstream's runtime
 accepts one, but the composer never passes it.
 
-| File                                              | Why                                                                                                                      | Patch                                                                                                                                                                                 |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/ChatView.tsx`            | The plan puts the get-started list on the new-chat screen, and the draft hero has no slot below the composer.            | When the draft hero shows no composer notice, renders `<DraftGetStarted />` (`apps/web/src/conditoris/tickets/DraftGetStarted.tsx`) below the composer, out of flow like the notices. |
-| `apps/web/src/components/chat/useComposerSend.ts` | A thread started from a ticket opens its worktree on Linear's branch, and only the composer's send creates the worktree. | The `prepareWorktree` request spreads `ticketWorktreeBranch(draftId)` (`apps/web/src/conditoris/tickets/ticketBranches.ts`), which is empty for any draft a ticket did not start.     |
+| File                                              | Why                                                                                                                      | Patch                                                                                                                                                                                                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/ChatView.tsx`            | The plan puts the get-started list on the new-chat screen, and the draft hero has no slot below the composer.            | When the draft hero shows no composer notice, renders `<DraftGetStarted draftId={draftId} />` (`apps/web/src/conditoris/tickets/DraftGetStarted.tsx`) below the composer, out of flow like the notices. It shows what prompt routing asks there while a send waits. |
+| `apps/web/src/components/chat/useComposerSend.ts` | A thread started from a ticket opens its worktree on Linear's branch, and only the composer's send creates the worktree. | The `prepareWorktree` request spreads `ticketWorktreeBranch(draftId)` (`apps/web/src/conditoris/tickets/ticketBranches.ts`), which is empty for any draft a ticket did not start.                                                                                   |
+
+## Servers and prompt routing
+
+A project is a server: the global project or one network's, as `GET /v1/catalog/projects` lists
+them. On a machine each is one folder of repositories, upstream's multi-repo project, titled with
+the server's name (`apps/web/src/conditoris/serverProjects/`). Setting one up creates the folder
+project, tracks checkouts the machine already has wherever they are, and clones only the rest with
+upstream's `sourceControl.cloneRepository`. Upstream refuses to track a folder inside the project
+folder, so clones land in it and an update with the unchanged folder list makes the server look
+again. A project added earlier as a single repository is offered a move: its folder is tracked by
+the server project and the old project is archived. Nothing on disk changes, and unarchiving brings
+it back.
+
+The start screen needs no project (`apps/web/src/conditoris/routing/`). Sending a new draft first
+asks the backend's `POST /v1/route` where it belongs, then moves the draft there with upstream's
+`moveDraftToProject` and sets its worktree choice, and only then lets upstream's send run, so the
+prompt, attachments, model and mode are upstream's own and go once. A task to join is handed to
+this machine's server (`POST /api/conditoris/thread-task`), which passes it to the thread's
+`session_open`. When the backend can't be reached, the screen falls back to upstream's project
+picker and the next send goes as upstream has it. When the backend says the person may not work
+there (`no-access`), its note shows under the composer and nothing is sent.
+
+| File                                                 | Why                                                                                                   | Patch                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/chat/DraftHeroHeadline.tsx` | The new-chat heading names a repository project and offers upstream's project picker.                 | The final heading is kept as `upstreamHeading` and passed to `<ServerHeroHeading />` (`apps/web/src/conditoris/routing/ServerHeroHeading.tsx`), which shows a server heading while signed in and the upstream one otherwise.                                           |
+| `apps/web/src/components/chat/useComposerSend.ts`    | Only the composer's send knows a new draft is being sent, and routing has to finish before it starts. | `onSendWithRouting` first asks `routeBeforeSend(draftId)` (`apps/web/src/conditoris/routing/draftRouting.ts`) for a new draft on the start screen. Null sends as before; otherwise the send waits and resumes through `sendWithEnvironmentRefreshLatest` only on true. |
 
 ## Ask bar and inbox
 
