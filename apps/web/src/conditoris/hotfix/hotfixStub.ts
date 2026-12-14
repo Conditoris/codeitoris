@@ -39,6 +39,7 @@ export function sampleAction(fields: Partial<PendingActionView> = {}): PendingAc
     confirmations: [],
     youConfirmed: false,
     viewerCanDeploy: true,
+    asked: [],
     warnings: [],
     createdAt: at(-1),
     expiresAt: at(9),
