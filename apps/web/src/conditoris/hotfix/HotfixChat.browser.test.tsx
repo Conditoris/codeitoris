@@ -245,7 +245,12 @@ describe("the hotfix keyword in a chat", () => {
     expect(text).toContain("It starts at `4f1c2a9e0b7d`");
     expect(text).toContain("Open the fix as a pull request into that branch");
     expect(state.starts).toEqual([
-      { network: "alpha", broken: "Hotfix: claims work during events", repos: ["acme/claims"] },
+      {
+        network: "alpha",
+        broken: "Hotfix: claims work during events",
+        repos: ["acme/claims"],
+        thread: "hotfix-start",
+      },
     ]);
     await expect.element(page.getByText("Hotfix", { exact: true })).toBeVisible();
     if (import.meta.env.VITE_HOTFIX_SHOTS === "1") {
