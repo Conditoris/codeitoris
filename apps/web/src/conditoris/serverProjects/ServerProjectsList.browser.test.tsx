@@ -43,7 +43,7 @@ vi.mock(import("../codeitorisApi"), async (original) => {
 });
 vi.mock("./useServerProjectSetup", () => ({
   useServerProjectSetup: () => ({
-    newProjectsRoot: "D:\\Projects",
+    root: "D:\\Projects",
     setUp: state.setUp,
     moveInto: state.moveInto,
   }),

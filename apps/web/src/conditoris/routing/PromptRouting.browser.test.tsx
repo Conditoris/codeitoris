@@ -64,7 +64,7 @@ vi.mock(import("../tickets/ticketsApi"), () => ({
 }));
 vi.mock("../serverProjects/useServerProjectSetup", () => ({
   useServerProjectSetup: () => ({
-    newProjectsRoot: "D:\\Projects",
+    root: "D:\\Projects",
     setUp: (server: unknown, repos: ReadonlyArray<string>, onStep: (step: string) => void) =>
       state.setUp(server, repos, onStep),
     moveInto: async () => undefined as never,
@@ -410,12 +410,16 @@ describe("prompt routing on the start screen", () => {
     });
     await using _screen = await show();
     await send();
-    await expect.element(page.getByText("This could go in Global or Alpha.")).toBeVisible();
+    await expect.element(page.getByText("This could go in Shared code or Alpha.")).toBeVisible();
     await shot("03-not-confident");
     await userEvent.click(page.getByRole("button", { name: "Alpha" }));
     expect(state.route).toHaveBeenLastCalledWith({ prompt: state.prompt, project: "alpha" });
     await expect
-      .element(page.getByText("Alpha isn't on this machine yet.", { exact: false }))
+      .element(
+        page.getByText(
+          "Alpha isn't on this machine yet. Codeitoris clones alpha-core into D:\\Projects\\Alpha. Your own checkouts stay untouched.",
+        ),
+      )
       .toBeVisible();
     await shot("04-needs-setup");
     await userEvent.click(page.getByRole("button", { name: "Set up Alpha and send" }));

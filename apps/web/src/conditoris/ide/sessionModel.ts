@@ -9,6 +9,7 @@ import type {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
+import { SHARED_CODE } from "../serverProjects/serverName";
 import type { SessionGrouping } from "./ideLayout";
 
 /** What a session row can say on its one line, most urgent first. */
@@ -171,7 +172,7 @@ function groupOf(
     const ticket = row.ticket ?? task?.tickets[0] ?? null;
     return ticket === null ? { key: "~none", label: "No ticket" } : { key: ticket, label: ticket };
   }
-  if (task?.project === "global") return { key: "global", label: "Global" };
+  if (task?.project === "global") return { key: "global", label: SHARED_CODE };
   if (task?.network != null) return { key: `network:${task.network}`, label: task.network };
   return { key: `project:${projectTitle}`, label: projectTitle };
 }

@@ -6,7 +6,8 @@ import { Spinner } from "~/components/ui/spinner";
 import type { DraftId } from "~/composerDraftStore";
 import { useProjects } from "~/state/entities";
 
-import { serverFolder, serverProjectFor } from "../serverProjects/serverProjectsModel";
+import { useFolderRepos } from "../folderRepos";
+import { planSetup, serverProjectFor, shortRepoName } from "../serverProjects/serverProjectsModel";
 import { useServerProjectSetup } from "../serverProjects/useServerProjectSetup";
 import { routingChoices } from "./draftRouting";
 import type { RoutingPhase } from "./routingStore";
@@ -42,6 +43,16 @@ function Cancel({ draftId }: { readonly draftId: DraftId }) {
   );
 }
 
+const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
+
+function setupSentence(clones: ReadonlyArray<string>, folder: string | null) {
+  if (clones.length === 0) return folder === null ? "" : `Codeitoris sets it up in ${folder}.`;
+  const repos = listFormat.format(clones);
+  return folder === null
+    ? `Codeitoris clones ${repos}.`
+    : `Codeitoris clones ${repos} into ${folder}.`;
+}
+
 function SetupChoice({
   draftId,
   phase,
@@ -51,12 +62,20 @@ function SetupChoice({
 }) {
   const setup = useServerProjectSetup();
   const projects = useProjects();
+  const folderRepos = useFolderRepos();
   const name = phase.server.displayName;
-  const existing =
-    setup === null ? null : serverProjectFor(phase.server, projects, setup.newProjectsRoot);
-  const folder =
-    existing?.workspaceRoot ??
-    (setup === null ? null : serverFolder(setup.newProjectsRoot, phase.server));
+  const existing = setup === null ? null : serverProjectFor(phase.server, projects, setup.root);
+  const plan =
+    setup === null
+      ? null
+      : planSetup({
+          server: phase.server,
+          repos: phase.to.repos,
+          existing,
+          folderRepos,
+          root: setup.root,
+        });
+  const clones = (plan?.clone ?? []).map((entry) => shortRepoName(entry.repo));
   if (phase.step !== null) {
     return (
       <p className="flex items-center gap-2 text-muted-foreground text-xs">
@@ -71,8 +90,7 @@ function SetupChoice({
         {existing === null
           ? `${name} isn't on this machine yet.`
           : `${name} is missing repositories this needs.`}{" "}
-        Codeitoris clones what's missing{folder === null ? "" : ` into ${folder}`} and reuses
-        checkouts you already have.
+        {setupSentence(clones, plan?.folder ?? null)} Your own checkouts stay untouched.
       </Line>
       {phase.error === null ? null : <Line tone="error">{phase.error}</Line>}
       <Row>

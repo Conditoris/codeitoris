@@ -7,7 +7,8 @@ import { repoName } from "../ask/askModel";
 /**
  * A server project is the global project or one network's, as the backend's catalogue lists them.
  * On this machine it is one folder that holds its repositories: upstream's multi-repo project,
- * titled with the server's name.
+ * titled with the server's name. Every such folder sits under one root the server names, and
+ * nothing outside it is reused, so the person's own checkouts stay theirs.
  */
 
 export interface LocalProject {
@@ -28,11 +29,15 @@ const isFolderProject = (project: LocalProject) => project.repositoryIdentity ==
 
 const trimSlash = (path: string) => path.replace(/[\\/]+$/, "");
 const sameFolder = (a: string, b: string) => lower(trimSlash(a)) === lower(trimSlash(b));
-const isInside = (folder: string, root: string) => {
+/** Whether `folder` is strictly below `root`. */
+export const isInside = (folder: string, root: string) => {
   const base = lower(trimSlash(root));
   const candidate = lower(folder);
   return candidate.startsWith(`${base}/`) || candidate.startsWith(`${base}\\`);
 };
+
+/** `name` of an `owner/name` repository. */
+export const shortRepoName = (repo: string) => repo.split("/").at(-1) ?? repo;
 
 /** `root` joined with `name`, with the separator `root` already uses. */
 function joinFolder(root: string, name: string): string {
@@ -41,27 +46,27 @@ function joinFolder(root: string, name: string): string {
 }
 
 /** The folder a server project gets when this machine sets it up. */
-export const serverFolder = (newProjectsRoot: string, server: ProjectView) =>
-  joinFolder(newProjectsRoot, server.displayName);
+export const serverFolder = (root: string, server: ProjectView) =>
+  joinFolder(root, server.displayName);
 
 /**
- * The local project that is `server`: a folder project with the server's name, or the one in the
- * folder setup would use. Renaming it in the app breaks the name match; setup then finds it again
- * by its folder.
+ * The local project under `root` that is `server`: a folder project with the server's name, or
+ * the one in the folder setup would use. Renaming it in the app breaks the name match; setup then
+ * finds it again by its folder.
  */
 export function serverProjectFor<P extends LocalProject>(
   server: ProjectView,
   projects: ReadonlyArray<P>,
-  newProjectsRoot: string | null,
+  root: string | null,
 ): P | null {
-  const live = projects.filter((project) => isLive(project) && isFolderProject(project));
+  if (root === null) return null;
+  const live = projects.filter(
+    (project) =>
+      isLive(project) && isFolderProject(project) && isInside(project.workspaceRoot, root),
+  );
   return (
     live.find((project) => lower(project.title) === lower(server.displayName)) ??
-    (newProjectsRoot === null
-      ? undefined
-      : live.find((project) =>
-          sameFolder(project.workspaceRoot, serverFolder(newProjectsRoot, server)),
-        )) ??
+    live.find((project) => sameFolder(project.workspaceRoot, serverFolder(root, server))) ??
     null
   );
 }
@@ -94,7 +99,7 @@ export interface SetupPlan {
   readonly folder: string;
   /** Repositories the project already holds. */
   readonly present: ReadonlyArray<string>;
-  /** Checkouts elsewhere on this machine the project tracks instead of cloning again. */
+  /** Checkouts elsewhere under the root the project tracks instead of cloning again. */
   readonly track: ReadonlyArray<{ readonly repo: string; readonly path: string }>;
   /** Checkouts already in the folder that the server has not listed yet; a rescan picks them up. */
   readonly found: ReadonlyArray<string>;
@@ -104,16 +109,17 @@ export interface SetupPlan {
 
 /**
  * What setting up `server` with `repos` takes: repositories already in the project stay, a
- * checkout anywhere else on this machine is tracked where it is, and only the rest are cloned.
+ * checkout elsewhere under `root` is tracked where it is, and the rest are cloned. Checkouts
+ * outside `root` are the person's own and never used.
  */
 export function planSetup(input: {
   readonly server: ProjectView;
   readonly repos: ReadonlyArray<string>;
   readonly existing: LocalProject | null;
   readonly folderRepos: ReadonlyArray<FolderRepoView>;
-  readonly newProjectsRoot: string;
+  readonly root: string;
 }): SetupPlan {
-  const folder = input.existing?.workspaceRoot ?? serverFolder(input.newProjectsRoot, input.server);
+  const folder = input.existing?.workspaceRoot ?? serverFolder(input.root, input.server);
   const held = input.existing === null ? new Map() : repoFolders(input.existing, input.folderRepos);
   const present: string[] = [];
   const track: Array<{ repo: string; path: string }> = [];
@@ -134,7 +140,7 @@ export function planSetup(input: {
       found.push(inside.folder);
       continue;
     }
-    const elsewhere = checkouts[0];
+    const elsewhere = checkouts.find((entry) => isInside(entry.folder, input.root));
     if (elsewhere !== undefined) {
       track.push({ repo, path: elsewhere.folder });
       continue;

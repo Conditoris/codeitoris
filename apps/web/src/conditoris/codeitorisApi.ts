@@ -3,6 +3,7 @@ import {
   CodeitorisStatus,
   LOCAL_API_PREFIX,
   LOCAL_PROXY_PREFIX,
+  ServerProjectsRoot,
   type SignInReturn,
   SignInReturnAddress,
   type SignInReturnTo,
@@ -93,6 +94,7 @@ const decodeReturnAddress = decodeWith(Schema.decodeUnknownSync(SignInReturnAddr
 const decodeOutcome = decodeWith(Schema.decodeUnknownSync(CallbackOutcome));
 const decodeSkillDisk = decodeWith(Schema.decodeUnknownSync(Schema.Array(SkillDiskView)));
 const decodeFolderRepos = decodeWith(Schema.decodeUnknownSync(Schema.Array(FolderRepoView)));
+const decodeServerProjectsRoot = decodeWith(Schema.decodeUnknownSync(ServerProjectsRoot));
 
 const local = (path: string) => `${LOCAL_API_PREFIX}${path}`;
 export const proxied = (path: string) => `${LOCAL_PROXY_PREFIX}${path}`;
@@ -126,6 +128,8 @@ export const codeitorisApi = {
   skillDisk: () => send("GET", local("/skills/disk")).then(decodeSkillDisk),
   /** The GitHub repository each local project folder and tracked folder holds. */
   folderRepos: () => send("GET", local("/repos")).then(decodeFolderRepos),
+  serverProjectsRoot: () =>
+    send("GET", local("/server-projects/root")).then((json) => decodeServerProjectsRoot(json).root),
 };
 
 export type BackendMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

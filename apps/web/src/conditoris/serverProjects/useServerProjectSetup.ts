@@ -19,6 +19,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
 import { codeitorisApi } from "../codeitorisApi";
+import { useBackendData } from "../useBackendData";
 import { setUpServerProject, type SetupOps } from "./setupServerProject";
 
 const cloneRepository = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -26,6 +27,7 @@ const cloneRepository = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: WS_METHODS.sourceControlCloneRepository,
 });
 
+const loadRoot = () => codeitorisApi.serverProjectsRoot();
 const GITHUB = SourceControlProviderKind.make("github");
 // Discovery runs on the server after the update; the store hears of it on the shell stream.
 const RESCAN_WAIT_MS = 15_000;
@@ -58,8 +60,8 @@ function waitForFolders(project: EnvironmentProject, paths: ReadonlyArray<string
 
 /**
  * Sets up server projects on this machine's own environment, and moves a single-repository
- * project into its server project. Null until that environment is connected and names a folder
- * for new projects.
+ * project into its server project. Null until that environment is connected and names the folder
+ * server projects go in.
  */
 export function useServerProjectSetup() {
   const environment = usePrimaryEnvironment();
@@ -70,8 +72,14 @@ export function useServerProjectSetup() {
   const clone = useAtomCommand(cloneRepository, { reportFailure: false });
 
   const environmentId: EnvironmentId | null = environment?.environmentId ?? null;
-  const newProjectsRoot = environment?.serverConfig?.newProjectsRoot ?? null;
-  if (environmentId === null || newProjectsRoot === null) return null;
+  const worktreesSetting = environment?.serverConfig?.settings.worktreesDirectory ?? null;
+  // The root follows the worktree setting, so ask again whenever it changes.
+  const { state: rootState } = useBackendData(
+    environmentId === null ? null : `${environmentId}\0${worktreesSetting}`,
+    loadRoot,
+  );
+  const root = rootState.kind === "loaded" ? rootState.data : null;
+  if (environmentId === null || root === null) return null;
 
   const update = async (
     project: EnvironmentProject,
@@ -125,15 +133,15 @@ export function useServerProjectSetup() {
   };
 
   return {
-    newProjectsRoot,
+    root,
     setUp: (server: ProjectView, repos: ReadonlyArray<string>, onStep?: (step: string) => void) =>
-      setUpServerProject({ server, repos, newProjectsRoot }, ops, onStep),
+      setUpServerProject({ server, repos, root }, ops, onStep),
     /**
      * Tracks a single-repository project's checkout in its server project and archives the old
      * project. Nothing on disk changes, and unarchiving brings the old project back.
      */
     moveInto: async (project: EnvironmentProject, server: ProjectView) => {
-      const target = await setUpServerProject({ server, repos: [], newProjectsRoot }, ops);
+      const target = await setUpServerProject({ server, repos: [], root }, ops);
       await ops.track(target, [{ path: project.workspaceRoot, name: project.title }]);
       await update(project, { archived: true });
       return target;

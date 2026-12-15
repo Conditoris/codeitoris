@@ -99,7 +99,7 @@ export function ServerProjectsList({ heading = null }: { readonly heading?: Reac
   };
 
   const serverRow = (server: ProjectView) => {
-    const local = serverProjectFor(server, projects, setup?.newProjectsRoot ?? null);
+    const local = serverProjectFor(server, projects, setup?.root ?? null);
     const held = local === null ? 0 : repoFolders(local, folderRepos).size;
     const total = server.repos.length;
     const done = local !== null && held >= total;
@@ -170,8 +170,10 @@ export function ServerProjectsList({ heading = null }: { readonly heading?: Reac
     <div className="flex flex-col gap-1">
       {heading}
       <p className="text-muted-foreground text-sm">
-        Each server is one folder holding its repositories. Checkouts you already have are reused,
-        never cloned again.
+        {setup === null
+          ? "Each server is one folder holding its own clones of its repositories."
+          : `Each server is one folder in ${setup.root} holding its own clones of its repositories.`}{" "}
+        Your own checkouts stay untouched.
       </p>
       <ul className="mt-2 flex flex-col">{servers.map(serverRow)}</ul>
       {legacy.length === 0 ? null : (
