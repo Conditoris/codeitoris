@@ -22,6 +22,17 @@ const baseUrl = new URL("https://backend.example.com");
 const folder = "D:/work/shop";
 const threadId = ThreadId.make("thread-1");
 const projectId = ProjectId.make("project-1");
+const nativeSubagentId = ThreadId.make("thread-1-subagent");
+const topLevel = { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId };
+const knownThreads: Record<string, object> = {
+  [threadId]: { id: threadId, projectId, lineage: topLevel, creationSource: "user" },
+  [nativeSubagentId]: {
+    id: nativeSubagentId,
+    projectId,
+    lineage: { parentThreadId: threadId, relationshipToParent: "subagent", rootThreadId: threadId },
+    creationSource: "provider",
+  },
+};
 
 const shell = {
   id: threadId,
@@ -93,8 +104,7 @@ const testLayer = (
           getShellSnapshot: (options: { readonly worktreePath?: string }) =>
             Effect.succeed({ threads: options.worktreePath === folder ? [shell] : [] }),
           getThread: () => Effect.succeed({ worktreePath: folder, projectId }),
-          findThread: (id: string) =>
-            Effect.succeed(id === threadId ? { id: threadId, projectId } : null),
+          findThread: (id: string) => Effect.succeed(knownThreads[id] ?? null),
         } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
       ),
     ),
@@ -137,6 +147,28 @@ describe("TaskWakes", () => {
     Effect.gen(function* () {
       const started = yield* Deferred.make<ThreadManagementService.ThreadManagementSendInput>();
       const named = { ...wakeEvent, workingDirectory: "D:/elsewhere", thread: threadId };
+      const { fetch } = fakeFetch((request) => {
+        if (request.url.endsWith("/v1/board/events")) {
+          return eventStream(`event: wake\ndata: ${JSON.stringify(named)}\n\n`);
+        }
+        if (request.url.endsWith("/v1/sessions/session-1/wake")) {
+          return json({ wake: true, messageId: "message-1" });
+        }
+        return json({ title: "Not found", status: 404, code: "x" }, 404);
+      });
+      const input = yield* Deferred.await(started).pipe(
+        Effect.provide(
+          testLayer(fetch, (sent) => Deferred.doneUnsafe(started, Effect.succeed(sent))),
+        ),
+      );
+      expect(input.threadId).toBe(threadId);
+    }),
+  );
+
+  effectIt.live("wakes the chat that spawned a provider's subagent, which takes no messages", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<ThreadManagementService.ThreadManagementSendInput>();
+      const named = { ...wakeEvent, thread: nativeSubagentId };
       const { fetch } = fakeFetch((request) => {
         if (request.url.endsWith("/v1/board/events")) {
           return eventStream(`event: wake\ndata: ${JSON.stringify(named)}\n\n`);

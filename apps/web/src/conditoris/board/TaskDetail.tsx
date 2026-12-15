@@ -21,6 +21,7 @@ import {
   handoffCandidates,
   joinCandidates,
   sessionStatusLabel,
+  sessionsWithSubagents,
   whereLine,
 } from "./boardModel";
 import { useBoardStore } from "./boardStore";
@@ -126,6 +127,21 @@ function SessionLine({
           ) : null}
         </span>
       )}
+    </div>
+  );
+}
+
+function SubagentLine({
+  session,
+  now,
+}: {
+  readonly session: TaskSessionView;
+  readonly now: number;
+}) {
+  return (
+    <div className="ms-3 border-s ps-2 text-xs text-muted-foreground">
+      Subagent · {sessionStatusLabel(session.status)} · {describeAge(session.lastSeenAt, now)}
+      {session.summary ? <span className="block text-foreground">{session.summary}</span> : null}
     </div>
   );
 }
@@ -291,8 +307,13 @@ export function TaskDetail({
             No session is open on it. It picks up when someone starts one.
           </p>
         ) : (
-          task.sessions.map((session) => (
-            <SessionLine key={session.id} session={session} viewerId={viewerId} now={now} />
+          sessionsWithSubagents(task.sessions).map(({ session, subagents }) => (
+            <div key={session.id} className="flex flex-col gap-1">
+              <SessionLine session={session} viewerId={viewerId} now={now} />
+              {subagents.map((subagent) => (
+                <SubagentLine key={subagent.id} session={subagent} now={now} />
+              ))}
+            </div>
           ))
         )}
       </Section>

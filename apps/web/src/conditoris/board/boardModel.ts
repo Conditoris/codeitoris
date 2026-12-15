@@ -8,6 +8,7 @@ import type {
   TaskSessionView,
   WaitingView,
 } from "@conditoris/client/board";
+import { isSubagentSession } from "@conditoris/client/board";
 
 import type { ConnectionGlyph, ConnectionTone } from "../connectionPresentation";
 
@@ -97,13 +98,53 @@ export function sessionStatusLabel(status: string): string {
 const latestFirst = (left: TaskSessionView, right: TaskSessionView) =>
   Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt);
 
-/** The newest summary any session wrote, for the row's second line. */
+/**
+ * The newest summary a session wrote, for the row's second line. A subagent's line only shows when
+ * no other session wrote one, since it describes one step of its parent's work.
+ */
 export function latestSummary(row: TaskRowView): string | null {
-  for (const session of row.sessions.toSorted(latestFirst)) {
+  const newest = row.sessions.toSorted(latestFirst);
+  const ordered = [
+    ...newest.filter((session) => !isSubagentSession(session)),
+    ...newest.filter(isSubagentSession),
+  ];
+  for (const session of ordered) {
     const summary = session.summary?.trim();
     if (summary) return summary;
   }
   return null;
+}
+
+/** A session on a task with the subagents it spawned that are on the task too. */
+interface SessionWithSubagents {
+  readonly session: TaskSessionView;
+  readonly subagents: ReadonlyArray<TaskSessionView>;
+}
+
+/**
+ * The task's sessions with each subagent's session under the session that started the chain. A
+ * subagent whose parent is not on the task, or is hidden from the viewer, stands on its own.
+ */
+export function sessionsWithSubagents(
+  sessions: ReadonlyArray<TaskSessionView>,
+): ReadonlyArray<SessionWithSubagents> {
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const topOf = (session: TaskSessionView): TaskSessionView => {
+    let top = session;
+    for (let hops = 0; hops < sessions.length; hops++) {
+      const parent = top.parentSessionId == null ? undefined : byId.get(top.parentSessionId);
+      if (parent === undefined) break;
+      top = parent;
+    }
+    return top;
+  };
+  const tops = sessions.filter((session) => topOf(session) === session);
+  return tops.map((session) => ({
+    session,
+    subagents: sessions.filter(
+      (candidate) => candidate !== session && topOf(candidate) === session,
+    ),
+  }));
 }
 
 function joinNames(names: ReadonlyArray<string>): string {
@@ -162,15 +203,21 @@ export const UNTITLED_TASK = "Untitled task";
 /**
  * The chat's title for its task, while the task still has no name of its own and the viewer owns
  * it. Null until the chat's generated title has landed, so the task never takes the first prompt
- * the chat is titled with in the meantime. A rename by the owner or the agent always wins.
+ * the chat is titled with in the meantime. A rename by the owner or the agent always wins. A
+ * subagent's chat never names the task, which is its parent's.
  */
 export function titleForUntitledTask(
   task: TaskRowView,
   viewerId: string | null,
-  thread: { readonly title: string; readonly titleRegeneration?: unknown } | null,
+  thread: {
+    readonly title: string;
+    readonly titleRegeneration?: unknown;
+    readonly lineage?: { readonly relationshipToParent: string | null };
+  } | null,
 ): string | null {
   if (task.owner.id !== viewerId || task.title !== UNTITLED_TASK) return null;
   if (thread === null || thread.titleRegeneration != null) return null;
+  if (thread.lineage?.relationshipToParent === "subagent") return null;
   const title = thread.title.trim();
   return title === "" || title === "New thread" || title === UNTITLED_TASK ? null : title;
 }
@@ -202,13 +249,18 @@ export function taskIdForThread(
   return session?.taskId ?? null;
 }
 
-/** The viewer's live sessions on this machine, most recently active first. */
+/**
+ * The viewer's live sessions on this machine, most recently active first. A subagent's session is
+ * left out, since it works for its parent's chat and takes no task or handoff of its own.
+ */
 function ownSessionsHere(
   sessions: ReadonlyArray<AgentSessionView>,
   deviceLabel: string,
 ): ReadonlyArray<AgentSessionView> {
   return sessions
-    .filter((session) => session.mine && session.device === deviceLabel)
+    .filter(
+      (session) => session.mine && session.device === deviceLabel && !isSubagentSession(session),
+    )
     .toSorted((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
 }
 

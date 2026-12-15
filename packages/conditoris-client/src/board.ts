@@ -47,8 +47,15 @@ export const TaskSessionView = Schema.Struct({
   ),
   /** Sessions it is linked with through a smart summary. */
   linkedSessions: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The session whose subagent this is. */
+  parentSessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type TaskSessionView = typeof TaskSessionView.Type;
+
+/** A subagent's session works on its parent session's task and shows under that session. */
+export const isSubagentSession = (session: {
+  readonly parentSessionId?: string | null | undefined;
+}): boolean => session.parentSessionId != null;
 
 export const TaskBranchView = Schema.Struct({
   repo: Schema.String,
@@ -166,6 +173,8 @@ export const AgentSessionView = Schema.Struct({
   review: Schema.optionalKey(
     Schema.NullOr(Schema.Struct({ state: Schema.String, corrections: Schema.Number })),
   ),
+  /** The session whose subagent this is. */
+  parentSessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type AgentSessionView = typeof AgentSessionView.Type;
 

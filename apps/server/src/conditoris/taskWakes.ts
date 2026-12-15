@@ -19,6 +19,7 @@ import { ServerSentEventParser } from "@conditoris/client/serverSentEvents";
 import {
   CommandId,
   isListedThreadLineage,
+  isProviderNativeSubagentThread,
   MessageId,
   type OrchestrationV2ThreadShell,
   ThreadId,
@@ -50,6 +51,7 @@ const RECONNECT_AFTER_END = Duration.seconds(1);
 const RECONNECT_AFTER_FAILURE = Duration.seconds(15);
 // The backend sends a heartbeat every 25 seconds, so a minute of silence means a dead connection.
 const STREAM_IDLE_TIMEOUT = Duration.seconds(60);
+const MAX_SUBAGENT_HOPS = 8;
 
 class BoardStreamQuiet extends Schema.TaggedError<BoardStreamQuiet>()("BoardStreamQuiet", {}) {}
 
@@ -136,7 +138,12 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
     readonly workingDirectory: string;
   }) {
     if (wake.thread != null) {
-      const named = yield* projectionStore.findThread(ThreadId.make(wake.thread));
+      let named = yield* projectionStore.findThread(ThreadId.make(wake.thread));
+      // A provider's own subagent takes no messages, so the chat that spawned it is woken instead.
+      for (let hops = 0; named !== null && hops < MAX_SUBAGENT_HOPS; hops++) {
+        if (!isProviderNativeSubagentThread(named) || named.lineage.parentThreadId === null) break;
+        named = yield* projectionStore.findThread(named.lineage.parentThreadId);
+      }
       return named === null ? null : { id: named.id, projectId: named.projectId };
     }
     const folder = wake.workingDirectory;
@@ -338,6 +345,7 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
 
   const reportIdle = Effect.fn("Codeitoris.TaskWakes.reportIdle")(function* (
     threadId: OrchestrationV2ThreadShell["id"],
+    subagent: boolean,
   ) {
     const active = yield* connection.activeSession;
     if (active === null) return;
@@ -356,6 +364,8 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
       threadId,
       wokenSessions.get(threadId),
     );
+    // Only a subagent's own keyed session: the folder fallbacks would find its parent's.
+    if (subagent && session?.thread !== threadId) return;
     if (session === undefined || !shouldReportIdle(session)) return;
     const place = { workingDirectory: folder, thread: session.thread ?? null };
     const failure = yield* callSessionTool(backendOf(active), place, "session_update", {
@@ -370,8 +380,10 @@ const make = Effect.fn("Codeitoris.TaskWakes.make")(function* (options: {
   const settled = yield* milestones.subscribe();
   const reportIdleAtTurnEnd = settled.pipe(
     Stream.runForEach((event) =>
-      event.type === "thread.run_settled" && !event.isSubagentChild && event.threadId !== null
-        ? reportIdle(event.threadId).pipe(Effect.orElseSucceed(() => undefined))
+      event.type === "thread.run_settled" && event.threadId !== null
+        ? reportIdle(event.threadId, event.isSubagentChild).pipe(
+            Effect.orElseSucceed(() => undefined),
+          )
         : Effect.void,
     ),
   );

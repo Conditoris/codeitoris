@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
+import { isSubagentSession } from "@conditoris/client/board";
 import type { ProjectView } from "@conditoris/client/memory";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -71,7 +72,10 @@ function ask(draftId: DraftId, error: unknown) {
   settle(draftId, false);
 }
 
-/** The person's own threads on this machine whose sessions are on a task, with their worktrees. */
+/**
+ * The person's own threads on this machine whose sessions are on a task, with their worktrees. A
+ * subagent's thread is not one: a new prompt goes to its parent's chat, never into it.
+ */
 async function taskThreadsHere(): Promise<ReadonlyArray<TaskThread<EnvironmentProject>>> {
   const status = useCodeitorisStatusStore.getState().status;
   const device =
@@ -80,6 +84,7 @@ async function taskThreadsHere(): Promise<ReadonlyArray<TaskThread<EnvironmentPr
   const shells = readThreadShells();
   return sessions.flatMap((session) => {
     if (!session.mine || session.taskId == null || session.thread == null) return [];
+    if (isSubagentSession(session)) return [];
     if (device !== null && session.device !== device) return [];
     const shell = shells.find((candidate) => candidate.id === session.thread);
     if (shell === undefined || shell.worktreePath === null) return [];
