@@ -47,6 +47,11 @@ export const StartListView = Schema.Struct({
   note: optional(Schema.String),
   /** The last time every team was read from Linear. */
   syncedAt: optional(Schema.String),
+  /** The Linear account linked on the platform, as the platform names it. */
+  linkedHandle: optional(Schema.String),
+  /** That account's full name in Linear, when Linear answered. */
+  linkedName: optional(Schema.String),
+  linkedAvatarUrl: optional(Schema.String),
 });
 export type StartListView = typeof StartListView.Type;
 

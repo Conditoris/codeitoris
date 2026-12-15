@@ -1,16 +1,16 @@
 import type { CodeitorisStatus } from "@conditoris/client/localApi";
 import type { AuthorisationView } from "@conditoris/client/setup";
-import type { StartListState } from "@conditoris/client/tickets";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "../../index.css";
 import { render } from "../../../test/render";
+import type { LinearLink } from "./setupModel";
 
 const state = vi.hoisted(() => ({
   github: { state: "not-linked" } as AuthorisationView,
-  linear: "not-linked" as StartListState,
+  linear: { state: "not-linked" } as LinearLink,
   githubFails: false,
   openExternal: vi.fn<(url: string) => Promise<void>>(async () => undefined),
 }));
@@ -29,7 +29,7 @@ vi.mock(import("./setupApi"), () => ({
       if (state.githubFails) throw new Error("GitHub check failed");
       return state.github;
     },
-    linear: async () => state.linear,
+    linear: async () => ({ tickets: [], ...state.linear }),
     startAppAuthorisation: async () => "https://github.com/login/oauth/authorize?state=s",
     openAccountLinks: async (provider: string) =>
       state.openExternal(`https://dash.example.com/account/links?provider=${provider}`),
@@ -59,7 +59,7 @@ const signedIn: CodeitorisStatus = {
 
 function resetState() {
   state.github = { state: "not-linked" };
-  state.linear = "not-linked";
+  state.linear = { state: "not-linked" };
   state.githubFails = false;
   state.openExternal.mockClear();
   localStorage.clear();
@@ -80,13 +80,23 @@ describe("SetupPage", () => {
     await expect.element(page.getByText(/Finish in your browser/)).toBeVisible();
 
     state.github = { state: "not-authorised", linkedLogin: "rosa" };
-    await expect.element(page.getByText("Linked as @rosa"), { timeout: 8_000 }).toBeVisible();
+    await expect.element(page.getByText("@rosa"), { timeout: 8_000 }).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Authorise" }));
     await vi.waitFor(() =>
       expect(state.openExternal).toHaveBeenLastCalledWith(
         "https://github.com/login/oauth/authorize?state=s",
       ),
     );
+  });
+
+  it("shows which GitHub and Linear accounts are linked", async () => {
+    resetState();
+    state.github = { state: "not-authorised", linkedLogin: "rosa-gh" };
+    state.linear = { state: "ready", linkedHandle: "rosa.l", linkedName: "Rosa Lind" };
+    await using _screen = await render(<SetupPage />, { router: "/setup" });
+    await expect.element(page.getByText("@rosa-gh")).toBeVisible();
+    await expect.element(page.getByText("Rosa Lind")).toBeVisible();
+    await expect.element(page.getByText("@rosa.l")).toBeVisible();
   });
 
   it("remembers a skip, so the next sign-in does not ask again", async () => {

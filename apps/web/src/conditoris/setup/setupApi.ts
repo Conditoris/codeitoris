@@ -14,8 +14,8 @@ const decodeSignIn = decodeWith(Schema.decodeUnknownSync(SignInConfig));
 
 export const setupApi = {
   gitHub: () => callBackend("GET", "/github/authorization", decodeAuthorisation),
-  /** The Linear link shows only as the get-started list's state. */
-  linear: () => callBackend("GET", "/tickets/mine", decodeStartList).then((list) => list.state),
+  /** The Linear link shows only on the get-started list. */
+  linear: () => callBackend("GET", "/tickets/mine", decodeStartList),
   /** The GitHub page that authorises the App, good once for 10 minutes. */
   startAppAuthorisation: () =>
     callBackend("POST", "/github/authorization", decodeAuthorisationStart).then(

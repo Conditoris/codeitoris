@@ -8,7 +8,7 @@ vi.mock(import("./setupApi"), () => ({
       new Promise((resolve) => {
         answers.release = () => resolve({ state: "not-linked" });
       }),
-    linear: async () => "not-linked",
+    linear: async () => ({ state: "not-linked", tickets: [] }),
   } as never,
 }));
 

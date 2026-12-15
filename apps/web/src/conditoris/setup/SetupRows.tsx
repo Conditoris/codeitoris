@@ -10,6 +10,7 @@ import { StatusPill } from "../StatusPill";
 import { useAction } from "../useAction";
 import { setupApi } from "./setupApi";
 import {
+  type LinkedAccount,
   rowsToDo,
   type SetupAction,
   type SetupRow,
@@ -77,6 +78,44 @@ export function useSetupPolling(enabled: boolean, everyMs: number | null) {
   }, [enabled, everyMs, refresh]);
 }
 
+function AccountAvatar({ account }: { readonly account: LinkedAccount }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (account.avatarUrl === null || failedUrl === account.avatarUrl) {
+    return (
+      <span
+        aria-hidden="true"
+        className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-3xs text-muted-foreground"
+      >
+        {[...account.handle][0]?.toUpperCase()}
+      </span>
+    );
+  }
+  const url = account.avatarUrl;
+  return (
+    <img
+      aria-hidden="true"
+      alt=""
+      src={url}
+      className="size-5 shrink-0 rounded-full bg-muted object-cover"
+      onError={() => setFailedUrl(url)}
+    />
+  );
+}
+
+function LinkedAs({ account }: { readonly account: LinkedAccount }) {
+  const named = account.name !== null && account.name !== account.handle;
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 pt-1 text-sm">
+      <span className="shrink-0 text-muted-foreground">Linked as</span>
+      <AccountAvatar account={account} />
+      {named ? <span className="truncate font-medium">{account.name}</span> : null}
+      <span className={cn("truncate", named ? "text-muted-foreground" : "font-medium")}>
+        @{account.handle}
+      </span>
+    </span>
+  );
+}
+
 /**
  * The link rows: each says what it unlocks and has the one button that finishes it in the
  * browser. A row ticks itself when the backend sees the link.
@@ -131,6 +170,7 @@ export function SetupRows({
                 <StatusPill {...PILL[row.status]} />
               </div>
               <span className="text-muted-foreground text-sm">{row.unlocks}</span>
+              {row.account === null ? null : <LinkedAs account={row.account} />}
               {row.detail === null ? null : (
                 <span className="text-muted-foreground text-xs">{row.detail}</span>
               )}
