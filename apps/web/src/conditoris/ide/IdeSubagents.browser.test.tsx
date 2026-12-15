@@ -111,3 +111,36 @@ it("opens a session's subagent in the IDE from the header's agent picker", async
   const drawer = page.getByRole("region", { name: "Session drawer" });
   await expect.element(drawer.getByText(/Answer 0 for ide-subagent/).last()).toBeInTheDocument();
 });
+
+it("lists a finished subagent the shell leaves out, and switches agents from the list", async () => {
+  const finished = { ...subagent, olderSettled: true as const };
+  await using ide = await openIde([parent, finished]);
+  const { router } = ide;
+
+  await page.getByText(parent.title, { exact: true }).first().click();
+  const agents = page.getByRole("region", { name: "Agents" });
+  await agents.getByRole("button", { name: /Search the repo/ }).click();
+
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ thread: finished.id }),
+  );
+  const drawer = page.getByRole("region", { name: "Session drawer" });
+  await expect.element(drawer.getByText(/Answer 0 for ide-subagent/).last()).toBeInTheDocument();
+  await expect
+    .element(agents.getByRole("button", { name: /Search the repo/ }))
+    .toHaveAttribute("aria-current", "true");
+
+  await agents.getByRole("button", { name: /Main agent/ }).click();
+  await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ thread: parent.id }));
+  await expect.element(drawer.getByText(/Answer 0 for ide-parent/).last()).toBeInTheDocument();
+});
+
+it("offers the chat view for a session it cannot open", async () => {
+  await using ide = await openIde([parent]);
+  const { router } = ide;
+  await router.navigate({ to: "/ide", search: { env: "environment-render", thread: "gone" } });
+
+  await expect.element(page.getByText("This session can't open here")).toBeVisible();
+  await page.getByRole("button", { name: "Open in the chat view" }).click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/environment-render/gone"));
+});

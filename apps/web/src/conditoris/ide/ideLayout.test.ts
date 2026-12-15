@@ -16,6 +16,7 @@ describe("IDE layout", () => {
   it("fills what an older layout did not store, and drops what it no longer uses", () => {
     const layout = clampLayout({ sessionsWidth: 300 } as never);
     expect(layout.treeOpen).toBe(true);
+    expect(layout.agentsOpen).toBe(true);
     expect(layout).not.toHaveProperty("sessionsWidth");
   });
 });

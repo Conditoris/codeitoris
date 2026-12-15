@@ -23,7 +23,7 @@ import { connectionPresentation, describeAge } from "./connectionPresentation";
 import { cancelCodeitorisSignIn, startCodeitorisSignIn } from "./desktopSignIn";
 import { CodeIntelSection } from "./codeIntel/CodeIntelSection";
 import { ErrorReportsSection } from "./errorReporting/ErrorReportsSection";
-import { StartPageSection } from "./ide/StartPageSection";
+import { SessionViewSection } from "./ide/SessionViewSection";
 import { ServerProjectsList } from "./serverProjects/ServerProjectsList";
 import { SetupRows } from "./setup/SetupRows";
 import { setupRows } from "./setup/setupModel";
@@ -417,7 +417,7 @@ export function CodeitorisPage() {
             ) : null}
             {status === null && loadError === null ? <LoadingSections /> : null}
             {status === null ? null : <BackendSection status={status} />}
-            <StartPageSection />
+            <SessionViewSection />
             <ErrorReportsSection />
             <CodeIntelSection />
             {status !== null && status.backendUrl !== null ? (

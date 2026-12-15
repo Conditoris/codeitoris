@@ -19,7 +19,7 @@ import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { CodeitorisMark } from "./CodeitorisMark";
 import { connectionPresentation, isSigningIn } from "./connectionPresentation";
 import { IdeNavItem } from "./ide/IdeNavItem";
-import { useStartOnIde } from "./ide/startPage";
+import { useSessionViewRouting } from "./ide/sessionView";
 import { ReviewsNavItem } from "./review/ReviewsNavItem";
 import { latestNoticeTime, noticeToasts, sessionEndedNow } from "./signInNotices";
 import { SetupNavItem } from "./setup/SetupNavItem";
@@ -119,7 +119,7 @@ export function ConditorisNav() {
   useStatusPolling();
   useSignInNotices(status?.account.state === "signed-in", openPage);
   useBoardFeed(status?.account.state === "signed-in");
-  useStartOnIde();
+  useSessionViewRouting();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows an imperative toast when the backend ends this machine's session.
   useEffect(() => {

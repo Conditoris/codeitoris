@@ -6,7 +6,7 @@ import { IdePage } from "./IdePage";
 
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
-  useVisibleThreadShells: (() => {
+  useQuietThreadShells: (() => {
     throw new Error("The thread store failed.");
   }) as never,
 }));

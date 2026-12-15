@@ -1,16 +1,26 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { AgentSessionView, TaskRowView } from "@conditoris/client/board";
+import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
+import type {
+  EnvironmentId,
+  OrchestrationV2ThreadFamily,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { PanelsTopLeftIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
+import { useOpenThreadFamily } from "~/components/ThreadRouteView";
 import { Button } from "~/components/ui/button";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -18,16 +28,19 @@ import {
 } from "~/components/ui/empty";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarInset, useSidebar } from "~/components/ui/sidebar";
+import { Spinner } from "~/components/ui/spinner";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
+import { openLinkedThreadRead } from "~/lib/sideChatPane";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import {
-  useDescendantSubagentShells,
+  useAllEnvironmentShellsBootstrapped,
   useProjects,
-  useQuietThreadProjection,
-  useVisibleThreadShells,
+  useQuietThreadShells,
 } from "~/state/entities";
+import { threadFamilies } from "~/state/threads";
+import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { boardApi } from "../board/boardApi";
 import { useBoardStore } from "../board/boardStore";
@@ -41,29 +54,34 @@ import type { Reveal } from "./FilePane";
 import { FileViewer } from "./FileViewer";
 import { GoToFileDialog } from "./GoToFileDialog";
 import { TestPilotPopoutHost } from "../testpilot/TestPilotTab";
+import { IdeAgentList } from "./IdeAgentList";
+import { agentPicks, type IdeAgent, shownAgent, shownThread } from "./ideAgents";
 import { IdeDrawer } from "./IdeDrawer";
 import { DRAWER_SHARE, TREE_WIDTH, useIdeLayout } from "./ideLayout";
 import { IDE_PATH, type IdeSearch, useIdeSearch } from "./ideThread";
+import { useOpenTabs } from "./openTabs";
 import {
-  agentPicks,
   findTaskIn,
   groupSessions,
-  liveSubagents,
   openedSession,
   type SessionGroup,
   type SessionRow,
   sessionRows,
   sessionsByThread,
-  shownThread,
-  subagentTitle,
 } from "./sessionModel";
+import { CHAT_VIEW_STATE } from "./sessionView";
 import { Splitter } from "./Splitter";
+import { SubagentWork } from "./SubagentWork";
+import { useIdeAgents } from "./useIdeAgents";
 import { useIdeKeymap } from "./useIdeKeymap";
 import { useWorktree } from "./useWorktree";
 import { WorktreeTree } from "./WorktreeTree";
 import { changesByPath, repoOf } from "./worktreeModel";
 
 const NO_SESSIONS: ReadonlyArray<AgentSessionView> = [];
+const NO_FAMILY_ATOM = Atom.make(
+  AsyncResult.success<OrchestrationV2ThreadFamily, never>({ snapshotSequence: 0, threads: [] }),
+);
 
 const loadSessions = (key: string) =>
   key === "" ? Promise.resolve(NO_SESSIONS) : boardApi.sessions();
@@ -107,6 +125,17 @@ function picksFrom(
   };
 }
 
+/** Opens a thread in upstream's chat view, which the thread route then leaves alone. */
+function useOpenInChatView() {
+  const navigate = useNavigate();
+  return (ref: ScopedThreadRef) =>
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(ref),
+      state: CHAT_VIEW_STATE,
+    });
+}
+
 interface WorkspaceProps {
   readonly row: SessionRow;
   /** The session's own thread, or one of its subagents' threads. */
@@ -115,14 +144,17 @@ interface WorkspaceProps {
   readonly task: TaskRowView | null;
   readonly network: string;
   readonly picks: ReturnType<typeof picksFrom>;
-  readonly subagents: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly agents: ReadonlyArray<IdeAgent>;
+  readonly shown: IdeAgent;
+  readonly onOpenAgent: (agent: IdeAgent) => void;
   readonly drafts: ReactNode;
   readonly loadNote: string | null;
 }
 
 /**
- * One thread's header, tree, open files and drawer. Keyed by thread, so tabs belong to it. A
- * subagent's thread shows its own folder and chat under the session that started it.
+ * One thread's header, agents, tree, open files and drawer. Keyed by thread, so the drawer and
+ * corrections belong to it. A subagent's thread shows its own folder and chat under the session
+ * that started it; a subagent without a thread shows its work in place of the files.
  */
 function SessionWorkspace({
   row,
@@ -131,24 +163,29 @@ function SessionWorkspace({
   task,
   network,
   picks,
-  subagents,
+  agents,
+  shown,
+  onOpenAgent,
   drafts,
   loadNote,
 }: WorkspaceProps) {
   const navigate = useNavigate();
+  const openInChatView = useOpenInChatView();
   const sidebar = useSidebar();
   const { layout, update, resize } = useIdeLayout();
-  const agent = thread.id === row.thread.id ? null : thread;
+  const isSession =
+    thread.id === row.thread.id && thread.environmentId === row.thread.environmentId;
   const worktreeState = useWorktree(folder);
   const worktree = worktreeState.kind === "loaded" ? worktreeState.data : null;
   const changes = changesByPath(worktree);
-  const [tabs, setTabs] = useState<ReadonlyArray<string>>([]);
-  const [active, setActive] = useState<string | null>(null);
+  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const sessionRef = scopeThreadRef(row.thread.environmentId, row.thread.id);
+  const [{ tabs, active }, setOpenTabs] = useOpenTabs(scopedThreadKey(threadRef));
   const [finder, setFinder] = useState<"goToFile" | "recentFiles" | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const corrections = useCorrections({
     // Notes go to the session's agent, so a subagent's checkout takes none.
-    sessionId: agent === null ? (row.backend?.id ?? null) : null,
+    sessionId: isSession ? (row.backend?.id ?? null) : null,
     folder,
     worktree,
     changes,
@@ -156,20 +193,33 @@ function SessionWorkspace({
   const headerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
-  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const openThread = (threadId: string) =>
-    void navigate({ to: IDE_PATH, search: { env: thread.environmentId, thread: threadId } });
+  const work = shown.target.kind === "work" ? shown.target.work : null;
+  const showFiles = () =>
+    void navigate({ to: IDE_PATH, search: { env: thread.environmentId, thread: thread.id } });
 
+  const setActive = (path: string) => {
+    if (work !== null) showFiles();
+    setOpenTabs((current) => ({ ...current, active: path }));
+  };
   const open = (path: string) => {
-    setTabs((current) => (current.includes(path) ? current : [...current, path]));
-    setActive(path);
+    if (work !== null) showFiles();
+    setOpenTabs((current) => ({
+      tabs: current.tabs.includes(path) ? current.tabs : [...current.tabs, path],
+      active: path,
+    }));
   };
-  const close = (path: string) => {
-    const index = tabs.indexOf(path);
-    const rest = tabs.filter((tab) => tab !== path);
-    setTabs(rest);
-    if (active === path) setActive(rest[Math.min(index, rest.length - 1)] ?? null);
-  };
+  const close = (path: string) =>
+    setOpenTabs((current) => {
+      const index = current.tabs.indexOf(path);
+      const rest = current.tabs.filter((tab) => tab !== path);
+      return {
+        tabs: rest,
+        active:
+          current.active === path
+            ? (rest[Math.min(index, rest.length - 1)] ?? null)
+            : current.active,
+      };
+    });
   const step = (by: number) => {
     if (active === null || tabs.length < 2) return;
     const index = (tabs.indexOf(active) + by + tabs.length) % tabs.length;
@@ -206,6 +256,10 @@ function SessionWorkspace({
         return true;
       }
       case "closeTab":
+        if (work !== null) {
+          showFiles();
+          return true;
+        }
         if (active === null) return false;
         close(active);
         return true;
@@ -240,12 +294,12 @@ function SessionWorkspace({
           task={task}
           session={row}
           repo={repoOf(worktree, active)}
-          file={active}
+          file={work === null ? active : null}
           networkPicks={picks.networks}
           taskPicks={picks.tasks}
           sessionPicks={picks.sessions}
-          agent={agent === null ? null : subagentTitle(agent)}
-          agentPicks={agentPicks(row, agent !== null, subagents, openThread)}
+          agent={shown.depth === 0 ? null : shown.title}
+          agentPicks={agentPicks(agents, onOpenAgent)}
           filePicks={tabs.map((path) => ({
             key: path,
             label: path,
@@ -273,6 +327,9 @@ function SessionWorkspace({
                   {row.pullRequest}
                 </Button>
               )}
+              <Button size="xs" variant="ghost" onClick={() => openInChatView(threadRef)}>
+                Chat view
+              </Button>
             </>
           }
         />
@@ -286,6 +343,15 @@ function SessionWorkspace({
               className="flex min-h-0 shrink-0 flex-col border-l"
               style={{ width: layout.treeWidth }}
             >
+              {agents.length > 1 ? (
+                <IdeAgentList
+                  agents={agents}
+                  shownKey={shown.key}
+                  expanded={layout.agentsOpen !== false}
+                  onExpanded={(agentsOpen) => update({ agentsOpen })}
+                  onOpen={onOpenAgent}
+                />
+              ) : null}
               <WorktreeTree
                 environmentId={thread.environmentId}
                 folder={folder}
@@ -308,22 +374,32 @@ function SessionWorkspace({
         ) : null}
         <div ref={columnRef} className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
           <div ref={viewerRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
-            <FileViewer
-              environmentId={thread.environmentId}
-              folder={folder}
-              tabs={tabs}
-              active={active}
-              changes={changes}
-              worktree={worktree}
-              corrections={corrections}
-              pull={
-                pull === undefined ? null : { repository: pull.repository, number: pull.number }
-              }
-              reveal={reveal}
-              onSelect={setActive}
-              onClose={close}
-              onOpenAt={openAt}
-            />
+            {work === null ? (
+              <FileViewer
+                environmentId={thread.environmentId}
+                folder={folder}
+                tabs={tabs}
+                active={active}
+                changes={changes}
+                worktree={worktree}
+                corrections={corrections}
+                pull={
+                  pull === undefined ? null : { repository: pull.repository, number: pull.number }
+                }
+                reveal={reveal}
+                onSelect={setActive}
+                onClose={close}
+                onOpenAt={openAt}
+              />
+            ) : (
+              <SubagentWork
+                agent={shown}
+                work={work}
+                sessionRef={sessionRef}
+                folder={folder}
+                onClose={showFiles}
+              />
+            )}
           </div>
           {layout.drawerOpen ? (
             <Splitter
@@ -382,12 +458,15 @@ function LoadNote({ note }: { readonly note: string | null }) {
   );
 }
 
-function NoSession({
+/** The IDE page with no session open: a header and a message in place of the workspace. */
+function IdeNotice({
   drafts,
   loadNote,
+  children,
 }: {
   readonly drafts: ReactNode;
   readonly loadNote: string | null;
+  readonly children: ReactNode;
 }) {
   return (
     <>
@@ -401,31 +480,99 @@ function NoSession({
       </WorkspacePageHeader>
       <div className="flex min-h-0 flex-1">
         {drafts}
-        <Empty className="flex-1">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <PanelsTopLeftIcon />
-            </EmptyMedia>
-            <EmptyTitle>Pick a session</EmptyTitle>
-            <EmptyDescription>
-              Pick one in the sidebar and its files, changes, chat and terminal open here.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <Empty className="flex-1">{children}</Empty>
       </div>
     </>
   );
 }
 
+function PickASession() {
+  return (
+    <EmptyHeader>
+      <EmptyMedia variant="icon">
+        <PanelsTopLeftIcon />
+      </EmptyMedia>
+      <EmptyTitle>Pick a session</EmptyTitle>
+      <EmptyDescription>
+        Pick one in the sidebar and its files, changes, chat and terminal open here.
+      </EmptyDescription>
+    </EmptyHeader>
+  );
+}
+
+/** The URL names a thread the page cannot show: still loading, gone, or without a folder. */
+function SessionMissing({
+  threadRef,
+  reason,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly reason: "loading" | "missing" | "noFolder";
+}) {
+  const openInChatView = useOpenInChatView();
+  if (reason === "loading") {
+    return (
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Spinner />
+        </EmptyMedia>
+        <EmptyTitle>Opening the session</EmptyTitle>
+      </EmptyHeader>
+    );
+  }
+  return (
+    <>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <PanelsTopLeftIcon />
+        </EmptyMedia>
+        <EmptyTitle>
+          {reason === "missing"
+            ? "This session can't open here"
+            : "This session has no folder here"}
+        </EmptyTitle>
+        <EmptyDescription>
+          {reason === "missing"
+            ? "It may be archived or deleted, or its environment isn't connected. The chat view may still show it."
+            : "Its project isn't on this machine, so there are no files to show. The chat view still has its conversation."}
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button size="sm" variant="outline" onClick={() => openInChatView(threadRef)}>
+          Open in the chat view
+        </Button>
+      </EmptyContent>
+    </>
+  );
+}
+
+const urlThreadRef = (search: IdeSearch) =>
+  search.env === undefined || search.thread === undefined
+    ? null
+    : scopeThreadRef(search.env as EnvironmentId, search.thread as ThreadId);
+
 function IdeContent() {
   const navigate = useNavigate();
   const search = useIdeSearch();
-  const threads = useVisibleThreadShells();
+  // Quiet shells keep their identity through streamed text, so a running agent doesn't
+  // re-render the page on every token.
+  const threads = useQuietThreadShells();
+  const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const projects = useProjects();
   const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
   const board = useBoardStore((state) => state.board);
   const loadBoard = useBoardStore((state) => state.load);
   const boardVersion = useBoardStore((state) => state.loadedAt);
+  const urlRef = urlThreadRef(search);
+  // The shell leaves idle subagents out. Their family read brings them, and the session's other
+  // subagents, into the shell rows while the page shows one of them.
+  useOpenThreadFamily(urlRef, true);
+  const familyRead = threadFamilyRead(
+    useAtomValue(
+      urlRef === null
+        ? NO_FAMILY_ATOM
+        : threadFamilies.familyAtom(urlRef.environmentId, urlRef.threadId),
+    ),
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the board when the page opens, in case the sidebar's stream has not delivered it yet.
   useEffect(() => {
@@ -458,12 +605,50 @@ function IdeContent() {
   const rows = sessionRows(inputs);
   const byNetwork = groupSessions(rows, inputs);
   const opened = openedSession(inputs, rows, search.env, search.thread);
+  const agents = useIdeAgents(opened?.row ?? null);
 
   const select = (row: SessionRow) =>
     void navigate({
       to: IDE_PATH,
       search: { env: row.thread.environmentId, thread: row.thread.id },
     });
+
+  const openAgent = (agent: IdeAgent) => {
+    if (opened === null) return;
+    const session = opened.row.thread;
+    const { target } = agent;
+    if (target.kind === "work") {
+      void navigate({
+        to: IDE_PATH,
+        search: { env: session.environmentId, thread: session.id, agent: agent.key },
+      });
+      return;
+    }
+    const ref =
+      target.kind === "thread"
+        ? { environmentId: target.environmentId, threadId: target.threadId }
+        : { environmentId: target.remote.environmentId, threadId: target.remote.threadId };
+    const loaded = threads.some(
+      (thread) => thread.environmentId === ref.environmentId && thread.id === ref.threadId,
+    );
+    if (target.kind === "remote" && !loaded) {
+      // Its environment isn't connected here, so only the link can read it.
+      openLinkedThreadRead({
+        panelRef: null,
+        target: {
+          viaEnvironmentId: session.environmentId,
+          environmentId: target.remote.environmentId,
+          threadId: target.remote.threadId,
+          label: target.remote.label,
+          title: agent.title,
+        },
+        intent: "main",
+        navigate,
+      });
+      return;
+    }
+    void navigate({ to: IDE_PATH, search: { env: ref.environmentId, thread: ref.threadId } });
+  };
 
   const elsewhere = draftsElsewhere(
     backendSessions,
@@ -483,22 +668,38 @@ function IdeContent() {
     signedIn && sessionsState.kind === "failed"
       ? `Tasks are missing: ${sessionsState.message}`
       : null;
-  const sessionRef =
-    opened === null ? null : scopeThreadRef(opened.row.thread.environmentId, opened.row.thread.id);
-  const subagents = liveSubagents(
-    useDescendantSubagentShells(sessionRef),
-    useQuietThreadProjection(sessionRef)?.projection ?? null,
-  );
 
   if (openDraft !== null) {
     return <DraftWorkspace key={openDraft.id} session={openDraft} drafts={drafts} />;
   }
-  if (opened === null) return <NoSession drafts={drafts} loadNote={loadNote} />;
+  if (opened === null) {
+    return (
+      <IdeNotice drafts={drafts} loadNote={loadNote}>
+        {urlRef === null ? (
+          <PickASession />
+        ) : (
+          <SessionMissing
+            threadRef={urlRef}
+            reason={!bootstrapped || familyRead === "pending" ? "loading" : "missing"}
+          />
+        )}
+      </IdeNotice>
+    );
+  }
 
   const { row } = opened;
-  const thread = shownThread(opened, subagents);
+  const thread = shownThread(opened, agents);
   const folder = thread.worktreePath ?? projectRoots.get(projectKey(thread)) ?? null;
-  if (folder === null) return <NoSession drafts={drafts} loadNote={loadNote} />;
+  if (folder === null) {
+    return (
+      <IdeNotice drafts={drafts} loadNote={loadNote}>
+        <SessionMissing
+          threadRef={scopeThreadRef(thread.environmentId, thread.id)}
+          reason="noFolder"
+        />
+      </IdeNotice>
+    );
+  }
   const networkGroup = byNetwork.find((group) =>
     group.blocks.some((block) => block.rows.some((candidate) => candidate.key === row.key)),
   );
@@ -512,7 +713,9 @@ function IdeContent() {
       task={findTaskIn(board, row.backend?.taskId)}
       network={networkGroup?.label ?? inputs.projectTitle(row.thread)}
       picks={picksFrom(byNetwork, select)}
-      subagents={subagents}
+      agents={agents}
+      shown={shownAgent(agents, thread, search.agent)}
+      onOpenAgent={openAgent}
       drafts={drafts}
       loadNote={loadNote}
     />
@@ -527,12 +730,19 @@ function SwitchToChatView({ search }: { readonly search: IdeSearch }) {
   useEffect(() => {
     if (left.current) return;
     left.current = true;
-    const chat =
-      search.env !== undefined && search.thread !== undefined
-        ? `/${encodeURIComponent(search.env)}/${encodeURIComponent(search.thread)}`
-        : "/";
-    void navigate({ href: chat, replace: true });
-  }, [navigate, search.env, search.thread]);
+    const ref = urlThreadRef(search);
+    if (ref === null) {
+      void navigate({ to: "/", replace: true });
+      return;
+    }
+    // The state keeps the thread route from sending it straight back here.
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(ref),
+      state: CHAT_VIEW_STATE,
+      replace: true,
+    });
+  }, [navigate, search]);
   return (
     <Empty className="flex-1">
       <EmptyHeader>
@@ -547,9 +757,9 @@ function SwitchToChatView({ search }: { readonly search: IdeSearch }) {
 }
 
 /**
- * The IDE page for the session picked in the sidebar: its files with their changes marked, the
- * open file, and a drawer with the session's chat, terminal and TestPilot view. A render failure
- * switches to the chat view.
+ * The IDE page for the session picked in the sidebar: its agents, its files with their changes
+ * marked, the open file, and a drawer with the shown agent's chat, terminal and TestPilot view.
+ * A render failure switches to the chat view.
  */
 export function IdePage() {
   const search = useIdeSearch();
