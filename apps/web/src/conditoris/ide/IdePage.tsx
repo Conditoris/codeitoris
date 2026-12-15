@@ -134,7 +134,7 @@ function SessionWorkspace({
   sessionsColumn,
   onToggleSessions,
 }: WorkspaceProps) {
-  const { layout, update } = useIdeLayout();
+  const { layout, update, resize } = useIdeLayout();
   const worktreeState = useWorktree(folder);
   const worktree = worktreeState.kind === "loaded" ? worktreeState.data : null;
   const changes = changesByPath(worktree);
@@ -287,7 +287,7 @@ function SessionWorkspace({
               value={layout.sessionsWidth}
               min={SESSIONS_WIDTH.min}
               max={SESSIONS_WIDTH.max}
-              onMove={(delta) => update({ sessionsWidth: layout.sessionsWidth + delta })}
+              onMove={(delta) => resize("sessionsWidth", delta)}
             />
           </>
         ) : null}
@@ -314,7 +314,7 @@ function SessionWorkspace({
               value={layout.treeWidth}
               min={TREE_WIDTH.min}
               max={TREE_WIDTH.max}
-              onMove={(delta) => update({ treeWidth: layout.treeWidth + delta })}
+              onMove={(delta) => resize("treeWidth", delta)}
             />
           </>
         ) : null}
@@ -346,7 +346,7 @@ function SessionWorkspace({
               max={DRAWER_SHARE.max * 100}
               onMove={(delta) => {
                 const height = columnRef.current?.clientHeight ?? 0;
-                if (height > 0) update({ drawerShare: layout.drawerShare - delta / height });
+                if (height > 0) resize("drawerShare", -delta / height);
               }}
             />
           ) : null}
