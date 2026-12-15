@@ -1,4 +1,9 @@
-import type { McpServerConfig, ResolvedMcpServer, ThreadId } from "@t3tools/contracts";
+import type {
+  McpServerConfig,
+  OrchestrationV2AppThreadLineage,
+  ResolvedMcpServer,
+  ThreadId,
+} from "@t3tools/contracts";
 import { backendEndpoint } from "@conditoris/client/client";
 import { CODEITORIS_MCP_SERVER } from "@conditoris/client/localApi";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
@@ -12,11 +17,15 @@ import type * as ProjectService from "../project/ProjectService.ts";
 export const WORKING_DIRECTORY_HEADER = "Codeitoris-Working-Directory";
 /** Names the thread, so threads that share a folder are separate backend sessions and tasks. */
 export const THREAD_HEADER = "Codeitoris-Thread";
+/** Names a subagent's parent thread, so the subagent works on its parent's task instead of its own. */
+export const PARENT_THREAD_HEADER = "Codeitoris-Parent-Thread";
 
 /** Where a thread's agent works, as the backend tells its sessions apart. */
 export interface SessionPlace {
   readonly workingDirectory: string;
   readonly thread: string | null;
+  /** The thread that spawned this one, for a subagent's thread. */
+  readonly parentThread?: string | null;
 }
 
 /** The headers that name a session's place on `/mcp`. */
@@ -24,6 +33,7 @@ export function placeHeaders(place: SessionPlace): Record<string, string> {
   return {
     [WORKING_DIRECTORY_HEADER]: place.workingDirectory,
     ...(place.thread === null ? {} : { [THREAD_HEADER]: place.thread }),
+    ...(place.parentThread == null ? {} : { [PARENT_THREAD_HEADER]: place.parentThread }),
   };
 }
 
@@ -44,11 +54,14 @@ const SENDABLE_PATH = /^[\x20-\x7e]+$/;
 
 export const isSendablePath = (path: string): boolean => SENDABLE_PATH.test(path);
 
-/** The place with its thread dropped when the thread can't go in a header. */
+/** The place with its threads dropped when they can't go in a header. */
 function sendablePlace(place: SessionPlace): SessionPlace {
-  return place.thread === null || SENDABLE_PATH.test(place.thread)
+  if (place.thread !== null && !SENDABLE_PATH.test(place.thread)) {
+    return { workingDirectory: place.workingDirectory, thread: null };
+  }
+  return place.parentThread == null || SENDABLE_PATH.test(place.parentThread)
     ? place
-    : { ...place, thread: null };
+    : { ...place, parentThread: null };
 }
 
 /**
@@ -61,7 +74,9 @@ export function withWorkingDirectory(
 ): McpProviderSessionTools {
   if (!SENDABLE_PATH.test(place.workingDirectory)) return tools;
   const placeHeaderNames = new Set(
-    [WORKING_DIRECTORY_HEADER, THREAD_HEADER].map((name) => name.toLowerCase()),
+    [WORKING_DIRECTORY_HEADER, THREAD_HEADER, PARENT_THREAD_HEADER].map((name) =>
+      name.toLowerCase(),
+    ),
   );
   const headers = Object.entries(placeHeaders(sendablePlace(place))).map(([name, value]) => ({
     name,
@@ -154,10 +169,19 @@ export const withCodeitorisMcpServer = Effect.fn("Codeitoris.withMcpServer")(fun
     Effect.orElseSucceed(() => null),
   );
   if (folder === null || !SENDABLE_PATH.test(folder)) return tools;
-  const place = sendablePlace({ workingDirectory: folder, thread: threadId });
+  const parentThread = yield* projectionStore.getThread(threadId).pipe(
+    Effect.map((thread) => subagentParentOf(thread.lineage)),
+    Effect.orElseSucceed(() => null),
+  );
+  const place = sendablePlace({ workingDirectory: folder, thread: threadId, parentThread });
   yield* Effect.forkDetach(openSession(session, place));
   return withWorkingDirectory(tools, place);
 });
+
+/** The thread a subagent's thread was spawned from, or null for any other thread. */
+function subagentParentOf(lineage: OrchestrationV2AppThreadLineage): ThreadId | null {
+  return lineage.relationshipToParent === "subagent" ? lineage.parentThreadId : null;
+}
 
 /** The thread's worktree, or else its project's folder. */
 export const workingDirectoryOf = Effect.fn("Codeitoris.workingDirectoryOf")(function* (

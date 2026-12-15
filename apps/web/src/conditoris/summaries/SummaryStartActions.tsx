@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { AgentSessionView } from "@conditoris/client/board";
+import { type AgentSessionView, isSubagentSession } from "@conditoris/client/board";
 import type { SummaryView } from "@conditoris/client/summaries";
 import { useEffect, useRef, useState } from "react";
 
@@ -19,7 +19,8 @@ import { pickStartRepos, startPrompt } from "./summaryModel";
 
 /**
  * The viewer's own live sessions on this machine, which "Continue in a session" offers. Read when
- * the page opens and again each time the menu opens, since chats come and go.
+ * the page opens and again each time the menu opens, since chats come and go. A subagent's session
+ * is left out, since it works for its parent's chat.
  */
 function useOwnSessionsHere() {
   const deviceLabel = useCodeitorisStatusStore((state) =>
@@ -39,7 +40,9 @@ function useOwnSessionsHere() {
         setError(null);
         setSessions(
           all
-            .filter((s) => s.mine && s.device === device && s.status !== "ended")
+            .filter(
+              (s) => s.mine && s.device === device && s.status !== "ended" && !isSubagentSession(s),
+            )
             .toSorted((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt)),
         );
       },

@@ -9,6 +9,7 @@ import {
   latestSummary,
   peopleLine,
   sessionLabel,
+  sessionsWithSubagents,
   shortAge,
   summaryOrigin,
   taskIdForThread,
@@ -196,6 +197,13 @@ describe("titleForUntitledTask", () => {
     expect(titleForUntitledTask(untitled, you.id, { title: "New thread" })).toBeNull();
   });
 
+  it("never names the task after a subagent's chat, since the task is its parent's", () => {
+    const subagent = { ...titled, lineage: { relationshipToParent: "subagent" } };
+    expect(titleForUntitledTask(untitled, you.id, subagent)).toBeNull();
+    const fork = { ...titled, lineage: { relationshipToParent: "fork" } };
+    expect(titleForUntitledTask(untitled, you.id, fork)).toBe("Test Reply Check");
+  });
+
   it("leaves a named task, and a teammate's, alone", () => {
     expect(titleForUntitledTask(row({ title: "Refunds" }), you.id, titled)).toBeNull();
     expect(titleForUntitledTask(untitled, theo.id, titled)).toBeNull();
@@ -229,6 +237,25 @@ describe("picking a session", () => {
       "newer",
       "here",
     ]);
+  });
+
+  it("never offers a subagent's session, which works for its parent's chat", () => {
+    const subagent = { ...newer, id: "subagent", parentSessionId: "here" };
+    expect(
+      joinCandidates([...sessions, subagent], "desk", "t5").map((session) => session.id),
+    ).toEqual(["newer", "here"]);
+    const onTask = { ...subagent, taskId: "t1" };
+    const handoff = {
+      id: "h1",
+      what: "Write the tests",
+      left: "All of it",
+      from: "Rosa",
+      fromSessionId: "rosa-session",
+      state: "open",
+    };
+    expect(
+      handoffCandidates([here, onTask], "desk", "t1", handoff).map((session) => session.id),
+    ).toEqual(["here"]);
   });
 
   it("takes a handoff only with a session here on the task, and the one it names", () => {
@@ -287,5 +314,37 @@ describe("summary origins", () => {
     const b = session({ id: "b", fromSummary: origin, linkedSessions: ["a"] });
     const ids = besideOrigins([a, b], (s) => [s]).map((s) => s.id);
     expect(ids).toEqual(["a", "b"]);
+  });
+});
+
+describe("subagent sessions", () => {
+  const parent = session({
+    id: "parent",
+    summary: "Fixing refunds",
+    lastSeenAt: "2026-12-09T10:00:00Z",
+  });
+  const child = session({
+    id: "child",
+    parentSessionId: "parent",
+    summary: "Reading the shop code",
+    lastSeenAt: "2026-12-09T11:00:00Z",
+  });
+  const grandchild = session({ id: "grandchild", parentSessionId: "child" });
+
+  it("puts every subagent under the session that started the chain", () => {
+    expect(sessionsWithSubagents([child, parent, grandchild])).toEqual([
+      { session: parent, subagents: [child, grandchild] },
+    ]);
+  });
+
+  it("lets a subagent stand alone when its parent is not shown", () => {
+    expect(sessionsWithSubagents([child])).toEqual([{ session: child, subagents: [] }]);
+  });
+
+  it("prefers the parent's summary over a newer subagent's", () => {
+    expect(latestSummary(row({ sessions: [parent, child] }))).toBe("Fixing refunds");
+    expect(latestSummary(row({ sessions: [session({ id: "parent" }), child] }))).toBe(
+      "Reading the shop code",
+    );
   });
 });

@@ -10,6 +10,7 @@ import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { agentTools } from "../mcp/resolveAgentTools.ts";
 import {
   codeitorisMcpServer,
+  PARENT_THREAD_HEADER,
   THREAD_HEADER,
   WORKING_DIRECTORY_HEADER,
   registerCodeitorisSession,
@@ -58,6 +59,30 @@ describe("withWorkingDirectory", () => {
     });
     expect(other).toEqual(tools.servers[1]);
     expect(result.fingerprint).not.toBe(tools.fingerprint);
+  });
+
+  it("names a subagent's parent thread, and drops one a header cannot carry", () => {
+    const headersOf = (result: typeof tools) => {
+      const [codeitoris] = result.servers;
+      return codeitoris?.transport.type === "http" ? codeitoris.transport.headers : [];
+    };
+    const child = withWorkingDirectory(tools, {
+      workingDirectory: "/repo",
+      thread: "thread-2",
+      parentThread: "thread-1",
+    });
+    expect(headersOf(child)).toContainEqual({
+      name: PARENT_THREAD_HEADER,
+      value: "thread-1",
+      sensitive: false,
+    });
+
+    const unsendable = withWorkingDirectory(child, {
+      workingDirectory: "/repo",
+      thread: "thread-2",
+      parentThread: "thread-zoë",
+    });
+    expect(headersOf(unsendable).map((header) => header.name)).not.toContain(PARENT_THREAD_HEADER);
   });
 
   it("replaces a header left by an earlier folder", () => {
@@ -128,9 +153,10 @@ describe("withCodeitorisMcpServer", () => {
   const unreadable = {
     getThread: () => Effect.fail({ _tag: "ProjectionUnavailable" } as const),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
-  const inFolder = (worktreePath: string) =>
+  const topLevel = { parentThreadId: null, relationshipToParent: null, rootThreadId: "thread-1" };
+  const inFolder = (worktreePath: string, lineage: object = topLevel) =>
     ({
-      getThread: () => Effect.succeed({ worktreePath, projectId: "project-1" }),
+      getThread: () => Effect.succeed({ worktreePath, projectId: "project-1", lineage }),
     }) as unknown as ProjectionStore.ProjectionStoreV2["Service"];
   const edited = agentTools(
     [
@@ -176,13 +202,37 @@ describe("withCodeitorisMcpServer", () => {
       const result = yield* resolveFor(inFolder("/in"));
       yield* Deferred.await(done);
 
-      expect(opened).toEqual([{ workingDirectory: "/in", thread: "thread-1" }]);
+      expect(opened).toEqual([{ workingDirectory: "/in", thread: "thread-1", parentThread: null }]);
       const [codeitoris] = result.servers;
       expect(codeitoris?.transport.type === "http" && codeitoris.transport.headers).toContainEqual({
         name: WORKING_DIRECTORY_HEADER,
         value: "/in",
         sensitive: false,
       });
+    }),
+  );
+
+  effectIt.effect("names the parent thread when a subagent's thread opens its session", () =>
+    Effect.gen(function* () {
+      const opened: Array<SessionPlace> = [];
+      const done = yield* Deferred.make<void>();
+      registerCodeitorisSession(Effect.succeed(session), (_, place) =>
+        Effect.sync(() => opened.push(place)).pipe(
+          Effect.andThen(Deferred.succeed(done, void 0)),
+          Effect.asVoid,
+        ),
+      );
+      const subagent = {
+        parentThreadId: "thread-0",
+        relationshipToParent: "subagent",
+        rootThreadId: "thread-0",
+      };
+      yield* resolveFor(inFolder("/in", subagent));
+      yield* Deferred.await(done);
+
+      expect(opened).toEqual([
+        { workingDirectory: "/in", thread: "thread-1", parentThread: "thread-0" },
+      ]);
     }),
   );
 });
