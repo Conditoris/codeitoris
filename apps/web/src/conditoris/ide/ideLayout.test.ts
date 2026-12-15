@@ -19,4 +19,11 @@ describe("IDE layout", () => {
     expect(layout.agentsOpen).toBe(true);
     expect(layout).not.toHaveProperty("sessionsWidth");
   });
+
+  it("turns the old changed-only switch into a tree mode", () => {
+    expect(clampLayout({ changedOnly: true }).treeMode).toBe("changes");
+    expect(clampLayout({ changedOnly: false }).treeMode).toBe("all");
+    expect(clampLayout({ changedOnly: true, treeMode: "live" }).treeMode).toBe("live");
+    expect(clampLayout({ changedOnly: true })).not.toHaveProperty("changedOnly");
+  });
 });

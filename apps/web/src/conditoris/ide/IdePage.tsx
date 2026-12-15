@@ -55,11 +55,13 @@ import { FileViewer } from "./FileViewer";
 import { GoToFileDialog } from "./GoToFileDialog";
 import { TestPilotPopoutHost } from "../testpilot/TestPilotTab";
 import { IdeAgentList } from "./IdeAgentList";
-import { agentPicks, type IdeAgent, shownAgent, shownThread } from "./ideAgents";
+import { agentPicks, type IdeAgent, shownAgent, shownThread, targetThread } from "./ideAgents";
 import { IdeDrawer } from "./IdeDrawer";
 import { DRAWER_SHARE, TREE_WIDTH, useIdeLayout } from "./ideLayout";
 import { IDE_PATH, type IdeSearch, useIdeSearch } from "./ideThread";
-import { useOpenTabs } from "./openTabs";
+import { liveScope } from "./liveActivity";
+import { LiveFiles } from "./LiveFiles";
+import { openFileIn, useOpenTabs } from "./openTabs";
 import {
   findTaskIn,
   groupSessions,
@@ -74,6 +76,7 @@ import { Splitter } from "./Splitter";
 import { SubagentWork } from "./SubagentWork";
 import { useIdeAgents } from "./useIdeAgents";
 import { useIdeKeymap } from "./useIdeKeymap";
+import type { LiveAgent } from "./useLiveActivity";
 import { useWorktree } from "./useWorktree";
 import { WorktreeTree } from "./WorktreeTree";
 import { changesByPath, repoOf } from "./worktreeModel";
@@ -146,6 +149,8 @@ interface WorkspaceProps {
   readonly picks: ReturnType<typeof picksFrom>;
   readonly agents: ReadonlyArray<IdeAgent>;
   readonly shown: IdeAgent;
+  /** The shown agent and its subagents, for Live mode. */
+  readonly liveAgents: ReadonlyArray<LiveAgent>;
   readonly onOpenAgent: (agent: IdeAgent) => void;
   readonly drafts: ReactNode;
   readonly loadNote: string | null;
@@ -165,6 +170,7 @@ function SessionWorkspace({
   picks,
   agents,
   shown,
+  liveAgents,
   onOpenAgent,
   drafts,
   loadNote,
@@ -278,6 +284,18 @@ function SessionWorkspace({
     }
   });
 
+  const openAgentAt = (agent: IdeAgent, path: string | null) => {
+    if (agent.key === shown.key) {
+      if (path !== null) open(path);
+      return;
+    }
+    const ref = targetThread(agent.target);
+    if (path !== null && ref !== null) {
+      openFileIn(scopedThreadKey(scopeThreadRef(ref.environmentId, ref.threadId)), path);
+    }
+    onOpenAgent(agent);
+  };
+
   const drawerHeight = `${Math.round(layout.drawerShare * 100)}%`;
   const pull = row.thread.pullRequests.find((link) => link.snapshot?.state === "open");
   const openAt = (path: string, line: number) => {
@@ -352,15 +370,30 @@ function SessionWorkspace({
                   onOpen={onOpenAgent}
                 />
               ) : null}
-              <WorktreeTree
-                environmentId={thread.environmentId}
-                folder={folder}
-                worktree={worktree}
-                changedOnly={layout.changedOnly}
-                onChangedOnly={(changedOnly) => update({ changedOnly })}
-                selectedPath={active}
-                onOpenFile={open}
-              />
+              {layout.treeMode === "live" ? (
+                <LiveFiles
+                  agents={liveAgents}
+                  shownFolder={folder}
+                  environmentId={thread.environmentId}
+                  worktree={worktree}
+                  mode={layout.treeMode}
+                  onMode={(treeMode) => update({ treeMode })}
+                  selectedPath={active}
+                  onOpenFile={open}
+                  onOpenAgent={openAgentAt}
+                />
+              ) : (
+                <WorktreeTree
+                  environmentId={thread.environmentId}
+                  folder={folder}
+                  worktree={worktree}
+                  mode={layout.treeMode}
+                  onMode={(treeMode) => update({ treeMode })}
+                  live={null}
+                  selectedPath={active}
+                  onOpenFile={open}
+                />
+              )}
             </div>
             <Splitter
               orientation="vertical"
@@ -689,7 +722,9 @@ function IdeContent() {
 
   const { row } = opened;
   const thread = shownThread(opened, agents);
-  const folder = thread.worktreePath ?? projectRoots.get(projectKey(thread)) ?? null;
+  const folderOf = (shell: EnvironmentThreadShell) =>
+    shell.worktreePath ?? projectRoots.get(projectKey(shell)) ?? null;
+  const folder = folderOf(thread);
   if (folder === null) {
     return (
       <IdeNotice drafts={drafts} loadNote={loadNote}>
@@ -700,6 +735,20 @@ function IdeContent() {
       </IdeNotice>
     );
   }
+  const shown = shownAgent(agents, thread, search.agent);
+  const liveAgents = liveScope(agents, shown.key).map((agent): LiveAgent => {
+    const target = targetThread(agent.target);
+    if (target === null) return { agent, ref: null, folder: folderOf(row.thread) };
+    const shell = threads.find(
+      (candidate) =>
+        candidate.environmentId === target.environmentId && candidate.id === target.threadId,
+    );
+    return {
+      agent,
+      ref: scopeThreadRef(target.environmentId, target.threadId),
+      folder: shell === undefined ? null : folderOf(shell),
+    };
+  });
   const networkGroup = byNetwork.find((group) =>
     group.blocks.some((block) => block.rows.some((candidate) => candidate.key === row.key)),
   );
@@ -714,7 +763,8 @@ function IdeContent() {
       network={networkGroup?.label ?? inputs.projectTitle(row.thread)}
       picks={picksFrom(byNetwork, select)}
       agents={agents}
-      shown={shownAgent(agents, thread, search.agent)}
+      shown={shown}
+      liveAgents={liveAgents}
       onOpenAgent={openAgent}
       drafts={drafts}
       loadNote={loadNote}

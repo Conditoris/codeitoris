@@ -225,7 +225,8 @@ export function ideAgents(
   return agents;
 }
 
-const targetThread = (target: AgentTarget) =>
+/** The thread an agent runs in, or null for a subagent without one. */
+export const targetThread = (target: AgentTarget) =>
   target.kind === "thread"
     ? { environmentId: target.environmentId, threadId: target.threadId }
     : target.kind === "remote"

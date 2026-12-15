@@ -17,6 +17,15 @@ function remember(key: string, tabs: OpenTabs) {
   }
 }
 
+/** Opens a file in another thread's tabs, for its workspace to show when it opens. */
+export function openFileIn(threadKey: string, path: string) {
+  const current = remembered.get(threadKey) ?? NO_TABS;
+  remember(threadKey, {
+    tabs: current.tabs.includes(path) ? current.tabs : [...current.tabs, path],
+    active: path,
+  });
+}
+
 /**
  * The files open for one thread. They outlive the workspace, so switching to another session or
  * agent and back finds them open again, until the app reloads.

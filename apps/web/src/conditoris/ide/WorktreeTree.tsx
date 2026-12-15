@@ -2,10 +2,10 @@
 import type { WorktreeView } from "@conditoris/client/worktree";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 
 import { useDirectoryEntries } from "~/components/files/useDirectoryEntries";
-import { Switch } from "~/components/ui/switch";
+import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useTheme } from "~/hooks/useTheme";
 import { T3_PIERRE_ICONS } from "~/pierre-icons";
 import {
@@ -14,30 +14,64 @@ import {
   titleClippedPierreTreeRow,
 } from "~/pierre-tree-theme";
 
+import type { TreeMode } from "./ideLayout";
+import type { LiveMark, LiveTree } from "./liveActivity";
+import { markColour } from "./liveColours";
 import { changeCounts, changesByPath, gitStatusEntries, treePaths } from "./worktreeModel";
 
 // Pierre marks changed files itself; the count says how many sit under a collapsed folder.
 const COUNT_COLOR = "var(--codeitoris-change-modified, var(--warning-foreground))";
 
+const MODES: ReadonlyArray<{ readonly value: TreeMode; readonly label: string }> = [
+  { value: "all", label: "All files" },
+  { value: "changes", label: "Changes" },
+  { value: "live", label: "Live" },
+];
+
+const NO_MARKS: ReadonlyMap<string, ReadonlyArray<LiveMark>> = new Map();
+
+function liveDecoration(marks: ReadonlyArray<LiveMark>) {
+  return {
+    text: marks.map((mark) => mark.initial).join(" "),
+    title: marks.map((mark) => mark.title).join("\n"),
+    parts: marks.flatMap((mark, index) => [
+      ...(index === 0 ? [] : [{ text: " " }]),
+      { text: mark.initial, color: markColour(mark) },
+    ]),
+  };
+}
+
+const marksKey = (marks: ReadonlyMap<string, ReadonlyArray<LiveMark>>) =>
+  [...marks].map(([path, list]) =>
+    [path, ...list.map((mark) => `${mark.agentKey}:${mark.tone}`)].join("\t"),
+  );
+
 /**
- * The whole of a session's folder, with changed files marked M, A or D. A folder holding several
- * repositories shows each as a top-level folder, and a folder's mark counts the changes inside,
- * so a collapsed repository still shows them.
+ * A session's folder in one of three modes: every file with changed ones marked M, A or D, only
+ * the changed files, or, in Live mode, the files in-scope agents are on, marked with each agent's
+ * initial. A folder holding several repositories shows each as a top-level folder, and a folder's
+ * count says how many changes sit inside, so a collapsed repository still shows them.
  */
 export function WorktreeTree({
   environmentId,
   folder,
   worktree,
-  changedOnly,
-  onChangedOnly,
+  mode,
+  onMode,
+  live,
+  banner,
   selectedPath,
   onOpenFile,
 }: {
   readonly environmentId: EnvironmentId;
   readonly folder: string;
   readonly worktree: WorktreeView | null;
-  readonly changedOnly: boolean;
-  readonly onChangedOnly: (changedOnly: boolean) => void;
+  readonly mode: TreeMode;
+  readonly onMode: (mode: TreeMode) => void;
+  /** Live mode's files and marks; null in the other modes. */
+  readonly live: LiveTree | null;
+  /** Shown between the header and the tree. */
+  readonly banner?: ReactNode;
   readonly selectedPath: string | null;
   readonly onOpenFile: (path: string) => void;
 }) {
@@ -45,10 +79,13 @@ export function WorktreeTree({
   const listing = useDirectoryEntries(environmentId, folder);
   const changes = changesByPath(worktree);
   const counts = changeCounts(changes);
+  const liveMarks = live?.marks ?? NO_MARKS;
   const allChanges = (worktree?.repos ?? []).flatMap((repo) => repo.changes);
-  const paths = treePaths(listing.entries, allChanges, changedOnly);
+  const paths =
+    live !== null ? live.paths : treePaths(listing.entries, allChanges, mode === "changes");
+  const listed = mode === "all";
   const kinds = useRef(new Map<string, "file" | "directory">());
-  const marks = useRef({ counts });
+  const marks = useRef({ counts, live: liveMarks });
   const requested = useRef(new Set<string>());
 
   const { model } = useFileTree({
@@ -65,6 +102,8 @@ export function WorktreeTree({
       if (path !== undefined && !path.endsWith("/")) onOpenFile(path);
     },
     renderRowDecoration: ({ item }) => {
+      const onIt = marks.current.live.get(item.path);
+      if (onIt !== undefined) return liveDecoration(onIt);
       if (item.kind === "directory") {
         const count = marks.current.counts.get(item.path);
         return count === undefined
@@ -87,13 +126,13 @@ export function WorktreeTree({
     kinds.current = new Map(
       paths.map((path) => [path, path.endsWith("/") ? "directory" : "file"] as const),
     );
-    marks.current = { counts };
+    marks.current = { counts, live: liveMarks };
     model.resetPaths(paths, {
-      initialExpandedPaths: changedOnly ? paths.filter((path) => path.endsWith("/")) : expanded,
+      initialExpandedPaths: listed ? expanded : paths.filter((path) => path.endsWith("/")),
     });
     model.setGitStatus(gitStatusEntries(changes));
   });
-  const syncKey = [String(changedOnly), ...paths, ...[...changes].map(String)].join("\n");
+  const syncKey = [mode, ...paths, ...[...changes].map(String), ...marksKey(liveMarks)].join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the listing and change marks into the imperative Pierre tree model.
   useEffect(() => syncModel(syncKey), [syncKey]);
 
@@ -118,29 +157,48 @@ export function WorktreeTree({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals the open file in the Pierre tree model.
   useEffect(() => reveal(selectedPath), [selectedPath]);
 
-  const empty = changedOnly && allChanges.length === 0;
+  const emptyNote =
+    mode === "changes" && allChanges.length === 0
+      ? worktree === null
+        ? "Reading changes…"
+        : "No uncommitted changes."
+      : live !== null && paths.length === 0
+        ? "No files read or edited in the last 5 minutes."
+        : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3">
         <span className="truncate text-xs font-medium">Files</span>
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          Changed only
-          <Switch size="sm" checked={changedOnly} onCheckedChange={onChangedOnly} />
-        </label>
+        <ToggleGroup
+          aria-label="Files to show"
+          variant="segmented"
+          value={[mode]}
+          onValueChange={(value) => {
+            const next = MODES.find((option) => option.value === value[0]);
+            if (next !== undefined) onMode(next.value);
+          }}
+        >
+          {MODES.map((option) => (
+            <Toggle key={option.value} value={option.value}>
+              {option.label}
+            </Toggle>
+          ))}
+        </ToggleGroup>
       </div>
-      {listing.error !== null && !changedOnly ? (
+      {banner}
+      {listing.error !== null && listed ? (
         <p role="alert" className="px-3 py-2 text-xs text-destructive-foreground">
           {listing.error}
         </p>
       ) : null}
-      {!listing.ready && !changedOnly && listing.error === null ? (
+      {!listing.ready && listed && listing.error === null ? (
         <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
           Loading files…
         </p>
       ) : null}
-      {empty ? (
+      {emptyNote !== null ? (
         <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
-          {worktree === null ? "Reading changes…" : "No uncommitted changes."}
+          {emptyNote}
         </p>
       ) : (
         <FileTree
