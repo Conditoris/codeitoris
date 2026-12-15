@@ -301,6 +301,7 @@ import {
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { ConditorisNav } from "../conditoris/ConditorisNav";
 import { ConditorisPagesNav } from "../conditoris/ConditorisPagesNav";
+import { IDE_PATH, useIdeThreadRef } from "../conditoris/ide/ideThread";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1111,6 +1112,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const acknowledgeWoke = useAcknowledgeThreadWoke();
   // A Settings or Usage modal keeps the thread behind it current.
   const routeTarget = useShownThreadRouteTarget().shownTarget;
+  const ideThreadRef = useIdeThreadRef();
   // Read matches, not location, so this agrees with the params routeTarget reads.
   const routeUtilityPathname = useMatches({
     select: (matches) =>
@@ -1245,10 +1247,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
+  const openThreadRef = routeThreadRef ?? ideThreadRef;
   const routeRowThreadKey =
-    routeThreadRef === null
+    openThreadRef === null
       ? null
-      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+      : scopedThreadKey(resolveListedAncestorThreadRef(openThreadRef, threads));
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1665,6 +1668,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (isMobile) {
       setOpenMobile(false);
+    }
+    // The IDE page has no sessions list of its own, so a picked thread opens there in place.
+    if (router.state.location.pathname === IDE_PATH) {
+      return router.navigate({
+        to: IDE_PATH,
+        search: { env: threadRef.environmentId, thread: threadRef.threadId },
+        ...(state ? { state } : {}),
+      });
     }
     return router.navigate({
       to: "/$environmentId/$threadId",

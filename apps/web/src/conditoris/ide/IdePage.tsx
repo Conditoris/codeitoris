@@ -2,8 +2,9 @@
 import type { AgentSessionView, TaskRowView } from "@conditoris/client/board";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { PanelLeftIcon, PanelsTopLeftIcon } from "lucide-react";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { PanelsTopLeftIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
@@ -15,17 +16,21 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
-import { SidebarInset } from "~/components/ui/sidebar";
-import { toastManager } from "~/components/ui/toast";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { SidebarInset, useSidebar } from "~/components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
-import { useProjects, useVisibleThreadShells } from "~/state/entities";
+import {
+  useDescendantSubagentShells,
+  useProjects,
+  useQuietThreadProjection,
+  useVisibleThreadShells,
+} from "~/state/entities";
 
 import { boardApi } from "../board/boardApi";
 import { useBoardStore } from "../board/boardStore";
-import { useNow } from "../board/useNow";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { useBackendData } from "../useBackendData";
 import { ContextHeader, type HeaderPick } from "./ContextHeader";
@@ -37,21 +42,23 @@ import { FileViewer } from "./FileViewer";
 import { GoToFileDialog } from "./GoToFileDialog";
 import { TestPilotPopoutHost } from "../testpilot/TestPilotTab";
 import { IdeDrawer } from "./IdeDrawer";
-import { DRAWER_SHARE, SESSIONS_WIDTH, TREE_WIDTH, useIdeLayout } from "./ideLayout";
-import { SessionList } from "./SessionList";
+import { DRAWER_SHARE, TREE_WIDTH, useIdeLayout } from "./ideLayout";
+import { IDE_PATH, type IdeSearch, useIdeSearch } from "./ideThread";
 import {
+  agentPicks,
   findTaskIn,
   groupSessions,
+  liveSubagents,
+  openedSession,
   type SessionGroup,
   type SessionRow,
   sessionRows,
   sessionsByThread,
-  teamTasks,
+  shownThread,
+  subagentTitle,
 } from "./sessionModel";
 import { Splitter } from "./Splitter";
 import { useIdeKeymap } from "./useIdeKeymap";
-import { useOpenSessionDraft } from "./useOpenSessionDraft";
-import { useUnread } from "./useUnread";
 import { useWorktree } from "./useWorktree";
 import { WorktreeTree } from "./WorktreeTree";
 import { changesByPath, repoOf } from "./worktreeModel";
@@ -60,20 +67,6 @@ const NO_SESSIONS: ReadonlyArray<AgentSessionView> = [];
 
 const loadSessions = (key: string) =>
   key === "" ? Promise.resolve(NO_SESSIONS) : boardApi.sessions();
-
-const joinPrompt = (task: TaskRowView) =>
-  [
-    `Join ${task.owner.name}'s task "${task.title}".`,
-    `First call session_open with taskId "${task.id}".`,
-    "Then read the task's context and messages and tell me what is left to pick up.",
-  ].join(" ");
-
-const taskRepos = (task: TaskRowView) => [
-  ...new Set([
-    ...task.branches.map((branch) => branch.repo),
-    ...task.sessions.flatMap((session) => session.repos.map((repo) => repo.name)),
-  ]),
-];
 
 function picksFrom(
   groups: ReadonlyArray<SessionGroup>,
@@ -116,25 +109,36 @@ function picksFrom(
 
 interface WorkspaceProps {
   readonly row: SessionRow;
+  /** The session's own thread, or one of its subagents' threads. */
+  readonly thread: EnvironmentThreadShell;
   readonly folder: string;
   readonly task: TaskRowView | null;
   readonly network: string;
   readonly picks: ReturnType<typeof picksFrom>;
-  readonly sessionsColumn: ReactNode;
-  readonly onToggleSessions: () => void;
+  readonly subagents: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly drafts: ReactNode;
+  readonly loadNote: string | null;
 }
 
-/** One session's header, tree, open files and drawer. Keyed by session, so tabs belong to it. */
+/**
+ * One thread's header, tree, open files and drawer. Keyed by thread, so tabs belong to it. A
+ * subagent's thread shows its own folder and chat under the session that started it.
+ */
 function SessionWorkspace({
   row,
+  thread,
   folder,
   task,
   network,
   picks,
-  sessionsColumn,
-  onToggleSessions,
+  subagents,
+  drafts,
+  loadNote,
 }: WorkspaceProps) {
+  const navigate = useNavigate();
+  const sidebar = useSidebar();
   const { layout, update, resize } = useIdeLayout();
+  const agent = thread.id === row.thread.id ? null : thread;
   const worktreeState = useWorktree(folder);
   const worktree = worktreeState.kind === "loaded" ? worktreeState.data : null;
   const changes = changesByPath(worktree);
@@ -143,7 +147,8 @@ function SessionWorkspace({
   const [finder, setFinder] = useState<"goToFile" | "recentFiles" | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const corrections = useCorrections({
-    sessionId: row.backend?.id ?? null,
+    // Notes go to the session's agent, so a subagent's checkout takes none.
+    sessionId: agent === null ? (row.backend?.id ?? null) : null,
     folder,
     worktree,
     changes,
@@ -151,7 +156,9 @@ function SessionWorkspace({
   const headerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
-  const threadRef = scopeThreadRef(row.thread.environmentId, row.thread.id);
+  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const openThread = (threadId: string) =>
+    void navigate({ to: IDE_PATH, search: { env: thread.environmentId, thread: threadId } });
 
   const open = (path: string) => {
     setTabs((current) => (current.includes(path) ? current : [...current, path]));
@@ -193,8 +200,9 @@ function SessionWorkspace({
         update({ drawerOpen: false });
         return true;
       case "hideAllToolWindows": {
-        const anyOpen = layout.treeOpen || layout.drawerOpen || layout.sessionsOpen;
-        update({ treeOpen: !anyOpen, drawerOpen: !anyOpen, sessionsOpen: !anyOpen });
+        const anyOpen = layout.treeOpen || layout.drawerOpen || sidebar.open;
+        update({ treeOpen: !anyOpen, drawerOpen: !anyOpen });
+        sidebar.setOpen(!anyOpen);
         return true;
       }
       case "closeTab":
@@ -226,15 +234,6 @@ function SessionWorkspace({
   return (
     <>
       <WorkspacePageHeader electron={isElectron} className="relative gap-1 border-b bg-background">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={layout.sessionsOpen ? "Hide sessions" : "Show sessions"}
-          aria-pressed={layout.sessionsOpen}
-          onClick={onToggleSessions}
-        >
-          <PanelLeftIcon />
-        </Button>
         <ContextHeader
           ref={headerRef}
           network={network}
@@ -245,6 +244,8 @@ function SessionWorkspace({
           networkPicks={picks.networks}
           taskPicks={picks.tasks}
           sessionPicks={picks.sessions}
+          agent={agent === null ? null : subagentTitle(agent)}
+          agentPicks={agentPicks(row, agent !== null, subagents, openThread)}
           filePicks={tabs.map((path) => ({
             key: path,
             label: path,
@@ -253,6 +254,7 @@ function SessionWorkspace({
           onRevealRepo={() => update({ treeOpen: true })}
           extra={
             <>
+              <LoadNote note={loadNote} />
               {row.ticket === null ? null : (
                 <Button
                   size="xs"
@@ -276,21 +278,7 @@ function SessionWorkspace({
         />
       </WorkspacePageHeader>
       <div className="flex min-h-0 flex-1">
-        {layout.sessionsOpen ? (
-          <>
-            <div className="flex min-h-0 shrink-0 flex-col" style={{ width: layout.sessionsWidth }}>
-              {sessionsColumn}
-            </div>
-            <Splitter
-              orientation="vertical"
-              label="Resize sessions"
-              value={layout.sessionsWidth}
-              min={SESSIONS_WIDTH.min}
-              max={SESSIONS_WIDTH.max}
-              onMove={(delta) => resize("sessionsWidth", delta)}
-            />
-          </>
-        ) : null}
+        {drafts}
         {layout.treeOpen ? (
           <>
             <div
@@ -299,7 +287,7 @@ function SessionWorkspace({
               style={{ width: layout.treeWidth }}
             >
               <WorktreeTree
-                environmentId={row.thread.environmentId}
+                environmentId={thread.environmentId}
                 folder={folder}
                 worktree={worktree}
                 changedOnly={layout.changedOnly}
@@ -321,7 +309,7 @@ function SessionWorkspace({
         <div ref={columnRef} className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
           <div ref={viewerRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
             <FileViewer
-              environmentId={row.thread.environmentId}
+              environmentId={thread.environmentId}
               folder={folder}
               tabs={tabs}
               active={active}
@@ -367,7 +355,7 @@ function SessionWorkspace({
       <GoToFileDialog
         open={finder !== null}
         onOpenChange={(next) => setFinder(next ? finder : null)}
-        environmentId={row.thread.environmentId}
+        environmentId={thread.environmentId}
         folder={folder}
         recent={tabs.toReversed()}
         title={finder === "recentFiles" ? "Recent files" : "Go to file"}
@@ -380,7 +368,27 @@ function SessionWorkspace({
   );
 }
 
-function NoSession({ sessionsColumn }: { readonly sessionsColumn: ReactNode }) {
+/** Why tasks are missing, when the backend could not be read. */
+function LoadNote({ note }: { readonly note: string | null }) {
+  if (note === null) return null;
+  return (
+    <SharedTooltipTrigger
+      side="bottom"
+      label={note}
+      render={<span role="status" className="max-w-56 truncate text-xs text-muted-foreground" />}
+    >
+      {note}
+    </SharedTooltipTrigger>
+  );
+}
+
+function NoSession({
+  drafts,
+  loadNote,
+}: {
+  readonly drafts: ReactNode;
+  readonly loadNote: string | null;
+}) {
   return (
     <>
       <WorkspacePageHeader electron={isElectron} className="relative border-b bg-background">
@@ -389,9 +397,10 @@ function NoSession({ sessionsColumn }: { readonly sessionsColumn: ReactNode }) {
             <h1 className="truncate">IDE</h1>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
+        <LoadNote note={loadNote} />
       </WorkspacePageHeader>
       <div className="flex min-h-0 flex-1">
-        <div className="flex min-h-0 w-72 shrink-0 flex-col border-r">{sessionsColumn}</div>
+        {drafts}
         <Empty className="flex-1">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -399,8 +408,7 @@ function NoSession({ sessionsColumn }: { readonly sessionsColumn: ReactNode }) {
             </EmptyMedia>
             <EmptyTitle>Pick a session</EmptyTitle>
             <EmptyDescription>
-              Its files, changes, chat and terminal open here. A new chat shows in the list once you
-              send its first message.
+              Pick one in the sidebar and its files, changes, chat and terminal open here.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -415,17 +423,9 @@ function IdeContent() {
   const threads = useVisibleThreadShells();
   const projects = useProjects();
   const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
-  const viewerId = useCodeitorisStatusStore((state) =>
-    state.status?.account.state === "signed-in"
-      ? (state.status.account.session?.member.id ?? null)
-      : null,
-  );
   const board = useBoardStore((state) => state.board);
   const loadBoard = useBoardStore((state) => state.load);
   const boardVersion = useBoardStore((state) => state.loadedAt);
-  const now = useNow();
-  const { layout, update } = useIdeLayout();
-  const draftOpener = useOpenSessionDraft();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the board when the page opens, in case the sidebar's stream has not delivered it yet.
   useEffect(() => {
@@ -437,7 +437,6 @@ function IdeContent() {
     : "";
   const { state: sessionsState } = useBackendData(sessionsKey, loadSessions);
   const backendSessions = sessionsState.kind === "loaded" ? sessionsState.data : NO_SESSIONS;
-  const unread = useUnread(board, backendSessions);
 
   const projectTitles = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project.title]),
@@ -455,42 +454,16 @@ function IdeContent() {
       projectTitles.get(projectKey(thread)) ?? "Other",
     sessions: sessionsByThread(backendSessions),
     board,
-    unread: ({ backend }: { readonly backend: AgentSessionView | null }) =>
-      backend === null ? 0 : unread.count(backend.id),
   };
   const rows = sessionRows(inputs);
-  const groups = groupSessions(rows, inputs, layout.grouping, viewerId);
-  const byNetwork =
-    layout.grouping === "network" ? groups : groupSessions(rows, inputs, "network", viewerId);
+  const byNetwork = groupSessions(rows, inputs);
+  const opened = openedSession(inputs, rows, search.env, search.thread);
 
-  const selected =
-    rows.find(
-      (row) => row.thread.environmentId === search.env && row.thread.id === search.thread,
-    ) ?? null;
-
-  const select = (row: SessionRow) => {
-    if (row.backend !== null) unread.markOpened(row.backend.id);
+  const select = (row: SessionRow) =>
     void navigate({
-      to: "/ide",
+      to: IDE_PATH,
       search: { env: row.thread.environmentId, thread: row.thread.id },
     });
-  };
-
-  const join = async (task: TaskRowView) => {
-    const problem = await draftOpener.open(taskRepos(task), joinPrompt(task));
-    if (problem !== null) {
-      toastManager.add({
-        type: "error",
-        title: `Could not join ${task.title}`,
-        description: problem,
-      });
-    }
-  };
-
-  const loadNote =
-    signedIn && sessionsState.kind === "failed"
-      ? `Tasks are missing: ${sessionsState.message}`
-      : null;
 
   const elsewhere = draftsElsewhere(
     backendSessions,
@@ -498,78 +471,53 @@ function IdeContent() {
   );
   const openDraft = elsewhere.find((session) => session.id === search.reviewDraft) ?? null;
 
-  const sessionsColumn = (
-    <>
-      <SessionList
-        groups={groups}
-        team={teamTasks(board)}
-        selectedKey={selected?.key ?? null}
-        grouping={layout.grouping}
-        now={now}
-        loadNote={loadNote}
-        onGrouping={(grouping) => update({ grouping })}
-        onSelect={select}
-        onOpenTask={(taskId) => void navigate({ to: "/board", search: { task: taskId } })}
-        onJoin={join}
-      />
-      <OtherMachineDrafts
-        sessions={elsewhere}
-        selectedId={openDraft?.id ?? null}
-        onOpen={(session) => void navigate({ to: "/ide", search: { reviewDraft: session.id } })}
-      />
-    </>
+  const drafts = (
+    <OtherMachineDrafts
+      sessions={elsewhere}
+      selectedId={openDraft?.id ?? null}
+      onOpen={(session) => void navigate({ to: IDE_PATH, search: { reviewDraft: session.id } })}
+    />
+  );
+
+  const loadNote =
+    signedIn && sessionsState.kind === "failed"
+      ? `Tasks are missing: ${sessionsState.message}`
+      : null;
+  const sessionRef =
+    opened === null ? null : scopeThreadRef(opened.row.thread.environmentId, opened.row.thread.id);
+  const subagents = liveSubagents(
+    useDescendantSubagentShells(sessionRef),
+    useQuietThreadProjection(sessionRef)?.projection ?? null,
   );
 
   if (openDraft !== null) {
-    return (
-      <DraftWorkspace key={openDraft.id} session={openDraft} sessionsColumn={sessionsColumn} />
-    );
+    return <DraftWorkspace key={openDraft.id} session={openDraft} drafts={drafts} />;
   }
-  if (selected === null) return <NoSession sessionsColumn={sessionsColumn} />;
+  if (opened === null) return <NoSession drafts={drafts} loadNote={loadNote} />;
 
-  const task = findTaskIn(board, selected.backend?.taskId);
+  const { row } = opened;
+  const thread = shownThread(opened, subagents);
+  const folder = thread.worktreePath ?? projectRoots.get(projectKey(thread)) ?? null;
+  if (folder === null) return <NoSession drafts={drafts} loadNote={loadNote} />;
   const networkGroup = byNetwork.find((group) =>
-    group.blocks.some((block) => block.rows.some((row) => row.key === selected.key)),
+    group.blocks.some((block) => block.rows.some((candidate) => candidate.key === row.key)),
   );
-  const folder =
-    selected.thread.worktreePath ?? projectRoots.get(projectKey(selected.thread)) ?? null;
-  if (folder === null) return <NoSession sessionsColumn={sessionsColumn} />;
 
   return (
     <SessionWorkspace
-      key={selected.key}
-      row={selected}
+      key={inputs.threadKey(thread)}
+      row={row}
+      thread={thread}
       folder={folder}
-      task={task}
-      network={networkGroup?.label ?? inputs.projectTitle(selected.thread)}
+      task={findTaskIn(board, row.backend?.taskId)}
+      network={networkGroup?.label ?? inputs.projectTitle(row.thread)}
       picks={picksFrom(byNetwork, select)}
-      sessionsColumn={sessionsColumn}
-      onToggleSessions={() => update({ sessionsOpen: !layout.sessionsOpen })}
+      subagents={subagents}
+      drafts={drafts}
+      loadNote={loadNote}
     />
   );
 }
-
-/** The session the URL names. `env` can come without `thread`. */
-interface IdeSearch {
-  readonly env?: string;
-  readonly thread?: string;
-  readonly reviewDraft?: string;
-}
-
-const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
-
-// Read from the location, so the fallback knows the session even before the route has matched.
-const useIdeSearch = (): IdeSearch => {
-  const search = useLocation({ select: (location) => location.search }) as Record<string, unknown>;
-  const env = text(search.env);
-  const thread = text(search.thread);
-  const reviewDraft = text(search.reviewDraft);
-  return {
-    ...(env === undefined ? {} : { env }),
-    ...(thread === undefined ? {} : { thread }),
-    ...(reviewDraft === undefined ? {} : { reviewDraft }),
-  };
-};
 
 /** Leaves a failed IDE page for the chat view: the session's chat, or the start page. */
 function SwitchToChatView({ search }: { readonly search: IdeSearch }) {
@@ -599,9 +547,9 @@ function SwitchToChatView({ search }: { readonly search: IdeSearch }) {
 }
 
 /**
- * The IDE page: sessions, the session's files with its changes marked, the open file, and a
- * drawer with the session's chat, terminal and TestPilot view. A render failure switches to the
- * chat view.
+ * The IDE page for the session picked in the sidebar: its files with their changes marked, the
+ * open file, and a drawer with the session's chat, terminal and TestPilot view. A render failure
+ * switches to the chat view.
  */
 export function IdePage() {
   const search = useIdeSearch();

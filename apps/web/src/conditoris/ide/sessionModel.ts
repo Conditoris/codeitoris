@@ -2,20 +2,28 @@
 import type {
   AgentSessionView,
   BoardView,
-  TaskMemberView,
   TaskRowView,
   WaitingView,
 } from "@conditoris/client/board";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { isListedThreadLineage } from "@t3tools/contracts";
+import {
+  filterNonRolledBackSubagentShells,
+  isSubagentShellActive,
+  partitionProjectionSubagents,
+} from "@t3tools/client-runtime/state/thread-subagents";
+import {
+  isListedThreadLineage,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
 
 import { SHARED_CODE } from "../serverProjects/serverName";
-import type { SessionGrouping } from "./ideLayout";
+import type { HeaderPick } from "./ContextHeader";
 
-/** What a session row can say on its one line, most urgent first. */
-export type SessionStateKind = "waiting" | "failing" | "testing" | "working";
+/** What a session can say about itself, most urgent first. */
+type SessionStateKind = "waiting" | "failing" | "testing" | "working";
 
-export interface SessionState {
+interface SessionState {
   readonly kind: SessionStateKind;
   readonly label: string;
 }
@@ -27,17 +35,13 @@ export interface SessionRow {
   readonly title: string;
   readonly backend: AgentSessionView | null;
   readonly states: ReadonlyArray<SessionState>;
-  readonly unread: number;
   readonly ticket: string | null;
   readonly pullRequest: string | null;
-  readonly lastActivityAt: string;
 }
 
-export interface TaskBlock {
+interface TaskBlock {
   readonly task: TaskRowView | null;
   readonly rows: ReadonlyArray<SessionRow>;
-  /** Teammates' sessions on the task, which open on the task instead of listing here. */
-  readonly teammateSessions: number;
 }
 
 export interface SessionGroup {
@@ -114,131 +118,175 @@ export interface SessionInputs {
   readonly projectTitle: (thread: EnvironmentThreadShell) => string;
   readonly sessions: ReadonlyMap<string, AgentSessionView>;
   readonly board: BoardView | null;
-  readonly unread: (row: {
-    readonly key: string;
-    readonly backend: AgentSessionView | null;
-  }) => number;
 }
 
-/** The viewer's sessions: every thread with a backend session, then the most recent others. */
+const isLive = (thread: EnvironmentThreadShell) =>
+  thread.archivedAt === null && thread.deletedAt === null;
+
+function sessionRow(thread: EnvironmentThreadShell, inputs: SessionInputs): SessionRow {
+  const backend = inputs.sessions.get(thread.id) ?? null;
+  const task = findTaskIn(inputs.board, backend?.taskId);
+  const link = threadPullRequest(thread);
+  return {
+    key: inputs.threadKey(thread),
+    thread,
+    title: thread.title.trim() === "" ? "Untitled session" : thread.title,
+    backend,
+    states: sessionStates(thread, backend, inputs.board?.waiting ?? []),
+    ticket: task?.tickets[0] ?? null,
+    pullRequest: link === null ? null : pullRequestName(link),
+  };
+}
+
+/**
+ * The viewer's sessions for the header's pickers: every thread with a backend session, then the
+ * most recent others.
+ */
 export function sessionRows(inputs: SessionInputs): ReadonlyArray<SessionRow> {
-  const waiting = inputs.board?.waiting ?? [];
   const live = inputs.threads.filter(
-    (thread) =>
-      thread.archivedAt === null &&
-      thread.deletedAt === null &&
-      isListedThreadLineage(thread.lineage),
+    (thread) => isLive(thread) && isListedThreadLineage(thread.lineage),
   );
   const linked = live.filter((thread) => inputs.sessions.has(thread.id));
   const others = live
     .filter((thread) => !inputs.sessions.has(thread.id))
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, MAX_UNTASKED);
-  return [...linked, ...others].map((thread) => {
-    const backend = inputs.sessions.get(thread.id) ?? null;
-    const task = findTaskIn(inputs.board, backend?.taskId);
-    const link = threadPullRequest(thread);
-    const key = inputs.threadKey(thread);
-    return {
-      key,
-      thread,
-      title: thread.title.trim() === "" ? "Untitled session" : thread.title,
-      backend,
-      states: sessionStates(thread, backend, waiting),
-      unread: inputs.unread({ key, backend }),
-      ticket: task?.tickets[0] ?? null,
-      pullRequest: link === null ? null : pullRequestName(link),
-      lastActivityAt:
-        backend !== null && backend.lastSeenAt > thread.updatedAt
-          ? backend.lastSeenAt
-          : thread.updatedAt,
-    };
-  });
+  return [...linked, ...others].map((thread) => sessionRow(thread, inputs));
+}
+
+const findThread = (
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  environmentId: string,
+  threadId: string,
+) => threads.find((thread) => thread.environmentId === environmentId && thread.id === threadId);
+
+/**
+ * The thread the URL names and the session it belongs to. A subagent's thread belongs to the
+ * session that started it, directly or through other subagents.
+ */
+export function openedSession(
+  inputs: SessionInputs,
+  rows: ReadonlyArray<SessionRow>,
+  environmentId: string | undefined,
+  threadId: string | undefined,
+): { readonly row: SessionRow; readonly thread: EnvironmentThreadShell } | null {
+  if (environmentId === undefined || threadId === undefined) return null;
+  const thread = findThread(inputs.threads, environmentId, threadId);
+  if (thread === undefined || !isLive(thread)) return null;
+  let session = thread;
+  const seen = new Set<string>();
+  while (session.lineage.relationshipToParent === "subagent" && !seen.has(session.id)) {
+    seen.add(session.id);
+    const parentId = session.lineage.parentThreadId;
+    const parent =
+      parentId === null ? undefined : findThread(inputs.threads, environmentId, parentId);
+    if (parent === undefined) return null;
+    session = parent;
+  }
+  if (!isLive(session) || !isListedThreadLineage(session.lineage)) return null;
+  const key = inputs.threadKey(session);
+  return { row: rows.find((row) => row.key === key) ?? sessionRow(session, inputs), thread };
+}
+
+/**
+ * The session's subagents, without those only a rolled-back run started, as the chat view
+ * leaves them out. With the session's projection not loaded yet, all of them.
+ */
+export function liveSubagents(
+  shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "subagents"> | null,
+): ReadonlyArray<OrchestrationV2ThreadShell> {
+  return filterNonRolledBackSubagentShells(
+    shells,
+    partitionProjectionSubagents(projection).rolledBackOnlyChildThreadIds,
+  );
+}
+
+/** The thread to show: the opened subagent while the session still has it, else the session's own. */
+export function shownThread(
+  opened: { readonly row: SessionRow; readonly thread: EnvironmentThreadShell },
+  subagents: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>,
+): EnvironmentThreadShell {
+  return opened.thread.id === opened.row.thread.id ||
+    subagents.some((shell) => shell.id === opened.thread.id)
+    ? opened.thread
+    : opened.row.thread;
+}
+
+export const subagentTitle = (shell: Pick<OrchestrationV2ThreadShell, "title">) =>
+  shell.title.trim() || "Untitled subagent";
+
+/** What the agent picker says beside a subagent: whether it is at work, and where. */
+function subagentDetail(
+  shell: Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status" | "worktreePath">,
+  sessionWorktreePath: string | null,
+): string {
+  const state = isSubagentShellActive(shell) ? "Working" : "Idle";
+  return shell.worktreePath !== null && shell.worktreePath !== sessionWorktreePath
+    ? `${state}, own checkout`
+    : state;
+}
+
+/**
+ * The session's main agent and its subagents, each opening its own folder and chat. Empty for
+ * a session that never started one.
+ */
+export function agentPicks(
+  session: SessionRow,
+  viewingSubagent: boolean,
+  subagents: ReadonlyArray<
+    Pick<
+      OrchestrationV2ThreadShell,
+      "id" | "title" | "activityRunStatus" | "status" | "worktreePath"
+    >
+  >,
+  open: (threadId: string) => void,
+): ReadonlyArray<HeaderPick> {
+  if (subagents.length === 0 && !viewingSubagent) return [];
+  return [
+    { key: session.key, label: "Main agent", onPick: () => open(session.thread.id) },
+    ...subagents.map((shell) => ({
+      key: shell.id,
+      label: subagentTitle(shell),
+      detail: subagentDetail(shell, session.thread.worktreePath),
+      onPick: () => open(shell.id),
+    })),
+  ];
 }
 
 function groupOf(
-  row: SessionRow,
   task: TaskRowView | null,
-  grouping: SessionGrouping,
   projectTitle: string,
 ): { readonly key: string; readonly label: string } {
-  if (grouping === "status") {
-    const state = row.states[0];
-    return state === undefined
-      ? { key: "~idle", label: "Idle" }
-      : { key: state.kind, label: state.label.split(":")[0]! };
-  }
-  if (grouping === "ticket") {
-    const ticket = row.ticket ?? task?.tickets[0] ?? null;
-    return ticket === null ? { key: "~none", label: "No ticket" } : { key: ticket, label: ticket };
-  }
   if (task?.project === "global") return { key: "global", label: SHARED_CODE };
   if (task?.network != null) return { key: `network:${task.network}`, label: task.network };
   return { key: `project:${projectTitle}`, label: projectTitle };
 }
 
-const STATUS_ORDER = ["waiting", "failing", "testing", "working", "~idle"];
-
-/**
- * Rows grouped by network (or status, or ticket), and inside each group under their tasks. A
- * task's own row counts teammates' sessions, which are not listed.
- */
+/** Rows grouped by network, and inside each network under their tasks. */
 export function groupSessions(
   rows: ReadonlyArray<SessionRow>,
   inputs: Pick<SessionInputs, "board" | "projectTitle">,
-  grouping: SessionGrouping,
-  viewerId: string | null,
 ): ReadonlyArray<SessionGroup> {
   const groups = new Map<string, { label: string; blocks: Map<string, SessionRow[]> }>();
   const tasks = new Map<string, TaskRowView | null>();
   for (const row of rows) {
     const task = findTaskIn(inputs.board, row.backend?.taskId);
-    const { key, label } = groupOf(row, task, grouping, inputs.projectTitle(row.thread));
+    const { key, label } = groupOf(task, inputs.projectTitle(row.thread));
     const group = groups.get(key) ?? { label, blocks: new Map() };
     groups.set(key, group);
     const blockKey = task?.id ?? `~${row.key}`;
     tasks.set(blockKey, task);
     group.blocks.set(blockKey, [...(group.blocks.get(blockKey) ?? []), row]);
   }
-  const ordered = [...groups.entries()].toSorted(([a], [b]) =>
-    grouping === "status"
-      ? STATUS_ORDER.indexOf(a) - STATUS_ORDER.indexOf(b)
-      : a.startsWith("~") === b.startsWith("~")
-        ? a.localeCompare(b)
-        : a.startsWith("~")
-          ? 1
-          : -1,
-  );
-  return ordered.map(([key, group]) => ({
-    key,
-    label: group.label,
-    blocks: [...group.blocks.entries()].map(([blockKey, blockRows]) => {
-      const task = tasks.get(blockKey) ?? null;
-      const mine = new Set(blockRows.flatMap((row) => (row.backend ? [row.backend.id] : [])));
-      const teammateSessions =
-        task === null
-          ? 0
-          : task.sessions.filter(
-              (session) =>
-                !mine.has(session.id) &&
-                session.memberId !== viewerId &&
-                session.status !== "ended",
-            ).length;
-      return { task, rows: blockRows, teammateSessions };
-    }),
-  }));
-}
-
-/** Teammates' current tasks the viewer can join, newest activity first. */
-export function teamTasks(board: BoardView | null): ReadonlyArray<TaskRowView> {
-  if (board === null) return [];
-  return board.team
-    .flatMap((owner) => owner.tasks)
-    .filter((task) => !task.mine && task.status === "active")
-    .toSorted((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
-}
-
-/** The task's members, the owner first. */
-export function taskMembers(task: TaskRowView): ReadonlyArray<TaskMemberView> {
-  return [task.owner, ...task.members.filter((member) => member.id !== task.owner.id)];
+  return [...groups.entries()]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([key, group]) => ({
+      key,
+      label: group.label,
+      blocks: [...group.blocks.entries()].map(([blockKey, blockRows]) => ({
+        task: tasks.get(blockKey) ?? null,
+        rows: blockRows,
+      })),
+    }));
 }

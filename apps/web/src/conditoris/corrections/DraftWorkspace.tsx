@@ -266,10 +266,11 @@ function DraftBody({
  */
 export function DraftWorkspace({
   session,
-  sessionsColumn,
+  drafts,
 }: {
   readonly session: AgentSessionView;
-  readonly sessionsColumn: ReactNode;
+  /** The list of drafts to switch between. */
+  readonly drafts: ReactNode;
 }) {
   const { state: folders } = useBackendData("folders", loadFolders);
   const { state: repo } = useBackendData(session.id, loadRepo);
@@ -292,7 +293,7 @@ export function DraftWorkspace({
         </WorkspaceBreadcrumb>
       </WorkspacePageHeader>
       <div className="flex min-h-0 flex-1">
-        <div className="flex min-h-0 w-72 shrink-0 flex-col">{sessionsColumn}</div>
+        {drafts}
         {loading ? (
           <div
             role="status"

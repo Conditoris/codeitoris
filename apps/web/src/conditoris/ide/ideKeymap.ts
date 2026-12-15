@@ -128,7 +128,7 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
     shortcut: "Escape",
     code: "Escape",
     collision: {
-      with: "closing menus and dialogs; it moves focus only from the session list or the tree",
+      with: "closing menus and dialogs; it moves focus only from the tree",
       winner: "upstream",
     },
   },

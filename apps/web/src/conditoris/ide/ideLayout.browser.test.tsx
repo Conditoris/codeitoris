@@ -1,23 +1,23 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
-import { SESSIONS_WIDTH, useIdeLayout } from "./ideLayout";
+import { TREE_WIDTH, useIdeLayout } from "./ideLayout";
 import { Splitter } from "./Splitter";
 
 const STORAGE_KEY = "codeitoris.ideLayout";
 
-function SessionsColumn() {
+function TreeColumn() {
   const { layout, resize } = useIdeLayout();
   return (
     <>
-      <output>{layout.sessionsWidth}</output>
+      <output>{layout.treeWidth}</output>
       <Splitter
         orientation="vertical"
-        label="Resize sessions"
-        value={layout.sessionsWidth}
-        min={SESSIONS_WIDTH.min}
-        max={SESSIONS_WIDTH.max}
-        onMove={(delta) => resize("sessionsWidth", delta)}
+        label="Resize files"
+        value={layout.treeWidth}
+        min={TREE_WIDTH.min}
+        max={TREE_WIDTH.max}
+        onMove={(delta) => resize("treeWidth", delta)}
       />
     </>
   );
@@ -27,8 +27,8 @@ describe("IDE layout drag", () => {
   it("keeps the width a drag reached after the pointer lets go", async () => {
     localStorage.removeItem(STORAGE_KEY);
     try {
-      await using screen = await render(<SessionsColumn />);
-      const handle = screen.getByRole("separator", { name: "Resize sessions" }).element();
+      await using screen = await render(<TreeColumn />);
+      const handle = screen.getByRole("separator", { name: "Resize files" }).element();
       const width = () => screen.container.querySelector("output")?.textContent;
       // Synthetic events have no active browser pointer to capture.
       using _capture = vi.spyOn(handle, "setPointerCapture").mockImplementation(() => {});

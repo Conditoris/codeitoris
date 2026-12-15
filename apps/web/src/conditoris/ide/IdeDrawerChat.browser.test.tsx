@@ -108,10 +108,9 @@ it("shows a task thread's messages in the IDE drawer", async () => {
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
 
-  await page
-    .getByRole("navigation", { name: "Sessions" })
-    .getByText(thread.title, { exact: true })
-    .click();
+  // The app sidebar is the IDE page's sessions list, and opens the thread in place.
+  await page.getByText(thread.title, { exact: true }).first().click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/ide"));
 
   const drawer = page.getByRole("region", { name: "Session drawer" });
   const scroller = () =>
