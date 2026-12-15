@@ -1,6 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { ProjectView } from "@conditoris/client/memory";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -12,7 +11,7 @@ import { codeitorisApi } from "../codeitorisApi";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { StatusPill } from "../StatusPill";
 import { messageOf, useBackendData } from "../useBackendData";
-import { legacyProjects, repoFolders, serverProjectFor } from "./serverProjectsModel";
+import { repoFolders, serverProjectFor } from "./serverProjectsModel";
 import { useServerProjectSetup } from "./useServerProjectSetup";
 import { useServers } from "./useServers";
 
@@ -67,10 +66,7 @@ function Row({
   );
 }
 
-/**
- * The servers the member can work on, each one folder of repositories on this machine, and the
- * projects added as a single repository with an offer to move each into its server.
- */
+/** The servers the member can work on, each one folder of repositories on this machine. */
 export function ServerProjectsList({ heading = null }: { readonly heading?: ReactNode }) {
   const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
   const servers = useServers(signedIn);
@@ -100,7 +96,8 @@ export function ServerProjectsList({ heading = null }: { readonly heading?: Reac
 
   const serverRow = (server: ProjectView) => {
     const local = serverProjectFor(server, projects, setup?.root ?? null);
-    const held = local === null ? 0 : repoFolders(local, folderRepos).size;
+    const held =
+      local === null || setup === null ? 0 : repoFolders(local, folderRepos, setup.root).size;
     const total = server.repos.length;
     const done = local !== null && held >= total;
     const key = `server:${server.slug}`;
@@ -142,30 +139,6 @@ export function ServerProjectsList({ heading = null }: { readonly heading?: Reac
     );
   };
 
-  const legacyRow = ({ project, server }: { project: EnvironmentProject; server: ProjectView }) => {
-    const key = `move:${project.id}`;
-    return (
-      <Row
-        key={key}
-        title={project.title}
-        detail={`Belongs in ${server.displayName}. Moving keeps the folder and its chats, and archives this project.`}
-        pill={null}
-        action={
-          setup === null
-            ? null
-            : {
-                label: `Move into ${server.displayName}`,
-                disabled: busy !== null,
-                run: () => act(key, () => setup.moveInto(project, server)),
-              }
-        }
-        busy={busy?.key === key ? "Moving" : null}
-        error={errors[key] ?? null}
-      />
-    );
-  };
-
-  const legacy = legacyProjects(projects, servers, folderRepos);
   return (
     <div className="flex flex-col gap-1">
       {heading}
@@ -176,12 +149,6 @@ export function ServerProjectsList({ heading = null }: { readonly heading?: Reac
         Your own checkouts stay untouched.
       </p>
       <ul className="mt-2 flex flex-col">{servers.map(serverRow)}</ul>
-      {legacy.length === 0 ? null : (
-        <>
-          <h3 className="mt-4 font-medium text-sm">Added as a single repository</h3>
-          <ul className="flex flex-col">{legacy.map(legacyRow)}</ul>
-        </>
-      )}
     </div>
   );
 }

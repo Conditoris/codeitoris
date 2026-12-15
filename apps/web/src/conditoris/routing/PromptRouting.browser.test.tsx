@@ -67,7 +67,6 @@ vi.mock("../serverProjects/useServerProjectSetup", () => ({
     root: "D:\\Projects",
     setUp: (server: unknown, repos: ReadonlyArray<string>, onStep: (step: string) => void) =>
       state.setUp(server, repos, onStep),
-    moveInto: async () => undefined as never,
   }),
 }));
 vi.mock(import("~/state/entities"), async (original) => ({

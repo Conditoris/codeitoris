@@ -59,9 +59,8 @@ function waitForFolders(project: EnvironmentProject, paths: ReadonlyArray<string
 }
 
 /**
- * Sets up server projects on this machine's own environment, and moves a single-repository
- * project into its server project. Null until that environment is connected and names the folder
- * server projects go in.
+ * Sets up server projects on this machine's own environment. Null until that environment is
+ * connected and names the folder server projects go in.
  */
 export function useServerProjectSetup() {
   const environment = usePrimaryEnvironment();
@@ -122,12 +121,9 @@ export function useServerProjectSetup() {
         `${repository} could not be cloned.`,
       );
     },
-    rescan: async (project, paths) => {
-      const added = (project.trackedFolders ?? [])
-        .filter((folder) => folder.discovered !== true)
-        .map((folder) => ({ path: folder.path, name: folder.name }));
-      // Sending the list it already has makes the server look in the folder again.
-      await update(project, { trackedFolders: added });
+    rescan: async (project, folders, paths) => {
+      // Any update to the list makes the server look in the folder again.
+      await update(project, { trackedFolders: [...folders] });
       await waitForFolders(project, paths);
     },
   };
@@ -136,15 +132,5 @@ export function useServerProjectSetup() {
     root,
     setUp: (server: ProjectView, repos: ReadonlyArray<string>, onStep?: (step: string) => void) =>
       setUpServerProject({ server, repos, root }, ops, onStep),
-    /**
-     * Tracks a single-repository project's checkout in its server project and archives the old
-     * project. Nothing on disk changes, and unarchiving brings the old project back.
-     */
-    moveInto: async (project: EnvironmentProject, server: ProjectView) => {
-      const target = await setUpServerProject({ server, repos: [], root }, ops);
-      await ops.track(target, [{ path: project.workspaceRoot, name: project.title }]);
-      await update(project, { archived: true });
-      return target;
-    },
   };
 }

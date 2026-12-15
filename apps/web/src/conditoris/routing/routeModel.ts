@@ -175,7 +175,7 @@ export function placeOnMachine<P extends LocalProject>(
   if (project === null || root === null) {
     return { kind: "needs-setup", server, repos: to.repos, cloneless: false };
   }
-  const folders = repoFolders(project, local.folderRepos);
+  const folders = repoFolders(project, local.folderRepos, root);
   const paths = to.repos.map((repo) => folders.get(repo.toLowerCase()));
   if (paths.some((path) => path === undefined)) {
     const checkedOut = new Set(

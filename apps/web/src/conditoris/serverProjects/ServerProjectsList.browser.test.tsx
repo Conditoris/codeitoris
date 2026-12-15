@@ -27,7 +27,6 @@ const state = vi.hoisted(() => ({
         onStep?: (step: string) => void,
       ) => Promise<unknown>
     >(),
-  moveInto: vi.fn<(project: Project, server: { slug: string }) => Promise<void>>(),
 }));
 
 vi.mock(import("../memberAccess"), async (original) => ({
@@ -45,7 +44,6 @@ vi.mock("./useServerProjectSetup", () => ({
   useServerProjectSetup: () => ({
     root: "D:\\Projects",
     setUp: state.setUp,
-    moveInto: state.moveInto,
   }),
 }));
 vi.mock(import("~/state/entities"), async (original) => ({
@@ -124,7 +122,6 @@ function reset() {
     { folder: "D:\\Code\\core-lib", name: "acme/alpha-core" },
   ];
   state.setUp.mockReset();
-  state.moveInto.mockReset();
   useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
 }
 
@@ -153,8 +150,6 @@ describe("ServerProjectsList", () => {
     await expect.element(row("Global").getByText("Ready")).toBeVisible();
     await expect.element(row("Alpha").getByText("Not set up")).toBeVisible();
     await expect.element(row("Global").getByRole("button")).not.toBeInTheDocument();
-    await expect.element(page.getByText("Added as a single repository")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Move into Alpha" })).toBeVisible();
     await shot("10-servers");
   });
 
@@ -176,7 +171,7 @@ describe("ServerProjectsList", () => {
       expect.any(Function),
     );
 
-    // Setup made the folder project and cloned alpha-shops before alpha-maps failed.
+    // Setup made the folder project and cloned two repositories before alpha-maps failed.
     state.projects = [
       ...state.projects,
       {
@@ -186,15 +181,15 @@ describe("ServerProjectsList", () => {
         workspaceRoot: "D:\\Projects\\Alpha",
         repositoryIdentity: null,
         trackedFolders: [
-          { path: "D:\\Code\\core-lib", name: "alpha-core" },
+          { path: "D:\\Projects\\Alpha\\alpha-core", name: "alpha-core" },
           { path: "D:\\Projects\\Alpha\\alpha-shops", name: "alpha-shops" },
         ],
       },
     ];
-    state.folderRepos.push({
-      folder: "D:\\Projects\\Alpha\\alpha-shops",
-      name: "acme/alpha-shops",
-    });
+    state.folderRepos.push(
+      { folder: "D:\\Projects\\Alpha\\alpha-core", name: "acme/alpha-core" },
+      { folder: "D:\\Projects\\Alpha\\alpha-shops", name: "acme/alpha-shops" },
+    );
     fail(new Error("Couldn't clone acme/alpha-maps: Repository not found."));
 
     await expect
@@ -208,29 +203,11 @@ describe("ServerProjectsList", () => {
     await shot("12-server-partly-set-up");
   });
 
-  it("moves a single-repository project into its server", async () => {
+  it("never offers to take over the person's own checkout of a server's repository", async () => {
     reset();
-    state.moveInto.mockImplementation(async () => {
-      state.projects = [globalProject];
-    });
     await using _screen = await show();
-    await userEvent.click(page.getByRole("button", { name: "Move into Alpha" }));
-    await expect.element(page.getByText("Added as a single repository")).not.toBeInTheDocument();
-    expect(state.moveInto).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "p-core" }),
-      expect.objectContaining({ slug: "alpha" }),
-    );
-  });
-
-  it("says why a move failed and leaves the project where it was", async () => {
-    reset();
-    state.moveInto.mockRejectedValue(new Error("Couldn't add D:\\Code\\core-lib to Alpha."));
-    await using _screen = await show();
-    await userEvent.click(page.getByRole("button", { name: "Move into Alpha" }));
-    await expect
-      .element(row("core-lib").getByRole("alert"))
-      .toHaveTextContent("Couldn't add D:\\Code\\core-lib to Alpha.");
-    await expect.element(page.getByRole("button", { name: "Move into Alpha" })).toBeEnabled();
-    await shot("13-move-failed");
+    await expect.element(row("Alpha").getByText("Not set up")).toBeVisible();
+    await expect.element(page.getByText("core-lib")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: /^Move into/ })).not.toBeInTheDocument();
   });
 });

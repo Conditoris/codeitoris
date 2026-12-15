@@ -175,12 +175,12 @@ describe("placeOnMachine", () => {
     repositoryIdentity: null,
     trackedFolders: [
       { path: "/projects/Global/claims", name: "claims", discovered: true },
-      { path: "/code/core", name: "core" },
+      { path: "/projects/Global/core", name: "core" },
     ],
   };
   const folderRepos = [
     { folder: "/projects/Global/claims", name: "acme/claims" },
-    { folder: "/code/core", name: "acme/core" },
+    { folder: "/projects/Global/core", name: "acme/core" },
   ];
   const local = {
     servers,
@@ -197,7 +197,7 @@ describe("placeOnMachine", () => {
       kind: "ready",
       project: globalProject,
       worktreePath: null,
-      repositories: ["/projects/Global/claims", "/code/core"],
+      repositories: ["/projects/Global/claims", "/projects/Global/core"],
       taskId: null,
     });
   });
@@ -289,6 +289,26 @@ describe("placeOnMachine", () => {
     };
     expect(
       placeOnMachine({ project: GLOBAL, repos: ["acme/claims", "acme/shops"], taskId: null }, own),
+    ).toMatchObject({ kind: "needs-setup", cloneless: false });
+  });
+
+  it("never makes worktrees from a folder the project tracks outside the root", () => {
+    const tracksOwn = {
+      ...globalProject,
+      trackedFolders: [
+        { path: "/projects/Global/claims", name: "claims", discovered: true },
+        { path: "/code/core", name: "core" },
+      ],
+    };
+    expect(
+      placeOnMachine(
+        { project: GLOBAL, repos: ["acme/claims", "acme/core"], taskId: null },
+        {
+          ...local,
+          projects: [tracksOwn],
+          folderRepos: [folderRepos[0]!, { folder: "/code/core", name: "acme/core" }],
+        },
+      ),
     ).toMatchObject({ kind: "needs-setup", cloneless: false });
   });
 
