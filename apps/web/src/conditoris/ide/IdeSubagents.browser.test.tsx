@@ -40,9 +40,10 @@ vi.mock(
   },
 );
 
+const backend = vi.hoisted(() => ({ sessions: async (): Promise<never[]> => [] }));
 vi.mock(import("../board/boardApi"), async (original) => {
   const actual = await original();
-  return { ...actual, boardApi: { ...actual.boardApi, sessions: async () => [] } };
+  return { ...actual, boardApi: { ...actual.boardApi, sessions: () => backend.sessions() } };
 });
 
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
@@ -54,20 +55,47 @@ const signedIn = {
   signIn: { phase: "idle" },
 } as unknown as CodeitorisStatus;
 
-it("opens a session's subagent in the IDE from the header's agent picker", async () => {
-  using _environment = installFakeEnvironment([parent, subagent]);
+async function openIde(threads: Parameters<typeof installFakeEnvironment>[0]) {
+  const environment = installFakeEnvironment(threads);
   await page.viewport(1440, 900);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  using _auth = vi
+  const auth = vi
     .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
     .mockResolvedValue({ status: "authenticated" });
   useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
   const router = getRouter(createMemoryHistory({ initialEntries: ["/ide"] }));
   await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const app = await render(<AppRoot router={router} />, { router: false });
+  return {
+    router,
+    async [Symbol.asyncDispose]() {
+      await app[Symbol.asyncDispose]();
+      auth.mockRestore();
+      environment[Symbol.dispose]();
+    },
+  };
+}
+
+it("says why tasks are missing when the backend cannot list sessions", async () => {
+  backend.sessions = async () => {
+    throw new Error("The backend is down.");
+  };
+  try {
+    await using _ide = await openIde([parent]);
+    await expect
+      .element(page.getByRole("status").getByText("Tasks are missing: The backend is down."))
+      .toBeVisible();
+  } finally {
+    backend.sessions = async () => [];
+  }
+});
+
+it("opens a session's subagent in the IDE from the header's agent picker", async () => {
+  await using ide = await openIde([parent, subagent]);
+  const { router } = ide;
 
   await page.getByText(parent.title, { exact: true }).first().click();
   await page.getByRole("button", { name: "Agent: Main agent" }).click();

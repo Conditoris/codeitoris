@@ -6,8 +6,16 @@ import type {
   WaitingView,
 } from "@conditoris/client/board";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
-import { isListedThreadLineage, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import {
+  filterNonRolledBackSubagentShells,
+  isSubagentShellActive,
+  partitionProjectionSubagents,
+} from "@t3tools/client-runtime/state/thread-subagents";
+import {
+  isListedThreadLineage,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
 
 import { SHARED_CODE } from "../serverProjects/serverName";
 import type { HeaderPick } from "./ContextHeader";
@@ -178,6 +186,31 @@ export function openedSession(
   if (!isLive(session) || !isListedThreadLineage(session.lineage)) return null;
   const key = inputs.threadKey(session);
   return { row: rows.find((row) => row.key === key) ?? sessionRow(session, inputs), thread };
+}
+
+/**
+ * The session's subagents, without those only a rolled-back run started, as the chat view
+ * leaves them out. With the session's projection not loaded yet, all of them.
+ */
+export function liveSubagents(
+  shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "subagents"> | null,
+): ReadonlyArray<OrchestrationV2ThreadShell> {
+  return filterNonRolledBackSubagentShells(
+    shells,
+    partitionProjectionSubagents(projection).rolledBackOnlyChildThreadIds,
+  );
+}
+
+/** The thread to show: the opened subagent while the session still has it, else the session's own. */
+export function shownThread(
+  opened: { readonly row: SessionRow; readonly thread: EnvironmentThreadShell },
+  subagents: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>,
+): EnvironmentThreadShell {
+  return opened.thread.id === opened.row.thread.id ||
+    subagents.some((shell) => shell.id === opened.thread.id)
+    ? opened.thread
+    : opened.row.thread;
 }
 
 export const subagentTitle = (shell: Pick<OrchestrationV2ThreadShell, "title">) =>

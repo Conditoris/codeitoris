@@ -2,6 +2,7 @@
 import type { AgentSessionView, TaskRowView } from "@conditoris/client/board";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { PanelsTopLeftIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -15,12 +16,18 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarInset, useSidebar } from "~/components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
-import { useDescendantSubagentShells, useProjects, useVisibleThreadShells } from "~/state/entities";
+import {
+  useDescendantSubagentShells,
+  useProjects,
+  useQuietThreadProjection,
+  useVisibleThreadShells,
+} from "~/state/entities";
 
 import { boardApi } from "../board/boardApi";
 import { useBoardStore } from "../board/boardStore";
@@ -41,11 +48,13 @@ import {
   agentPicks,
   findTaskIn,
   groupSessions,
+  liveSubagents,
   openedSession,
   type SessionGroup,
   type SessionRow,
   sessionRows,
   sessionsByThread,
+  shownThread,
   subagentTitle,
 } from "./sessionModel";
 import { Splitter } from "./Splitter";
@@ -106,20 +115,29 @@ interface WorkspaceProps {
   readonly task: TaskRowView | null;
   readonly network: string;
   readonly picks: ReturnType<typeof picksFrom>;
+  readonly subagents: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly drafts: ReactNode;
+  readonly loadNote: string | null;
 }
 
 /**
  * One thread's header, tree, open files and drawer. Keyed by thread, so tabs belong to it. A
  * subagent's thread shows its own folder and chat under the session that started it.
  */
-function SessionWorkspace({ row, thread, folder, task, network, picks, drafts }: WorkspaceProps) {
+function SessionWorkspace({
+  row,
+  thread,
+  folder,
+  task,
+  network,
+  picks,
+  subagents,
+  drafts,
+  loadNote,
+}: WorkspaceProps) {
   const navigate = useNavigate();
   const sidebar = useSidebar();
   const { layout, update, resize } = useIdeLayout();
-  const subagents = useDescendantSubagentShells(
-    scopeThreadRef(row.thread.environmentId, row.thread.id),
-  );
   const agent = thread.id === row.thread.id ? null : thread;
   const worktreeState = useWorktree(folder);
   const worktree = worktreeState.kind === "loaded" ? worktreeState.data : null;
@@ -236,6 +254,7 @@ function SessionWorkspace({ row, thread, folder, task, network, picks, drafts }:
           onRevealRepo={() => update({ treeOpen: true })}
           extra={
             <>
+              <LoadNote note={loadNote} />
               {row.ticket === null ? null : (
                 <Button
                   size="xs"
@@ -349,7 +368,27 @@ function SessionWorkspace({ row, thread, folder, task, network, picks, drafts }:
   );
 }
 
-function NoSession({ drafts }: { readonly drafts: ReactNode }) {
+/** Why tasks are missing, when the backend could not be read. */
+function LoadNote({ note }: { readonly note: string | null }) {
+  if (note === null) return null;
+  return (
+    <SharedTooltipTrigger
+      side="bottom"
+      label={note}
+      render={<span role="status" className="max-w-56 truncate text-xs text-muted-foreground" />}
+    >
+      {note}
+    </SharedTooltipTrigger>
+  );
+}
+
+function NoSession({
+  drafts,
+  loadNote,
+}: {
+  readonly drafts: ReactNode;
+  readonly loadNote: string | null;
+}) {
   return (
     <>
       <WorkspacePageHeader electron={isElectron} className="relative border-b bg-background">
@@ -358,6 +397,7 @@ function NoSession({ drafts }: { readonly drafts: ReactNode }) {
             <h1 className="truncate">IDE</h1>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
+        <LoadNote note={loadNote} />
       </WorkspacePageHeader>
       <div className="flex min-h-0 flex-1">
         {drafts}
@@ -439,14 +479,26 @@ function IdeContent() {
     />
   );
 
+  const loadNote =
+    signedIn && sessionsState.kind === "failed"
+      ? `Tasks are missing: ${sessionsState.message}`
+      : null;
+  const sessionRef =
+    opened === null ? null : scopeThreadRef(opened.row.thread.environmentId, opened.row.thread.id);
+  const subagents = liveSubagents(
+    useDescendantSubagentShells(sessionRef),
+    useQuietThreadProjection(sessionRef)?.projection ?? null,
+  );
+
   if (openDraft !== null) {
     return <DraftWorkspace key={openDraft.id} session={openDraft} drafts={drafts} />;
   }
-  if (opened === null) return <NoSession drafts={drafts} />;
+  if (opened === null) return <NoSession drafts={drafts} loadNote={loadNote} />;
 
-  const { row, thread } = opened;
+  const { row } = opened;
+  const thread = shownThread(opened, subagents);
   const folder = thread.worktreePath ?? projectRoots.get(projectKey(thread)) ?? null;
-  if (folder === null) return <NoSession drafts={drafts} />;
+  if (folder === null) return <NoSession drafts={drafts} loadNote={loadNote} />;
   const networkGroup = byNetwork.find((group) =>
     group.blocks.some((block) => block.rows.some((candidate) => candidate.key === row.key)),
   );
@@ -460,7 +512,9 @@ function IdeContent() {
       task={findTaskIn(board, row.backend?.taskId)}
       network={networkGroup?.label ?? inputs.projectTitle(row.thread)}
       picks={picksFrom(byNetwork, select)}
+      subagents={subagents}
       drafts={drafts}
+      loadNote={loadNote}
     />
   );
 }

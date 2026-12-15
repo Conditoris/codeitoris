@@ -4,12 +4,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   groupSessions,
+  liveSubagents,
   openedSession,
   type SessionInputs,
   sessionRows,
   sessionsByThread,
   agentPicks,
   sessionStates,
+  shownThread,
 } from "./sessionModel";
 
 const thread = (id: string, extra: Partial<EnvironmentThreadShell> = {}) =>
@@ -227,5 +229,37 @@ describe("agent picks", () => {
     expect(agentPicks(row, true, [], () => undefined).map((pick) => pick.label)).toEqual([
       "Main agent",
     ]);
+  });
+});
+
+describe("rolled-back subagents", () => {
+  const shells = [subagent("a1", "t1"), subagent("a2", "a1"), subagent("a3", "t1")] as never[];
+  const projection = {
+    runs: [
+      { id: "r1", status: "rolled_back" },
+      { id: "r2", status: "completed" },
+    ],
+    subagents: [
+      { runId: "r1", childThreadId: "a1" },
+      { runId: "r2", childThreadId: "a3" },
+    ],
+  } as never;
+  const ids = (list: ReadonlyArray<{ readonly id: string }>) => list.map((shell) => shell.id);
+
+  it("leaves out a subagent only a rolled-back run started, with the subagents under it", () => {
+    expect(ids(liveSubagents(shells, projection))).toEqual(["a3"]);
+  });
+
+  it("keeps every subagent until the session's projection loads", () => {
+    expect(ids(liveSubagents(shells, null))).toEqual(["a1", "a2", "a3"]);
+  });
+
+  it("shows the session's own thread in place of a rolled-back subagent", () => {
+    const shared = inputs([thread("t1"), subagent("a1", "t1"), subagent("a3", "t1")], [], null);
+    const rows = sessionRows(shared);
+    const live = liveSubagents(shells, projection);
+    expect(shownThread(openedSession(shared, rows, "env", "a1")!, live).id).toBe("t1");
+    expect(shownThread(openedSession(shared, rows, "env", "a3")!, live).id).toBe("a3");
+    expect(shownThread(openedSession(shared, rows, "env", "t1")!, live).id).toBe("t1");
   });
 });
