@@ -1,0 +1,85 @@
+import type { CodeitorisStatus } from "@conditoris/client/localApi";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type * as Context from "effect/Context";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import "../../index.css";
+import { AppRoot } from "~/AppRoot";
+// The drawer loads ChatView lazily, and its first transform takes several seconds.
+import "~/components/ChatView";
+import * as primaryAuth from "~/environments/primary/auth";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { getRouter } from "~/router";
+
+import {
+  installFakeEnvironment,
+  threadWithHistory,
+  type FakeDriver,
+} from "../../../test/fakeEnvironment";
+import { render } from "../../../test/render";
+
+const parent = threadWithHistory("ide-parent", 1);
+const subagent = {
+  ...threadWithHistory("ide-subagent", 1),
+  title: "Search the repo",
+  providerSubagentOf: parent.id,
+};
+
+vi.mock("~/environments/primary/auth", { spy: true });
+vi.mock(
+  "../../../../../packages/client-runtime/src/connection/driver.ts",
+  async (importOriginal) => {
+    const [actual, { fakeDriver }, Layer] = await Promise.all([
+      importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+      import("../../../test/fakeEnvironment"),
+      import("effect/Layer"),
+    ]);
+    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+  },
+);
+
+vi.mock(import("../board/boardApi"), async (original) => {
+  const actual = await original();
+  return { ...actual, boardApi: { ...actual.boardApi, sessions: async () => [] } };
+});
+
+import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+
+const signedIn = {
+  backendUrl: "https://backend.example.com",
+  account: { state: "signed-in", session: { member: { id: "m-you" } } },
+  reachability: { reachable: true, checkedAt: "2026-01-01T00:00:00.000Z" },
+  signIn: { phase: "idle" },
+} as unknown as CodeitorisStatus;
+
+it("opens a session's subagent in the IDE from the header's agent picker", async () => {
+  using _environment = installFakeEnvironment([parent, subagent]);
+  await page.viewport(1440, 900);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  using _auth = vi
+    .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
+    .mockResolvedValue({ status: "authenticated" });
+  useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/ide"] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+
+  await page.getByText(parent.title, { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agent: Main agent" }).click();
+  await page.getByRole("menuitem", { name: /Search the repo/ }).click();
+
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ thread: subagent.id }),
+  );
+  await expect
+    .element(page.getByRole("button", { name: `Session: ${parent.title}` }))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Agent: Search the repo" })).toBeVisible();
+  const drawer = page.getByRole("region", { name: "Session drawer" });
+  await expect.element(drawer.getByText(/Answer 0 for ide-subagent/).last()).toBeInTheDocument();
+});

@@ -27,7 +27,7 @@ export function useIdeKeymap(run: (action: IdeAction) => boolean) {
     if (isTypingTarget(event.target)) return false;
     const action = actionFor(event, isMacPlatform(navigator.platform));
     if (action === null) return false;
-    if (action === "focusEditor" && !inRegion(event.target, ["sessions", "tree"])) return false;
+    if (action === "focusEditor" && !inRegion(event.target, ["tree"])) return false;
     if (!run(action)) return false;
     event.preventDefault();
     event.stopPropagation();

@@ -333,8 +333,12 @@ second-confirmer waits join it once the backend has routes for them.
 
 ## IDE page
 
-The IDE page (`apps/web/src/conditoris/ide/`, route `apps/web/src/routes/_chat.ide.tsx`) patches
-no upstream file. The drawer mounts upstream's `ChatView` with `embedded` inside a
+The IDE page (`apps/web/src/conditoris/ide/`, route `apps/web/src/routes/_chat.ide.tsx`) has no
+sessions list of its own. It patches one upstream file: `apps/web/src/components/Sidebar.tsx`
+reads the IDE page's open thread through `useIdeThreadRef` (`apps/web/src/conditoris/ide/ideThread.ts`)
+to mark its row, and `navigateToThread` opens a picked thread on the IDE page while that page is
+showing. A subagent's thread opens under the session that started it, with the subagent's own
+folder and chat; the header's agent picker lists the session's subagents. The drawer mounts upstream's `ChatView` with `embedded` inside a
 `data-side-chat-pane` element, as upstream's side chat panel does, and upstream's
 `PersistentThreadTerminalDrawer` with the thread's terminal marked open in its store. The file
 tree is upstream's `@pierre/trees` model with upstream's directory listing, read through upstream's
@@ -361,7 +365,7 @@ never to keys typed into a field, the composer or a terminal. Where its keys col
 | Ctrl+F4        | Close Tab                | The browser closing its tab, which a page cannot block    | The page in the desktop app                      |
 | Alt+Left/Right | Select previous/next tab | The browser's back and forward                            | The page while two or more files are open        |
 | Alt+Home       | Jump to Navigation Bar   | The browser's home page                                   | The page                                         |
-| Escape         | Focus Editor             | Closing menus and dialogs                                 | Upstream, except in the session list and tree    |
+| Escape         | Focus Editor             | Closing menus and dialogs                                 | Upstream, except in the tree                     |
 | Ctrl+B         | Go to Declaration        | Upstream's sidebar toggle                                 | The code view while it has focus, else upstream  |
 | Ctrl+N         | Go to Class              | Upstream's new chat                                       | Upstream until the symbol index exists           |
 | Ctrl+Shift+F   | Find in Path             | Upstream's project search, which does the same            | Upstream                                         |

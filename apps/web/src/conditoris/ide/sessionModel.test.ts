@@ -1,16 +1,16 @@
 import type { AgentSessionView, BoardView, TaskRowView } from "@conditoris/client/board";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   groupSessions,
+  openedSession,
   type SessionInputs,
   sessionRows,
   sessionsByThread,
+  agentPicks,
   sessionStates,
-  teamTasks,
 } from "./sessionModel";
-import { unreadCount } from "./useUnread";
 
 const thread = (id: string, extra: Partial<EnvironmentThreadShell> = {}) =>
   ({
@@ -73,7 +73,6 @@ const inputs = (
   projectTitle: () => "Local project",
   sessions: sessionsByThread(sessions),
   board,
-  unread: () => 0,
 });
 
 describe("session states", () => {
@@ -106,7 +105,7 @@ describe("session states", () => {
   });
 });
 
-describe("session list", () => {
+describe("session rows", () => {
   it("leaves side chats, subagents and archived threads out", () => {
     const rows = sessionRows(
       inputs(
@@ -129,87 +128,104 @@ describe("session list", () => {
     expect(rows.map((row) => row.thread.id)).toEqual(["t1"]);
   });
 
-  it("groups sessions by network under their tasks, counting teammates' sessions", () => {
-    const board: BoardView = {
-      waiting: [],
-      mine: [
-        task("k1", {
-          sessions: [
-            {
-              id: "s1",
-              memberId: "me",
-              memberName: "Ada",
-              device: "d",
-              status: "working",
-              repos: [],
-              lastSeenAt: "",
-              claims: [],
-            },
-            {
-              id: "s9",
-              memberId: "bo",
-              memberName: "Bo",
-              device: "d",
-              status: "working",
-              repos: [],
-              lastSeenAt: "",
-              claims: [],
-            },
-          ],
-        }),
-      ],
-      team: [],
-    };
+  it("groups sessions by network under their tasks", () => {
+    const board: BoardView = { waiting: [], mine: [task("k1")], team: [] };
     const shared = inputs(
       [thread("t1"), thread("t2")],
       [session("s1", "t1", { taskId: "k1" })],
       board,
     );
-    const groups = groupSessions(sessionRows(shared), shared, "network", "me");
+    const groups = groupSessions(sessionRows(shared), shared);
     expect(groups.map((group) => group.label)).toEqual(["Alpha", "Local project"]);
     expect(groups[0]!.blocks[0]!.task?.id).toBe("k1");
-    expect(groups[0]!.blocks[0]!.teammateSessions).toBe(1);
+  });
+});
+
+const subagent = (id: string, parent: string, extra: Partial<EnvironmentThreadShell> = {}) =>
+  thread(id, {
+    lineage: { parentThreadId: parent, relationshipToParent: "subagent", rootThreadId: "t1" },
+    ...extra,
+  } as Partial<EnvironmentThreadShell>);
+
+describe("opened session", () => {
+  it("opens a session on its own thread", () => {
+    const shared = inputs([thread("t1")], [], null);
+    const opened = openedSession(shared, sessionRows(shared), "env", "t1");
+    expect(opened?.row.thread.id).toBe("t1");
+    expect(opened?.thread.id).toBe("t1");
   });
 
-  it("orders status groups by urgency", () => {
-    const shared = inputs([thread("t1"), thread("t2", { hasPendingApprovals: true })], [], null);
-    const groups = groupSessions(sessionRows(shared), shared, "status", null);
-    expect(groups.map((group) => group.label)).toEqual(["Waiting on you", "Idle"]);
+  it("opens a nested subagent under the session that started it", () => {
+    const shared = inputs([thread("t1"), subagent("a1", "t1"), subagent("a2", "a1")], [], null);
+    const opened = openedSession(shared, sessionRows(shared), "env", "a2");
+    expect(opened?.row.thread.id).toBe("t1");
+    expect(opened?.thread.id).toBe("a2");
   });
 
-  it("lists teammates' active tasks the member does not own", () => {
-    const board: BoardView = {
-      waiting: [],
-      mine: [],
-      team: [
-        {
-          owner: member("bo", "Bo"),
-          tasks: [
-            task("k2", { mine: false, owner: member("bo", "Bo") }),
-            task("k3", { mine: false, status: "done", owner: member("bo", "Bo") }),
-          ],
-        },
+  it("opens a session the pickers leave out", () => {
+    const old = Array.from({ length: 31 }, (_, index) =>
+      thread(`n${index}`, { updatedAt: `2026-12-10T10:${String(index).padStart(2, "0")}:00Z` }),
+    );
+    const shared = inputs([thread("t1"), ...old], [], null);
+    const rows = sessionRows(shared);
+    expect(rows.some((row) => row.thread.id === "t1")).toBe(false);
+    expect(openedSession(shared, rows, "env", "t1")?.row.thread.id).toBe("t1");
+  });
+
+  it("opens nothing for an archived thread or a subagent whose session is gone", () => {
+    const shared = inputs(
+      [thread("old", { archivedAt: "2026-12-01T00:00:00Z" }), subagent("a1", "missing")],
+      [],
+      null,
+    );
+    const rows = sessionRows(shared);
+    expect(openedSession(shared, rows, "env", "old")).toBeNull();
+    expect(openedSession(shared, rows, "env", "a1")).toBeNull();
+    expect(openedSession(shared, rows, "env", undefined)).toBeNull();
+  });
+});
+
+describe("agent picks", () => {
+  const shared = inputs([thread("t1", { worktreePath: "/wt/parent" })], [], null);
+  const row = sessionRows(shared)[0]!;
+  const shell = (id: string, status: string, worktreePath: string | null) => ({
+    id: id as never,
+    title: id === "a3" ? " " : `Agent ${id}`,
+    status: status as never,
+    activityRunStatus: null,
+    worktreePath,
+  });
+
+  it("offers nothing for a session that never started a subagent", () => {
+    expect(agentPicks(row, false, [], () => undefined)).toEqual([]);
+  });
+
+  it("offers the main agent and each subagent, saying which works and where", () => {
+    const open = vi.fn();
+    const picks = agentPicks(
+      row,
+      false,
+      [
+        shell("a1", "running", "/wt/parent"),
+        shell("a2", "idle", "/wt/child"),
+        shell("a3", "idle", null),
       ],
-    };
-    expect(teamTasks(board).map((row) => row.id)).toEqual(["k2"]);
+      open,
+    );
+    expect(picks.map((pick) => [pick.label, pick.detail])).toEqual([
+      ["Main agent", undefined],
+      ["Agent a1", "Working"],
+      ["Agent a2", "Idle, own checkout"],
+      ["Untitled subagent", "Idle"],
+    ]);
+    picks[2]!.onPick();
+    picks[0]!.onPick();
+    expect(open.mock.calls).toEqual([["a2"], ["t1"]]);
   });
 
-  it("counts teammates' messages since the member last opened the session", () => {
-    const message = (id: string, sentAt: string, from = "s9") => ({
-      id,
-      from: "Bo",
-      fromSessionId: from,
-      toSessionId: "s1",
-      kind: "note",
-      text: "",
-      sentAt,
-    });
-    const messages = [
-      message("m1", "2026-12-09T09:00:00Z"),
-      message("m2", "2026-12-09T11:00:00Z"),
-      message("m3", "2026-12-09T11:00:00Z", "s1"),
-    ];
-    expect(unreadCount(messages, "s1", "2026-12-09T10:00:00Z")).toBe(1);
-    expect(unreadCount(messages, "s1", undefined)).toBe(2);
+  it("keeps the way back to the main agent while a subagent shows", () => {
+    expect(agentPicks(row, true, [], () => undefined).map((pick) => pick.label)).toEqual([
+      "Main agent",
+    ]);
   });
 });

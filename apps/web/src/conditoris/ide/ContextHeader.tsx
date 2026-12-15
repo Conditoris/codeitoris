@@ -74,9 +74,10 @@ const Separator = () => (
 );
 
 /**
- * Network, task, session, repository, branch and file, always on screen. Network, task and
- * session open pickers, repository and branch reveal the repository in the tree, and the file
- * opens a picker of the open tabs. The ticket and pull request sit beside it.
+ * Network, task, session, repository, branch and file, always on screen. A session with
+ * subagents also names the agent whose work shows. Network, task, session and agent open
+ * pickers, repository and branch reveal the repository in the tree, and the file opens a picker
+ * of the open tabs. The ticket and pull request sit beside it.
  */
 export function ContextHeader({
   ref,
@@ -88,6 +89,8 @@ export function ContextHeader({
   networkPicks,
   taskPicks,
   sessionPicks,
+  agent,
+  agentPicks,
   filePicks,
   onRevealRepo,
   extra,
@@ -101,6 +104,10 @@ export function ContextHeader({
   readonly networkPicks: ReadonlyArray<HeaderPick>;
   readonly taskPicks: ReadonlyArray<HeaderPick>;
   readonly sessionPicks: ReadonlyArray<HeaderPick>;
+  /** The subagent whose work shows, or null for the session itself. */
+  readonly agent: string | null;
+  /** The session and its subagents. Empty when it has none. */
+  readonly agentPicks: ReadonlyArray<HeaderPick>;
   readonly filePicks: ReadonlyArray<HeaderPick>;
   readonly onRevealRepo: (path: string) => void;
   readonly extra: ReactNode;
@@ -116,6 +123,12 @@ export function ContextHeader({
           <Segment title="Task" label={task?.title ?? "No task"} picks={taskPicks} />
           <Separator />
           <Segment title="Session" label={session.title} picks={sessionPicks} />
+          {agentPicks.length === 0 ? null : (
+            <>
+              <Separator />
+              <Segment title="Agent" label={agent ?? "Main agent"} picks={agentPicks} />
+            </>
+          )}
           {repo === null || repoName === null ? null : (
             <>
               <Separator />

@@ -32,7 +32,10 @@ export function OtherMachineDrafts({
 }) {
   if (sessions.length === 0) return null;
   return (
-    <section aria-label="Review drafts from your other machines" className="shrink-0 border-t py-2">
+    <section
+      aria-label="Review drafts from your other machines"
+      className="flex min-h-0 w-72 shrink-0 flex-col overflow-y-auto py-2"
+    >
       <h2 className="px-3 pb-1 text-xs font-medium text-muted-foreground">
         Review drafts from your other machines
       </h2>
