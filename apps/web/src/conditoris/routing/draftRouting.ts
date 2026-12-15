@@ -27,7 +27,7 @@ import { useRoutingStore } from "./routingStore";
 /** What the start screen knows that routing needs, registered while it shows the draft. */
 export interface RoutingContext {
   readonly servers: ReadonlyArray<ProjectView>;
-  readonly newProjectsRoot: string | null;
+  readonly serverProjectsRoot: string | null;
   readonly setUp:
     | ((
         server: ProjectView,
@@ -100,7 +100,7 @@ async function placeHere(to: Destination, context: RoutingContext) {
     projects: readProjects(),
     folderRepos,
     taskThreads,
-    newProjectsRoot: context.newProjectsRoot,
+    serverProjectsRoot: context.serverProjectsRoot,
   });
 }
 

@@ -4,10 +4,12 @@ import type { RouteProjectView, RouteTaskView, RouteView } from "@conditoris/cli
 import type { FolderRepoView } from "@conditoris/client/tickets";
 
 import {
+  isInside,
   type LocalProject,
   repoFolders,
   serverProjectFor,
 } from "../serverProjects/serverProjectsModel";
+import { serverDisplayName } from "../serverProjects/serverName";
 
 /** A server project as the start screen names it. */
 export interface RouteTarget {
@@ -43,7 +45,7 @@ export type RouteStep =
 
 const targetOf = (project: RouteProjectView): RouteTarget => ({
   slug: project.slug,
-  displayName: project.name,
+  displayName: serverDisplayName(project.slug, project.name),
 });
 
 /** The repositories the backend matched that `slug` owns, each once. */
@@ -73,7 +75,12 @@ export function routeStep(view: RouteView): RouteStep {
     const named = [view.project, ...view.choices].find((entry) => entry.slug === found.project);
     return {
       project:
-        named === undefined ? { slug: found.project, displayName: found.project } : targetOf(named),
+        named === undefined
+          ? {
+              slug: found.project,
+              displayName: serverDisplayName(found.project, found.project),
+            }
+          : targetOf(named),
       repos: found.repos,
       taskId: found.id,
     };
@@ -128,7 +135,7 @@ export type Placement<P> =
       readonly kind: "needs-setup";
       readonly server: ProjectView;
       readonly repos: ReadonlyArray<string>;
-      /** Every missing repository is checked out elsewhere here, so setup only adds folders. */
+      /** Every missing repository is checked out under the root, so setup only adds folders. */
       readonly cloneless: boolean;
     }
   /** The catalogue the member can see has no such project. */
@@ -145,7 +152,7 @@ export function placeOnMachine<P extends LocalProject>(
     readonly projects: ReadonlyArray<P>;
     readonly folderRepos: ReadonlyArray<FolderRepoView>;
     readonly taskThreads: ReadonlyArray<TaskThread<P>>;
-    readonly newProjectsRoot: string | null;
+    readonly serverProjectsRoot: string | null;
   },
 ): Placement<P> {
   const existing =
@@ -163,12 +170,19 @@ export function placeOnMachine<P extends LocalProject>(
   }
   const server = local.servers.find((candidate) => candidate.slug === to.project.slug);
   if (server === undefined) return { kind: "unknown", name: to.project.displayName };
-  const project = serverProjectFor(server, local.projects, local.newProjectsRoot);
-  if (project === null) return { kind: "needs-setup", server, repos: to.repos, cloneless: false };
-  const folders = repoFolders(project, local.folderRepos);
+  const root = local.serverProjectsRoot;
+  const project = serverProjectFor(server, local.projects, root);
+  if (project === null || root === null) {
+    return { kind: "needs-setup", server, repos: to.repos, cloneless: false };
+  }
+  const folders = repoFolders(project, local.folderRepos, root);
   const paths = to.repos.map((repo) => folders.get(repo.toLowerCase()));
   if (paths.some((path) => path === undefined)) {
-    const checkedOut = new Set(local.folderRepos.map((entry) => entry.name.toLowerCase()));
+    const checkedOut = new Set(
+      local.folderRepos
+        .filter((entry) => isInside(entry.folder, root))
+        .map((entry) => entry.name.toLowerCase()),
+    );
     const cloneless = to.repos.every(
       (repo) => folders.has(repo.toLowerCase()) || checkedOut.has(repo.toLowerCase()),
     );

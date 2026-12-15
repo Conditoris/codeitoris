@@ -9,7 +9,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { placeOnMachine, routeStep } from "./routeModel";
 
-const GLOBAL = { slug: "global", displayName: "Global" };
+// The backend names it "Global"; routing shows "Shared code".
+const GLOBAL = { slug: "global", displayName: "Shared code" };
 const ALPHA = { slug: "alpha", displayName: "Alpha" };
 
 const routed = (slug: string, name: string): RouteProjectView => ({
@@ -146,7 +147,7 @@ describe("routeStep", () => {
     ).toEqual({ kind: "refuse", message: "You need develop on Alpha to start work there." });
     expect(routeStep(view({ action: "no-access" }))).toEqual({
       kind: "refuse",
-      message: "Your account can't start work in Global.",
+      message: "Your account can't start work in Shared code.",
     });
   });
 
@@ -174,19 +175,19 @@ describe("placeOnMachine", () => {
     repositoryIdentity: null,
     trackedFolders: [
       { path: "/projects/Global/claims", name: "claims", discovered: true },
-      { path: "/code/core", name: "core" },
+      { path: "/projects/Global/core", name: "core" },
     ],
   };
   const folderRepos = [
     { folder: "/projects/Global/claims", name: "acme/claims" },
-    { folder: "/code/core", name: "acme/core" },
+    { folder: "/projects/Global/core", name: "acme/core" },
   ];
   const local = {
     servers,
     projects: [globalProject],
     folderRepos,
     taskThreads: [],
-    newProjectsRoot: "/projects",
+    serverProjectsRoot: "/projects",
   };
 
   it("gives a new task worktrees for its repositories in the server project", () => {
@@ -196,7 +197,7 @@ describe("placeOnMachine", () => {
       kind: "ready",
       project: globalProject,
       worktreePath: null,
-      repositories: ["/projects/Global/claims", "/code/core"],
+      repositories: ["/projects/Global/claims", "/projects/Global/core"],
       taskId: null,
     });
   });
@@ -279,6 +280,46 @@ describe("placeOnMachine", () => {
       kind: "ready",
       repositories: ["/projects/Global/claims", "/projects/Alpha/alpha-core"],
     });
+  });
+
+  it("asks before setup when the only checkout is the person's own, outside the root", () => {
+    const own = {
+      ...local,
+      folderRepos: [...folderRepos, { folder: "/code/shops", name: "acme/shops" }],
+    };
+    expect(
+      placeOnMachine({ project: GLOBAL, repos: ["acme/claims", "acme/shops"], taskId: null }, own),
+    ).toMatchObject({ kind: "needs-setup", cloneless: false });
+  });
+
+  it("never makes worktrees from a folder the project tracks outside the root", () => {
+    const tracksOwn = {
+      ...globalProject,
+      trackedFolders: [
+        { path: "/projects/Global/claims", name: "claims", discovered: true },
+        { path: "/code/core", name: "core" },
+      ],
+    };
+    expect(
+      placeOnMachine(
+        { project: GLOBAL, repos: ["acme/claims", "acme/core"], taskId: null },
+        {
+          ...local,
+          projects: [tracksOwn],
+          folderRepos: [folderRepos[0]!, { folder: "/code/core", name: "acme/core" }],
+        },
+      ),
+    ).toMatchObject({ kind: "needs-setup", cloneless: false });
+  });
+
+  it("never places work in a same-named project outside the root", () => {
+    const own = { ...globalProject, workspaceRoot: "/code/Global" };
+    expect(
+      placeOnMachine(
+        { project: GLOBAL, repos: ["acme/claims"], taskId: null },
+        { ...local, projects: [own] },
+      ),
+    ).toMatchObject({ kind: "needs-setup", cloneless: false });
   });
 
   it("refuses a project the member's catalogue does not list", () => {

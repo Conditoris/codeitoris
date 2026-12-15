@@ -8,8 +8,10 @@ import {
 import * as Schema from "effect/Schema";
 
 import { callBackend, decodeWith } from "./codeitorisApi";
+import { serverDisplayName } from "./serverProjects/serverName";
 
 const GLOBAL = "global";
+
 const RANK: Record<Capability, number> = { view: 1, develop: 2, deploy: 3, admin: 4 };
 
 /**
@@ -79,7 +81,13 @@ export function skillScopeLabel(scope: string): string {
 }
 
 const decodeNetworks = decodeWith(Schema.decodeUnknownSync(Schema.Array(NetworkView)));
-const decodeProjects = decodeWith(Schema.decodeUnknownSync(Schema.Array(ProjectView)));
+const decodeProjectList = Schema.decodeUnknownSync(Schema.Array(ProjectView));
+const decodeProjects = decodeWith((json) =>
+  decodeProjectList(json).map((project) => ({
+    ...project,
+    displayName: serverDisplayName(project.slug, project.displayName),
+  })),
+);
 
 /** The catalogue's projects, with the repositories each owns. */
 export const loadCatalogProjects = () => callBackend("GET", "/catalog/projects", decodeProjects);

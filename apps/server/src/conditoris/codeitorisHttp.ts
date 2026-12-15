@@ -4,6 +4,7 @@ import {
   CodeitorisStatus,
   LOCAL_API_PREFIX,
   LOCAL_PROXY_PREFIX,
+  ServerProjectsRoot,
   SetBackendRequest,
   SignInReturn,
   SignInReturnAddress,
@@ -47,6 +48,7 @@ import { git } from "./backendSessionOpen.ts";
 import { type CodeIntel, CodeIntelService } from "./codeIntel/codeIntel.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 import { makeFolderRepos } from "./folderRepos.ts";
+import { makeServerProjectsRoot } from "./serverProjectsRoot.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
 import { placeFile, type ReviewCache, ReviewCacheService } from "./reviewOriginals.ts";
 import { isInsideAny, worktreeView } from "./worktreeChanges.ts";
@@ -475,6 +477,14 @@ const folderReposRoute = (
     }),
   );
 
+const serverProjectsRootRoute = (root: Effect.Effect<string | null>) =>
+  route(
+    "GET",
+    "/server-projects/root",
+    AuthOrchestrationReadScope,
+    Effect.flatMap(root, (value) => json(ServerProjectsRoot, { root: value })),
+  );
+
 /** Puts a new thread's session on a task when it opens. See `threadTasks.ts`. */
 const threadTaskRoute = (connection: CodeitorisConnection["Service"]) =>
   route(
@@ -754,6 +764,7 @@ export const routes = Layer.unwrap(
     const diskContext = yield* Effect.context<Effect.Services<ReturnType<LocalRepos>>>();
     const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
     const isManagedWorktreePath = yield* managedWorktreeCheck;
+    const serverProjectsRoot = yield* makeServerProjectsRoot;
     const { cache } = yield* ReviewCacheService;
     const { codeIntel } = yield* CodeIntelService;
     return Layer.mergeAll(
@@ -766,6 +777,7 @@ export const routes = Layer.unwrap(
       signOutRoute,
       skillDiskRoute(makeLocalRepos(), diskContext, projects),
       folderReposRoute(makeFolderRepos(), diskContext, projects),
+      serverProjectsRootRoute(serverProjectsRoot),
       threadTaskRoute(connection),
       worktreeRoute(diskContext, projects, isManagedWorktreePath),
       reviewPlaceRoute(cache, diskContext, projects, isManagedWorktreePath),

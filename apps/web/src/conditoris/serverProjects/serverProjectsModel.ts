@@ -2,12 +2,11 @@ import type { ProjectView } from "@conditoris/client/memory";
 import type { FolderRepoView } from "@conditoris/client/tickets";
 import type { RepositoryIdentity } from "@t3tools/contracts";
 
-import { repoName } from "../ask/askModel";
-
 /**
  * A server project is the global project or one network's, as the backend's catalogue lists them.
  * On this machine it is one folder that holds its repositories: upstream's multi-repo project,
- * titled with the server's name.
+ * titled with the server's name. Every such folder sits under one root the server names, and
+ * nothing outside it is reused, so the person's own checkouts stay theirs.
  */
 
 export interface LocalProject {
@@ -15,7 +14,12 @@ export interface LocalProject {
   readonly workspaceRoot: string;
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
   readonly trackedFolders?:
-    | ReadonlyArray<{ readonly path: string; readonly name: string }>
+    | ReadonlyArray<{
+        readonly path: string;
+        readonly name: string;
+        /** Found inside the project folder by the server rather than added. */
+        readonly discovered?: boolean | undefined;
+      }>
     | undefined;
   readonly archivedAt?: string | null | undefined;
   readonly isScratch?: true;
@@ -28,11 +32,15 @@ const isFolderProject = (project: LocalProject) => project.repositoryIdentity ==
 
 const trimSlash = (path: string) => path.replace(/[\\/]+$/, "");
 const sameFolder = (a: string, b: string) => lower(trimSlash(a)) === lower(trimSlash(b));
-const isInside = (folder: string, root: string) => {
+/** Whether `folder` is strictly below `root`. */
+export const isInside = (folder: string, root: string) => {
   const base = lower(trimSlash(root));
   const candidate = lower(folder);
   return candidate.startsWith(`${base}/`) || candidate.startsWith(`${base}\\`);
 };
+
+/** `name` of an `owner/name` repository. */
+export const shortRepoName = (repo: string) => repo.split("/").at(-1) ?? repo;
 
 /** `root` joined with `name`, with the separator `root` already uses. */
 function joinFolder(root: string, name: string): string {
@@ -41,46 +49,44 @@ function joinFolder(root: string, name: string): string {
 }
 
 /** The folder a server project gets when this machine sets it up. */
-export const serverFolder = (newProjectsRoot: string, server: ProjectView) =>
-  joinFolder(newProjectsRoot, server.displayName);
+export const serverFolder = (root: string, server: ProjectView) =>
+  joinFolder(root, server.displayName);
 
 /**
- * The local project that is `server`: a folder project with the server's name, or the one in the
- * folder setup would use. Renaming it in the app breaks the name match; setup then finds it again
- * by its folder.
+ * The local project under `root` that is `server`: a folder project with the server's name, or
+ * the one in the folder setup would use. Renaming it in the app breaks the name match; setup then
+ * finds it again by its folder.
  */
 export function serverProjectFor<P extends LocalProject>(
   server: ProjectView,
   projects: ReadonlyArray<P>,
-  newProjectsRoot: string | null,
+  root: string | null,
 ): P | null {
-  const live = projects.filter((project) => isLive(project) && isFolderProject(project));
+  if (root === null) return null;
+  const live = projects.filter(
+    (project) =>
+      isLive(project) && isFolderProject(project) && isInside(project.workspaceRoot, root),
+  );
   return (
     live.find((project) => lower(project.title) === lower(server.displayName)) ??
-    (newProjectsRoot === null
-      ? undefined
-      : live.find((project) =>
-          sameFolder(project.workspaceRoot, serverFolder(newProjectsRoot, server)),
-        )) ??
+    live.find((project) => sameFolder(project.workspaceRoot, serverFolder(root, server))) ??
     null
   );
 }
 
-/** The server whose name `project` carries, for headings and pickers. */
-function serverOfProject(
-  project: LocalProject,
-  servers: ReadonlyArray<ProjectView>,
-): ProjectView | null {
-  if (!isFolderProject(project)) return null;
-  return servers.find((server) => lower(server.displayName) === lower(project.title)) ?? null;
-}
-
-/** Where `project` holds each repository, by lower-case `owner/name`. */
+/**
+ * Where `project` holds each repository under `root`, by lower-case `owner/name`. A folder it
+ * tracks outside `root` is the person's own and never counts.
+ */
 export function repoFolders(
   project: LocalProject,
   folderRepos: ReadonlyArray<FolderRepoView>,
+  root: string,
 ): ReadonlyMap<string, string> {
-  const folders = [project.workspaceRoot, ...(project.trackedFolders ?? []).map((f) => f.path)];
+  const folders = [
+    project.workspaceRoot,
+    ...(project.trackedFolders ?? []).map((f) => f.path),
+  ].filter((folder) => isInside(folder, root));
   const found = new Map<string, string>();
   for (const folder of folders) {
     const entry = folderRepos.find((candidate) => sameFolder(candidate.folder, folder));
@@ -94,27 +100,36 @@ export interface SetupPlan {
   readonly folder: string;
   /** Repositories the project already holds. */
   readonly present: ReadonlyArray<string>;
-  /** Checkouts elsewhere on this machine the project tracks instead of cloning again. */
+  /** Checkouts elsewhere under the root the project tracks instead of cloning again. */
   readonly track: ReadonlyArray<{ readonly repo: string; readonly path: string }>;
   /** Checkouts already in the folder that the server has not listed yet; a rescan picks them up. */
   readonly found: ReadonlyArray<string>;
+  /** Folders the project tracks outside the root, which setup stops tracking. */
+  readonly untrack: ReadonlyArray<string>;
   /** Repositories to clone into the folder, with where each goes. */
   readonly clone: ReadonlyArray<{ readonly repo: string; readonly path: string }>;
 }
 
 /**
  * What setting up `server` with `repos` takes: repositories already in the project stay, a
- * checkout anywhere else on this machine is tracked where it is, and only the rest are cloned.
+ * checkout elsewhere under `root` is tracked where it is, and the rest are cloned. Checkouts
+ * outside `root` are the person's own and never used.
  */
 export function planSetup(input: {
   readonly server: ProjectView;
   readonly repos: ReadonlyArray<string>;
   readonly existing: LocalProject | null;
   readonly folderRepos: ReadonlyArray<FolderRepoView>;
-  readonly newProjectsRoot: string;
+  readonly root: string;
 }): SetupPlan {
-  const folder = input.existing?.workspaceRoot ?? serverFolder(input.newProjectsRoot, input.server);
-  const held = input.existing === null ? new Map() : repoFolders(input.existing, input.folderRepos);
+  const folder = input.existing?.workspaceRoot ?? serverFolder(input.root, input.server);
+  const held =
+    input.existing === null
+      ? new Map()
+      : repoFolders(input.existing, input.folderRepos, input.root);
+  const untrack = (input.existing?.trackedFolders ?? [])
+    .map((tracked) => tracked.path)
+    .filter((path) => !isInside(path, input.root));
   const present: string[] = [];
   const track: Array<{ repo: string; path: string }> = [];
   const clone: Array<{ repo: string; path: string }> = [];
@@ -134,7 +149,7 @@ export function planSetup(input: {
       found.push(inside.folder);
       continue;
     }
-    const elsewhere = checkouts[0];
+    const elsewhere = checkouts.find((entry) => isInside(entry.folder, input.root));
     if (elsewhere !== undefined) {
       track.push({ repo, path: elsewhere.folder });
       continue;
@@ -145,34 +160,5 @@ export function planSetup(input: {
     shortNames.add(lower(short));
     clone.push({ repo, path: joinFolder(folder, short) });
   }
-  return { folder, present, track, found, clone };
-}
-
-export interface LegacyProject<P> {
-  readonly project: P;
-  readonly server: ProjectView;
-}
-
-/**
- * Projects added as a single repository that belongs to a server project, for the offer to move
- * each into it.
- */
-export function legacyProjects<P extends LocalProject>(
-  projects: ReadonlyArray<P>,
-  servers: ReadonlyArray<ProjectView>,
-  folderRepos: ReadonlyArray<FolderRepoView>,
-): ReadonlyArray<LegacyProject<P>> {
-  const owners = new Map<string, ProjectView>();
-  for (const server of servers) {
-    for (const repo of server.repos) owners.set(lower(repo.name), server);
-  }
-  return projects.flatMap((project) => {
-    if (!isLive(project) || serverOfProject(project, servers) !== null) return [];
-    const name =
-      (project.repositoryIdentity == null ? null : repoName(project.repositoryIdentity)) ??
-      folderRepos.find((entry) => sameFolder(entry.folder, project.workspaceRoot))?.name ??
-      null;
-    const server = name === null ? undefined : owners.get(lower(name));
-    return server === undefined ? [] : [{ project, server }];
-  });
+  return { folder, present, track, found, clone, untrack };
 }

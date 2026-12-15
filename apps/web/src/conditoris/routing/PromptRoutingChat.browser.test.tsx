@@ -86,6 +86,7 @@ vi.mock(import("../codeitorisApi"), async (original) => {
     codeitorisApi: {
       ...actual.codeitorisApi,
       folderRepos: async () => FOLDERS.map(({ path, repo }) => ({ folder: path, name: repo })),
+      serverProjectsRoot: async () => "/workspace",
     },
   };
 });

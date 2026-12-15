@@ -78,6 +78,13 @@ export const CodeitorisStatus = Schema.Struct({
 export type CodeitorisStatus = typeof CodeitorisStatus.Type;
 
 /**
+ * The folder server projects are set up in, inside the worktree folder from settings. Null when
+ * that setting names no folder this machine can use.
+ */
+export const ServerProjectsRoot = Schema.Struct({ root: Schema.NullOr(Schema.String) });
+export type ServerProjectsRoot = typeof ServerProjectsRoot.Type;
+
+/**
  * The desktop app's sign-in handoff, for an environment server on another machine. The desktop
  * listens for the browser on the person's machine and passes the server only what the exchange
  * needs: the address the browser returned to, the attempt's state and the code. The PKCE verifier

@@ -85,7 +85,7 @@ export function ServerHeroHeading({
   );
   const readContext = useStableCallback(() => ({
     servers,
-    newProjectsRoot: setup?.newProjectsRoot ?? null,
+    serverProjectsRoot: setup?.root ?? null,
     setUp: setup?.setUp ?? null,
   }));
 
