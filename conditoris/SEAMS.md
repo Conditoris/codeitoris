@@ -334,11 +334,25 @@ second-confirmer waits join it once the backend has routes for them.
 ## IDE page
 
 The IDE page (`apps/web/src/conditoris/ide/`, route `apps/web/src/routes/_chat.ide.tsx`) has no
-sessions list of its own. It patches one upstream file: `apps/web/src/components/Sidebar.tsx`
-reads the IDE page's open thread through `useIdeThreadRef` (`apps/web/src/conditoris/ide/ideThread.ts`)
-to mark its row, and `navigateToThread` opens a picked thread on the IDE page while that page is
-showing. A subagent's thread opens under the session that started it, with the subagent's own
-folder and chat; the header's agent picker lists the session's subagents. The drawer mounts upstream's `ChatView` with `embedded` inside a
+sessions list of its own. `apps/web/src/components/Sidebar.tsx` reads the IDE page's open
+thread through `useIdeThreadRef` (`apps/web/src/conditoris/ide/ideThread.ts`) to mark its row,
+and `navigateToThread` opens a picked thread on the IDE page while that page is showing.
+
+Sessions open on the IDE page by default, wherever they are opened from: the sidebar, a
+notification, the command palette, a link. Every one of those navigates to upstream's chat thread
+route, so that route sends the thread on. A setting on the Codeitoris page keeps sessions in the
+chat view instead, and the IDE header's "Chat view" button opens one there with history state
+that the route leaves alone.
+
+| File                                                     | Why                                                                     | Patch                                                                                                                                                                                                                                               |
+| -------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/routes/_chat.$environmentId.$threadId.tsx` | Upstream opens a session from dozens of places, all through this route. | Adds `beforeLoad: openThreadInIde` (`apps/web/src/conditoris/ide/sessionView.ts`), which redirects to the IDE page unless the person chose the chat view, asked for it, is on a phone-sized screen, or just sent the draft that became this thread. |
+
+The IDE lists the open session's agents above its files, from the overview upstream's subagents
+panel reads. A subagent's thread opens under the session that started it, with the subagent's
+own folder and chat. A subagent the provider ran without a thread shows its prompt, progress and
+result in place of the files. The shell leaves idle subagents out, so the page loads the open
+thread's family through upstream's `useOpenThreadFamily`. The drawer mounts upstream's `ChatView` with `embedded` inside a
 `data-side-chat-pane` element, as upstream's side chat panel does, and upstream's
 `PersistentThreadTerminalDrawer` with the thread's terminal marked open in its store. The file
 tree is upstream's `@pierre/trees` model with upstream's directory listing, read through upstream's
@@ -350,8 +364,8 @@ The change markers come from the environment server's `GET /api/conditoris/workt
 the session's folder. It answers only for a project's folders and the worktrees this server made. Only the primary environment's server answers it, so sessions in WSL or a
 remote environment show their files without markers.
 
-The app opens on the IDE page once per run when it starts on `/`, unless the person turns that off
-on the Codeitoris page. A render failure on the IDE page switches to the chat view.
+The app also opens on the IDE page once per run when it starts on `/`, under the same setting. A
+render failure on the IDE page switches to the chat view.
 
 IntelliJ's keymap applies inside the IDE page only, by physical key so Option on macOS works, and
 never to keys typed into a field, the composer or a terminal. Where its keys collide, `IDE_KEYMAP` in

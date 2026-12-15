@@ -50,10 +50,17 @@ export function GoToFileDialog({
       : search.entries.filter((entry) => entry.kind === "file").map((entry) => entry.path);
   const index = Math.min(highlighted, Math.max(0, results.length - 1));
 
+  // A closed dialog forgets its query, so it opens on the recent files again.
+  const setOpen = (next: boolean) => {
+    if (!next) {
+      setQuery("");
+      setHighlighted(0);
+    }
+    onOpenChange(next);
+  };
   const pick = (path: string) => {
     onPick(path);
-    onOpenChange(false);
-    setQuery("");
+    setOpen(false);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -68,7 +75,7 @@ export function GoToFileDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogPopup className="max-w-xl" initialFocus={inputRef}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

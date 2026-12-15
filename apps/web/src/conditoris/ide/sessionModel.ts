@@ -6,19 +6,9 @@ import type {
   WaitingView,
 } from "@conditoris/client/board";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  filterNonRolledBackSubagentShells,
-  isSubagentShellActive,
-  partitionProjectionSubagents,
-} from "@t3tools/client-runtime/state/thread-subagents";
-import {
-  isListedThreadLineage,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+import { isListedThreadLineage } from "@t3tools/contracts";
 
 import { SHARED_CODE } from "../serverProjects/serverName";
-import type { HeaderPick } from "./ContextHeader";
 
 /** What a session can say about itself, most urgent first. */
 type SessionStateKind = "waiting" | "failing" | "testing" | "working";
@@ -162,7 +152,8 @@ const findThread = (
 
 /**
  * The thread the URL names and the session it belongs to. A subagent's thread belongs to the
- * session that started it, directly or through other subagents.
+ * session that started it, directly or through other subagents. A task delegated from a linked
+ * environment belongs to the session that delegated it while that session is loaded here.
  */
 export function openedSession(
   inputs: SessionInputs,
@@ -175,83 +166,25 @@ export function openedSession(
   if (thread === undefined || !isLive(thread)) return null;
   let session = thread;
   const seen = new Set<string>();
-  while (session.lineage.relationshipToParent === "subagent" && !seen.has(session.id)) {
-    seen.add(session.id);
-    const parentId = session.lineage.parentThreadId;
-    const parent =
-      parentId === null ? undefined : findThread(inputs.threads, environmentId, parentId);
-    if (parent === undefined) return null;
-    session = parent;
+  while (!seen.has(inputs.threadKey(session))) {
+    seen.add(inputs.threadKey(session));
+    if (session.lineage.relationshipToParent === "subagent") {
+      const parentId = session.lineage.parentThreadId;
+      const parent =
+        parentId === null ? undefined : findThread(inputs.threads, session.environmentId, parentId);
+      if (parent === undefined) return null;
+      session = parent;
+      continue;
+    }
+    const from = session.delegatedFrom;
+    const delegator =
+      from == null ? undefined : findThread(inputs.threads, from.environmentId, from.threadId);
+    if (delegator === undefined || !isLive(delegator)) break;
+    session = delegator;
   }
   if (!isLive(session) || !isListedThreadLineage(session.lineage)) return null;
   const key = inputs.threadKey(session);
   return { row: rows.find((row) => row.key === key) ?? sessionRow(session, inputs), thread };
-}
-
-/**
- * The session's subagents, without those only a rolled-back run started, as the chat view
- * leaves them out. With the session's projection not loaded yet, all of them.
- */
-export function liveSubagents(
-  shells: ReadonlyArray<OrchestrationV2ThreadShell>,
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "subagents"> | null,
-): ReadonlyArray<OrchestrationV2ThreadShell> {
-  return filterNonRolledBackSubagentShells(
-    shells,
-    partitionProjectionSubagents(projection).rolledBackOnlyChildThreadIds,
-  );
-}
-
-/** The thread to show: the opened subagent while the session still has it, else the session's own. */
-export function shownThread(
-  opened: { readonly row: SessionRow; readonly thread: EnvironmentThreadShell },
-  subagents: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>,
-): EnvironmentThreadShell {
-  return opened.thread.id === opened.row.thread.id ||
-    subagents.some((shell) => shell.id === opened.thread.id)
-    ? opened.thread
-    : opened.row.thread;
-}
-
-export const subagentTitle = (shell: Pick<OrchestrationV2ThreadShell, "title">) =>
-  shell.title.trim() || "Untitled subagent";
-
-/** What the agent picker says beside a subagent: whether it is at work, and where. */
-function subagentDetail(
-  shell: Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status" | "worktreePath">,
-  sessionWorktreePath: string | null,
-): string {
-  const state = isSubagentShellActive(shell) ? "Working" : "Idle";
-  return shell.worktreePath !== null && shell.worktreePath !== sessionWorktreePath
-    ? `${state}, own checkout`
-    : state;
-}
-
-/**
- * The session's main agent and its subagents, each opening its own folder and chat. Empty for
- * a session that never started one.
- */
-export function agentPicks(
-  session: SessionRow,
-  viewingSubagent: boolean,
-  subagents: ReadonlyArray<
-    Pick<
-      OrchestrationV2ThreadShell,
-      "id" | "title" | "activityRunStatus" | "status" | "worktreePath"
-    >
-  >,
-  open: (threadId: string) => void,
-): ReadonlyArray<HeaderPick> {
-  if (subagents.length === 0 && !viewingSubagent) return [];
-  return [
-    { key: session.key, label: "Main agent", onPick: () => open(session.thread.id) },
-    ...subagents.map((shell) => ({
-      key: shell.id,
-      label: subagentTitle(shell),
-      detail: subagentDetail(shell, session.thread.worktreePath),
-      onPick: () => open(shell.id),
-    })),
-  ];
 }
 
 function groupOf(

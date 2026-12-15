@@ -4,10 +4,14 @@ import { useLocation } from "@tanstack/react-router";
 
 export const IDE_PATH = "/ide";
 
-/** The session the URL names. `env` can come without `thread`. */
+/**
+ * The session the URL names. `env` can come without `thread`. `agent` names a subagent of that
+ * thread with no thread of its own, whose work shows in place of the open files.
+ */
 export interface IdeSearch {
   readonly env?: string;
   readonly thread?: string;
+  readonly agent?: string;
   readonly reviewDraft?: string;
 }
 
@@ -16,10 +20,12 @@ const text = (value: unknown) => (typeof value === "string" && value !== "" ? va
 export function parseIdeSearch(search: Record<string, unknown>): IdeSearch {
   const env = text(search.env);
   const thread = text(search.thread);
+  const agent = text(search.agent);
   const reviewDraft = text(search.reviewDraft);
   return {
     ...(env === undefined ? {} : { env }),
     ...(thread === undefined ? {} : { thread }),
+    ...(agent === undefined ? {} : { agent }),
     ...(reviewDraft === undefined ? {} : { reviewDraft }),
   };
 }

@@ -13,6 +13,8 @@ const IdeLayout = Schema.Struct({
   drawerOpen: Schema.Boolean,
   drawerTab: Schema.Literals(["chat", "terminal", "testpilot"]),
   changedOnly: Schema.Boolean,
+  // Optional, so a layout stored before the agent list existed still decodes.
+  agentsOpen: Schema.optionalKey(Schema.Boolean),
 });
 type IdeLayout = typeof IdeLayout.Type;
 
@@ -23,6 +25,7 @@ const DEFAULT_LAYOUT: IdeLayout = {
   drawerOpen: true,
   drawerTab: "chat",
   changedOnly: false,
+  agentsOpen: true,
 };
 
 export const TREE_WIDTH = { min: 180, max: 520 } as const;
@@ -41,6 +44,7 @@ export function clampLayout(stored: Partial<IdeLayout>): IdeLayout {
     drawerOpen: layout.drawerOpen,
     drawerTab: layout.drawerTab,
     changedOnly: layout.changedOnly,
+    agentsOpen: layout.agentsOpen ?? true,
   };
 }
 

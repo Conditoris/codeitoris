@@ -16,6 +16,7 @@ import { useTerminalUiStateStore } from "~/terminalUiStateStore";
 
 import { TestPilotTab } from "../testpilot/TestPilotTab";
 import type { DrawerTab } from "./ideLayout";
+import { CHAT_VIEW_STATE } from "./sessionView";
 
 const TABS: ReadonlyArray<{ readonly id: DrawerTab; readonly label: string }> = [
   { id: "chat", label: "Chat" },
@@ -50,6 +51,7 @@ function DrawerChat({
               void navigate({
                 to: "/$environmentId/$threadId",
                 params: { environmentId: threadRef.environmentId, threadId: threadRef.threadId },
+                state: CHAT_VIEW_STATE,
               }),
             runShellCommand,
           }}

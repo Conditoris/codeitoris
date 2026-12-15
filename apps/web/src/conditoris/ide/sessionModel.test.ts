@@ -1,17 +1,14 @@
 import type { AgentSessionView, BoardView, TaskRowView } from "@conditoris/client/board";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   groupSessions,
-  liveSubagents,
   openedSession,
   type SessionInputs,
   sessionRows,
   sessionsByThread,
-  agentPicks,
   sessionStates,
-  shownThread,
 } from "./sessionModel";
 
 const thread = (id: string, extra: Partial<EnvironmentThreadShell> = {}) =>
@@ -174,6 +171,26 @@ describe("opened session", () => {
     expect(openedSession(shared, rows, "env", "t1")?.row.thread.id).toBe("t1");
   });
 
+  it("opens a task delegated from a linked environment under the session that delegated it", () => {
+    const delegated = thread("d1", {
+      environmentId: "linked",
+      delegatedFrom: { environmentId: "env", threadId: "t1", title: "Thread t1" },
+    } as never);
+    const shared = inputs([thread("t1"), delegated], [], null);
+    const opened = openedSession(shared, sessionRows(shared), "linked", "d1");
+    expect(opened?.row.thread.id).toBe("t1");
+    expect(opened?.thread.id).toBe("d1");
+  });
+
+  it("opens a delegated task as its own session while the delegating one is not loaded", () => {
+    const delegated = thread("d1", {
+      environmentId: "linked",
+      delegatedFrom: { environmentId: "env", threadId: "gone", title: "Gone" },
+    } as never);
+    const shared = inputs([delegated], [], null);
+    expect(openedSession(shared, sessionRows(shared), "linked", "d1")?.row.thread.id).toBe("d1");
+  });
+
   it("opens nothing for an archived thread or a subagent whose session is gone", () => {
     const shared = inputs(
       [thread("old", { archivedAt: "2026-12-01T00:00:00Z" }), subagent("a1", "missing")],
@@ -184,82 +201,5 @@ describe("opened session", () => {
     expect(openedSession(shared, rows, "env", "old")).toBeNull();
     expect(openedSession(shared, rows, "env", "a1")).toBeNull();
     expect(openedSession(shared, rows, "env", undefined)).toBeNull();
-  });
-});
-
-describe("agent picks", () => {
-  const shared = inputs([thread("t1", { worktreePath: "/wt/parent" })], [], null);
-  const row = sessionRows(shared)[0]!;
-  const shell = (id: string, status: string, worktreePath: string | null) => ({
-    id: id as never,
-    title: id === "a3" ? " " : `Agent ${id}`,
-    status: status as never,
-    activityRunStatus: null,
-    worktreePath,
-  });
-
-  it("offers nothing for a session that never started a subagent", () => {
-    expect(agentPicks(row, false, [], () => undefined)).toEqual([]);
-  });
-
-  it("offers the main agent and each subagent, saying which works and where", () => {
-    const open = vi.fn();
-    const picks = agentPicks(
-      row,
-      false,
-      [
-        shell("a1", "running", "/wt/parent"),
-        shell("a2", "idle", "/wt/child"),
-        shell("a3", "idle", null),
-      ],
-      open,
-    );
-    expect(picks.map((pick) => [pick.label, pick.detail])).toEqual([
-      ["Main agent", undefined],
-      ["Agent a1", "Working"],
-      ["Agent a2", "Idle, own checkout"],
-      ["Untitled subagent", "Idle"],
-    ]);
-    picks[2]!.onPick();
-    picks[0]!.onPick();
-    expect(open.mock.calls).toEqual([["a2"], ["t1"]]);
-  });
-
-  it("keeps the way back to the main agent while a subagent shows", () => {
-    expect(agentPicks(row, true, [], () => undefined).map((pick) => pick.label)).toEqual([
-      "Main agent",
-    ]);
-  });
-});
-
-describe("rolled-back subagents", () => {
-  const shells = [subagent("a1", "t1"), subagent("a2", "a1"), subagent("a3", "t1")] as never[];
-  const projection = {
-    runs: [
-      { id: "r1", status: "rolled_back" },
-      { id: "r2", status: "completed" },
-    ],
-    subagents: [
-      { runId: "r1", childThreadId: "a1" },
-      { runId: "r2", childThreadId: "a3" },
-    ],
-  } as never;
-  const ids = (list: ReadonlyArray<{ readonly id: string }>) => list.map((shell) => shell.id);
-
-  it("leaves out a subagent only a rolled-back run started, with the subagents under it", () => {
-    expect(ids(liveSubagents(shells, projection))).toEqual(["a3"]);
-  });
-
-  it("keeps every subagent until the session's projection loads", () => {
-    expect(ids(liveSubagents(shells, null))).toEqual(["a1", "a2", "a3"]);
-  });
-
-  it("shows the session's own thread in place of a rolled-back subagent", () => {
-    const shared = inputs([thread("t1"), subagent("a1", "t1"), subagent("a3", "t1")], [], null);
-    const rows = sessionRows(shared);
-    const live = liveSubagents(shells, projection);
-    expect(shownThread(openedSession(shared, rows, "env", "a1")!, live).id).toBe("t1");
-    expect(shownThread(openedSession(shared, rows, "env", "a3")!, live).id).toBe("a3");
-    expect(shownThread(openedSession(shared, rows, "env", "t1")!, live).id).toBe("t1");
   });
 });
