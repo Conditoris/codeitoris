@@ -22,21 +22,32 @@ export function serverProjectsRootFor(
   return worktrees === null ? null : path.join(worktrees, "projects");
 }
 
-/** Reads the current settings on every run. Null where the server's settings are absent. */
-export const makeServerProjectsRoot = Effect.gen(function* () {
+/** Reads the setting and home on every run, so a changed setting applies at once. */
+const makeSettingReader = Effect.gen(function* () {
   const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const path = yield* Path.Path;
-  if (Option.isNone(config) || Option.isNone(settings)) return Effect.succeed(null);
-  return Effect.gen(function* () {
-    const { worktreesDirectory } = yield* settings.value.getSettings.pipe(
-      Effect.orElseSucceed(() => ({ worktreesDirectory: "" })),
-    );
-    return serverProjectsRootFor(
-      worktreesDirectory,
-      config.value.worktreesDir,
-      path,
-      yield* HostProcess.HomeDirectory,
-    );
-  });
+  if (Option.isNone(config) || Option.isNone(settings)) return null;
+  return <A>(resolve: (setting: string, defaultDir: string, path: Path.Path, home: string) => A) =>
+    Effect.gen(function* () {
+      const { worktreesDirectory } = yield* settings.value.getSettings.pipe(
+        Effect.orElseSucceed(() => ({ worktreesDirectory: "" })),
+      );
+      return resolve(
+        worktreesDirectory,
+        config.value.worktreesDir,
+        path,
+        yield* HostProcess.HomeDirectory,
+      );
+    });
 });
+
+/** Null where the server's settings are absent. */
+export const makeServerProjectsRoot = Effect.map(makeSettingReader, (read) =>
+  read === null ? Effect.succeed(null) : read(serverProjectsRootFor),
+);
+
+/** The folder worktrees go in. Null where the server's settings are absent or name no usable folder. */
+export const makeWorktreesRoot = Effect.map(makeSettingReader, (read) =>
+  read === null ? Effect.succeed(null) : read(resolveWorktreesDirectory),
+);

@@ -6,6 +6,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "../../index.css";
 import { render } from "../../../test/render";
 import type { AuthorisationView } from "@conditoris/client/setup";
+import type { ReviewCheckoutRequest, ReviewCheckoutView } from "@conditoris/client/reviewCheckout";
 import type {
   PullDiffView,
   PullSummaryView,
@@ -34,6 +35,10 @@ const state = vi.hoisted(() => ({
   files: {} as Record<string, string>,
   fileReads: [] as string[],
   palette: [] as unknown[],
+  project: null as { workspaceRoot: string } | null,
+  checkout: null as ReviewCheckoutView | null,
+  checkouts: [] as ReviewCheckoutRequest[],
+  removed: [] as unknown[],
 }));
 
 vi.mock(import("~/components/ui/sidebar"), async (original) => ({
@@ -71,10 +76,27 @@ vi.mock(import("../memberAccess"), async (original) => {
 });
 vi.mock(import("./PullDiffSource"), async (original) => ({
   ...(await original()),
-  useLocalCheckout: () => null,
+  useLocalCheckout: (() => state.project) as never,
 }));
 vi.mock(import("./reviewApi"), async (original) => ({
   ...(await original()),
+  checkoutApi: {
+    prepare: async (request: ReviewCheckoutRequest) => {
+      state.checkouts.push(request);
+      if (state.checkout === null) {
+        throw new Error("Git couldn't fetch pull request #88 from origin.");
+      }
+      return state.checkout;
+    },
+    remove: async (request: unknown) => {
+      state.removed.push(request);
+    },
+    file: async (_folder: string, _commit: string, path: string) => {
+      const content = state.files[path];
+      if (content === undefined) throw new Error(`No file ${path}`);
+      return content;
+    },
+  },
   reviewApi: {
     authorisation: async () => state.authorisation,
     startAuthorisation: async () => {
@@ -232,6 +254,10 @@ function reset() {
   };
   state.fileReads = [];
   state.palette = [];
+  state.project = null;
+  state.checkout = null;
+  state.checkouts = [];
+  state.removed = [];
   useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
 }
 
@@ -589,6 +615,85 @@ describe("PullReviewPage", () => {
     });
     await expect.element(page.getByText("Couldn't load the diff")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it("reads every changed file from a checkout when the repository is a project here", async () => {
+    reset();
+    state.project = { workspaceRoot: "/work/claims" };
+    const paths = Array.from({ length: 25 }, (_, index) => `src/File${index + 1}.kt`);
+    state.checkout = {
+      path: "/worktrees/claims/review-88-0a1b2c3d",
+      commit: "a".repeat(40),
+      mergeBase: "c".repeat(40),
+      patch: paths
+        .map(
+          (path) =>
+            `diff --git a/${path} b/${path}\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+object Claims\n`,
+        )
+        .join(""),
+      binary: [],
+      tree: ["README.md", ...paths],
+    };
+    await using _screen = await render(<PullReviewPage pullKey={key} />, {
+      router: "/reviews/conditoris/claims/88",
+    });
+    const tree = page.getByRole("navigation", { name: "Pull request files" });
+    await expect.element(tree.getByText("Changes (25)")).toBeVisible();
+    expect(state.checkouts).toEqual([
+      {
+        folder: "/work/claims",
+        repo: "conditoris/claims",
+        number: 88,
+        commit: "a".repeat(40),
+        baseRef: "dev",
+      },
+    ]);
+    expect(state.diffCommits).toEqual([]);
+    await userEvent.click(page.getByRole("tab", { name: "All changes" }));
+    await expect.element(page.getByRole("region", { name: "src/File25.kt" })).toBeVisible();
+    await expect.element(page.getByText(/so this diff comes from GitHub/)).not.toBeInTheDocument();
+  });
+
+  it("falls back to GitHub's diff and says why when the checkout fails", async () => {
+    reset();
+    state.project = { workspaceRoot: "/work/claims" };
+    await using _screen = await render(<PullReviewPage pullKey={key} />, {
+      router: "/reviews/conditoris/claims/88",
+    });
+    await expect
+      .element(page.getByText(/Couldn't check out #88 here, so this diff comes from GitHub/))
+      .toBeVisible();
+    await expect.element(page.getByText(/Git couldn't fetch pull request #88/)).toBeVisible();
+    await userEvent.click(page.getByRole("tab", { name: "All changes" }));
+    await expect.element(page.getByRole("region", { name: "src/Claims.kt" })).toBeVisible();
+    expect(state.diffCommits).toEqual(["a".repeat(40)]);
+    await userEvent.click(page.getByRole("button", { name: "Try the checkout again" }));
+    await expect.poll(() => state.checkouts.length).toBe(2);
+  });
+
+  it("says when GitHub stopped listing at its file cap", async () => {
+    reset();
+    state.diff = { ...state.diff!, partial: true };
+    await using _screen = await render(<PullReviewPage pullKey={key} />, {
+      router: "/reviews/conditoris/claims/88",
+    });
+    await expect
+      .element(page.getByText(/GitHub lists at most 3,000 files of a pull request/))
+      .toBeVisible();
+  });
+
+  it("reads a merged pull request from GitHub and removes its checkout", async () => {
+    reset();
+    state.project = { workspaceRoot: "/work/claims" };
+    state.pull = { pull: { ...summary, state: "merged" }, reviews: [], threads: [] };
+    await using _screen = await render(<PullReviewPage pullKey={key} />, {
+      router: "/reviews/conditoris/claims/88",
+    });
+    await userEvent.click(page.getByRole("tab", { name: "All changes" }));
+    await expect.element(page.getByRole("region", { name: "src/Claims.kt" })).toBeVisible();
+    expect(state.checkouts).toEqual([]);
+    expect(state.removed).toEqual([{ folder: "/work/claims", number: 88 }]);
+    await expect.element(page.getByText(/so this diff comes from GitHub/)).not.toBeInTheDocument();
   });
 
   it("says when the pull request doesn't exist", async () => {

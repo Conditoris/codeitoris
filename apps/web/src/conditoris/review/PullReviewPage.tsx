@@ -24,17 +24,18 @@ import { holds, loadMemberAccess, type MemberAccess } from "../memberAccess";
 import { StatusPill } from "../StatusPill";
 import { useOpenTabs } from "../ide/openTabs";
 import { type BackendData, useBackendData } from "../useBackendData";
-import type { PullTreeView, PullView, ReviewSubmission, ThreadView } from "./githubSchemas";
+import type { PullView, ReviewSubmission, ThreadView } from "./githubSchemas";
 import { isNotFound, setupStateOfError } from "./gitHubSetup";
 import { GitHubSetupNotice, useGitHubSetup } from "./GitHubSetupNotice";
 import { MergeControl } from "./MergeControl";
 import {
+  CheckoutDiffSource,
+  type DiffSource,
   type DiffState,
   GitHubDiffSource,
-  PullDiffSource,
   useLocalCheckout,
 } from "./PullDiffSource";
-import { type PullKey, reviewApi } from "./reviewApi";
+import { checkoutApi, type PullKey, reviewApi } from "./reviewApi";
 import { type Commenting, DiffProblem, fileEntries } from "./ReviewFiles";
 import { changesOf } from "./reviewTreeModel";
 import { ReviewTree } from "./ReviewTree";
@@ -56,24 +57,18 @@ const loadPull = (ref: string): Promise<PullView | null> => {
     throw cause;
   });
 };
-const loadTree = (key: string): Promise<PullTreeView> => {
-  const [pull = "", commit = ""] = key.split("@");
-  const [owner = "", name = "", number = ""] = pull.split("/");
-  return reviewApi.tree({ owner, name, number: Number(number) }, commit);
-};
-
 /** The tree listing's state as a line above the tree, or null once it is complete. */
-function listingNote(state: BackendData<PullTreeView>, commit: string) {
-  if (state.kind === "failed") {
+function listingNote(diff: DiffState) {
+  if (diff.kind === "failed" || diff.kind === "unreadable") return null;
+  const tree = diff.kind === "loaded" ? diff.tree : { kind: "loading" as const };
+  if (tree.kind === "failed") {
     return {
       kind: "failed" as const,
-      message: `Couldn't list the project's files: ${state.message}`,
+      message: `Couldn't list the project's files: ${tree.message}`,
     };
   }
-  if (state.kind === "loading" || state.data.headSha !== commit) {
-    return { kind: "loading" as const, message: "Listing files…" };
-  }
-  return state.data.truncated
+  if (tree.kind === "loading") return { kind: "loading" as const, message: "Listing files…" };
+  return tree.truncated
     ? { kind: "partial" as const, message: "GitHub listed only part of this project's files." }
     : null;
 }
@@ -103,6 +98,43 @@ function AddProjectButton() {
     <Button size="compact" variant="outline" onClick={openAddProject}>
       Add project
     </Button>
+  );
+}
+
+/** Where the diff came from, when that needs saying. */
+function SourceNote({
+  source,
+  view,
+  hasProject,
+}: {
+  readonly source: DiffSource;
+  readonly view: PullView;
+  readonly hasProject: boolean;
+}) {
+  if (source.kind === "checkout") return null;
+  if (source.checkoutProblem !== null) {
+    return (
+      <div className="flex items-center gap-3 border-b px-4 py-2 text-muted-foreground text-xs">
+        <p className="min-w-0 flex-1">
+          Couldn't check out #{view.pull.number} here, so this diff comes from GitHub.{" "}
+          {source.checkoutProblem}
+        </p>
+        {source.retryCheckout === null ? null : (
+          <Button size="compact" variant="outline" onClick={source.retryCheckout}>
+            Try the checkout again
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (hasProject) return null;
+  return (
+    <div className="flex items-center gap-3 border-b px-4 py-2 text-muted-foreground text-xs">
+      <p className="min-w-0 flex-1">
+        {view.pull.repo} isn't a project here, so this diff comes from GitHub.
+      </p>
+      <AddProjectButton />
+    </div>
   );
 }
 
@@ -160,14 +192,18 @@ function ReviewBody({
   const { state: accessState, reload: reloadAccess } = useBackendData(null, loadAccess);
   const access = accessState.kind === "loaded" ? accessState.data : null;
   const checkout = useLocalCheckout(view.pull.repo);
+  // Once merged, the base holds the head, so a checkout's diff would come out empty.
+  const settled = view.pull.state !== "open";
+  const checkoutFolder = checkout?.workspaceRoot ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes the worktree a settled pull request no longer needs.
+  useEffect(() => {
+    if (!settled || checkoutFolder === null) return;
+    checkoutApi.remove({ folder: checkoutFolder, number: pullKey.number }).catch(() => {});
+  }, [settled, checkoutFolder, pullKey.number]);
   // The commit the diff and every comment are anchored to. It moves only when the person asks.
   const [reviewedSha, setReviewedSha] = useState(view.pull.headSha);
   const [{ tabs, active }, setOpenTabs] = useOpenTabs(
     `review:${pullKey.owner}/${pullKey.name}#${pullKey.number}`,
-  );
-  const { state: treeState } = useBackendData(
-    `${pullKey.owner}/${pullKey.name}/${pullKey.number}@${reviewedSha}`,
-    loadTree,
   );
   const open = (path: string) =>
     setOpenTabs((current) => ({
@@ -231,10 +267,7 @@ function ReviewBody({
   const render = (diff: DiffState) => {
     const entries = fileEntries(diff, view.threads);
     const changes = changesOf(entries);
-    const listed =
-      treeState.kind === "loaded" && treeState.data.headSha === reviewedSha
-        ? treeState.data.files.map((file) => file.path)
-        : [];
+    const listed = diff.kind === "loaded" && diff.tree.kind === "loaded" ? diff.tree.files : [];
     const commenting: Commenting = {
       view,
       drafts: review.drafts.filter((draft) => draft.commitId === reviewedSha),
@@ -247,24 +280,20 @@ function ReviewBody({
       <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[16rem_minmax(0,1fr)_21rem]">
         <ReviewTree
           listed={listed}
-          listing={listingNote(treeState, reviewedSha)}
+          listing={listingNote(diff)}
           entries={entries}
           changes={changes}
           selectedPath={active}
           onOpenFile={open}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {diff.kind === "loaded" && diff.source === "github" ? (
-            <div className="flex items-center gap-3 border-b px-4 py-2 text-muted-foreground text-xs">
-              <p className="min-w-0 flex-1">
-                {view.pull.repo} isn't a project here, so this diff comes from GitHub.
-              </p>
-              <AddProjectButton />
-            </div>
+          {diff.kind === "loaded" ? (
+            <SourceNote source={diff.source} view={view} hasProject={checkout !== null} />
           ) : null}
           {diff.kind === "loaded" && diff.partial ? (
             <p className="border-b px-4 py-2 text-muted-foreground text-xs">
-              GitHub sent part of this diff. The rest is on{" "}
+              GitHub lists at most 3,000 files of a pull request, so some are missing here. See them
+              all on{" "}
               <a
                 className="underline"
                 href={`${view.pull.url}/files`}
@@ -303,7 +332,6 @@ function ReviewBody({
             </div>
           )}
           <ReviewWorkspace
-            pullKey={pullKey}
             commit={reviewedSha}
             diff={diff}
             entries={entries}
@@ -388,19 +416,20 @@ function ReviewBody({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PullHeader view={view} />
-      {checkout === null ? (
-        <GitHubDiffSource pullKey={pullKey} commit={reviewedSha}>
-          {render}
-        </GitHubDiffSource>
-      ) : (
-        <PullDiffSource
+      {checkout !== null && !settled ? (
+        <CheckoutDiffSource
           project={checkout}
+          pullKey={pullKey}
           repo={view.pull.repo}
-          number={view.pull.number}
+          baseRef={view.pull.baseRef}
           commit={reviewedSha}
         >
           {render}
-        </PullDiffSource>
+        </CheckoutDiffSource>
+      ) : (
+        <GitHubDiffSource pullKey={pullKey} commit={reviewedSha}>
+          {render}
+        </GitHubDiffSource>
       )}
     </div>
   );

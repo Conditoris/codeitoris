@@ -16,7 +16,7 @@ import { type DraftComment, isPlaced, type NewDraftComment, threadsByPath } from
 export interface FileEntry {
   readonly path: string;
   readonly file: FileDiffMetadata | null;
-  /** GitHub sent no hunks for it, so only a link to GitHub shows it. */
+  /** It has no hunks, so only a link to GitHub shows it. */
   readonly withoutPatch: boolean;
   readonly openThreads: number;
 }
@@ -135,7 +135,7 @@ export function FileChanges({
     <>
       {entry.withoutPatch ? (
         <p className="p-4 text-muted-foreground text-sm">
-          GitHub sends no line changes for this file, as with a binary file or one too large to show
+          No line changes to show for this file, as with a binary file or one too large to show
           here. See it on{" "}
           <a className="underline" href={`${view.pull.url}/files`} target="_blank" rel="noreferrer">
             GitHub
@@ -181,7 +181,16 @@ export function AllChanges({
   readonly commenting: Commenting;
   readonly onOpen: (path: string) => void;
 }) {
-  if (diff.kind === "loading") return <LoadingRows />;
+  if (diff.kind === "loading") {
+    return (
+      <div className="flex flex-col gap-3 p-4">
+        <p role="status" className="text-muted-foreground text-xs">
+          {diff.message}
+        </p>
+        <LoadingRows />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col">
       {diff.kind === "loaded" && entries.length === 0 ? (

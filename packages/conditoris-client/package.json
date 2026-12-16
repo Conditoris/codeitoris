@@ -63,6 +63,10 @@
       "types": "./src/problem.ts",
       "import": "./src/problem.ts"
     },
+    "./reviewCheckout": {
+      "types": "./src/reviewCheckout.ts",
+      "import": "./src/reviewCheckout.ts"
+    },
     "./route": {
       "types": "./src/route.ts",
       "import": "./src/route.ts"
