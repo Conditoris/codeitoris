@@ -5,6 +5,7 @@ import { setupApi } from "../setup/setupApi";
 import {
   CommentView,
   MergeView,
+  PullDiffView,
   PullSummaryView,
   PullView,
   type ReviewDraftRequest,
@@ -24,6 +25,7 @@ export interface PullKey {
 
 const decodeSummaries = decodeWith(Schema.decodeUnknownSync(Schema.Array(PullSummaryView)));
 const decodePull = decodeWith(Schema.decodeUnknownSync(PullView));
+const decodeDiff = decodeWith(Schema.decodeUnknownSync(PullDiffView));
 const decodePreview = decodeWith(Schema.decodeUnknownSync(ReviewPreview));
 const decodeReview = decodeWith(Schema.decodeUnknownSync(ReviewView));
 const decodeComment = decodeWith(Schema.decodeUnknownSync(CommentView));
@@ -42,6 +44,9 @@ export const reviewApi = {
   openGitHubLinks: () => setupApi.openAccountLinks("github"),
   waiting: () => callBackend("GET", "/github/reviews/waiting", decodeSummaries),
   pull: (key: PullKey) => callBackend("GET", pullPath(key), decodePull),
+  /** The files GitHub shows for the pull request at `commit`, for reading it without a checkout. */
+  diff: (key: PullKey, commit: string) =>
+    callBackend("GET", `${pullPath(key)}/diff`, decodeDiff, { query: { commit } }),
   preview: (key: PullKey, submission: ReviewSubmission) =>
     callBackend("POST", `${pullPath(key)}/reviews/preview`, decodePreview, { body: submission }),
   submit: (key: PullKey, submission: ReviewSubmission) =>

@@ -4,6 +4,7 @@ import { parseGitRemoteRepository } from "@t3tools/shared/git";
 
 import type { ConnectionGlyph, ConnectionTone } from "../connectionPresentation";
 import type {
+  DiffFileView,
   PullSummaryView,
   ReviewCommentRequest,
   ReviewDraftRequest,
@@ -271,4 +272,32 @@ export function gitHubRepoOfRemote(remoteUrl: string | undefined): string | null
     return null;
   }
   return parsed.path.split("/").length === 2 ? parsed.path.toLowerCase() : null;
+}
+
+/** The extended header lines git writes for a file GitHub calls added, removed or renamed. */
+function gitHeaderOf(file: DiffFileView, before: string): string {
+  if (file.status === "added") return "new file mode 100644\n";
+  if (file.status === "removed") return "deleted file mode 100644\n";
+  if (before === file.path) return "";
+  // The parser reads a rename's type from this line; GitHub sends no similarity, and a patch means edits.
+  return `similarity index 50%\nrename from ${before}\nrename to ${file.path}\n`;
+}
+
+/**
+ * GitHub's per-file hunks as one unified diff, for the parser a checkout's diff goes through.
+ * Files GitHub sent no hunks for are left out.
+ */
+export function unifiedPatchOf(files: ReadonlyArray<DiffFileView>): string {
+  return files
+    .flatMap((file) => {
+      if (file.patch == null) return [];
+      const before = file.previousPath ?? file.path;
+      const oldName = file.status === "added" ? "/dev/null" : `a/${before}`;
+      const newName = file.status === "removed" ? "/dev/null" : `b/${file.path}`;
+      const patch = file.patch.endsWith("\n") ? file.patch : `${file.patch}\n`;
+      return [
+        `diff --git a/${before} b/${file.path}\n${gitHeaderOf(file, before)}--- ${oldName}\n+++ ${newName}\n${patch}`,
+      ];
+    })
+    .join("");
 }

@@ -135,3 +135,21 @@ export interface ReviewSubmission {
   readonly body: string;
   readonly comments: ReadonlyArray<ReviewCommentRequest>;
 }
+
+/** `patch` is null where GitHub sends no hunks: a binary file, a rename with no edits, or one too large. */
+export const DiffFileView = Schema.Struct({
+  path: Schema.String,
+  previousPath: optional(Schema.String),
+  status: Schema.String,
+  patch: optional(Schema.String),
+});
+export type DiffFileView = typeof DiffFileView.Type;
+
+/** A pull request's files at `headSha`, read from GitHub by the backend. */
+export const PullDiffView = Schema.Struct({
+  baseSha: Schema.String,
+  headSha: Schema.String,
+  files: Schema.Array(DiffFileView),
+  partial: Schema.Boolean,
+});
+export type PullDiffView = typeof PullDiffView.Type;

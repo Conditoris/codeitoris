@@ -9,15 +9,16 @@ import { getRenderablePatch } from "~/lib/diffRendering";
 import { useProjects } from "~/state/entities";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 
-import { gitHubRepoOfRemote } from "./reviewModel";
+import { useBackendData } from "../useBackendData";
+import type { PullDiffView } from "./githubSchemas";
+import { type PullKey, reviewApi } from "./reviewApi";
+import { gitHubRepoOfRemote, unifiedPatchOf } from "./reviewModel";
 
 /**
- * The diff the review page shows. The backend keeps no source, so the diff comes from GitHub
- * through this machine's own checkout of the repository, the way upstream's pull request page
- * reads it.
+ * The diff the review page shows. It comes through this machine's checkout of the repository when
+ * there is one, the way upstream's pull request page reads it, and from the backend otherwise.
  */
 export type DiffState =
-  | { readonly kind: "no-checkout" }
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly retry: () => void }
   /** GitHub sent a patch this page can't split into files. */
@@ -27,6 +28,10 @@ export type DiffState =
       readonly files: ReadonlyArray<FileDiffMetadata>;
       /** GitHub sent only part of a large diff. */
       readonly partial: boolean;
+      /** `github` when no project on this machine holds the repository. */
+      readonly source: "checkout" | "github";
+      /** Files GitHub sent no hunks for, such as binary or very large ones. */
+      readonly withoutPatch: ReadonlyArray<string>;
     };
 
 function repoOf(project: EnvironmentProject): ReadonlyArray<string> {
@@ -47,21 +52,25 @@ export function useLocalCheckout(repo: string): EnvironmentProject | null {
   );
 }
 
-// The atom hands back the same answer object until the diff changes, so each is parsed once.
-const parsedDiffs = new WeakMap<PullRequestDiffResult, ReadonlyArray<FileDiffMetadata> | null>();
+// Both sources hand back the same answer object until the diff changes, so each is parsed once.
+const parsedDiffs = new WeakMap<object, ReadonlyArray<FileDiffMetadata> | null>();
 
 /** The diff's files, empty for an empty patch, or null when the patch can't be parsed. */
 function filesOf(
-  data: PullRequestDiffResult,
+  answer: object,
+  patch: string,
   cacheScope: string,
 ): ReadonlyArray<FileDiffMetadata> | null {
-  const cached = parsedDiffs.get(data);
+  const cached = parsedDiffs.get(answer);
   if (cached !== undefined) return cached;
-  const parsed = getRenderablePatch(data.patch, cacheScope, { compactPartialHunkOffsets: true });
+  const parsed = getRenderablePatch(patch, cacheScope, { compactPartialHunkOffsets: true });
   const files = parsed === null ? [] : parsed.kind === "files" ? parsed.files : null;
-  parsedDiffs.set(data, files);
+  parsedDiffs.set(answer, files);
   return files;
 }
+
+const cacheScopeOf = (repo: string, number: number, commit: string) =>
+  `codeitoris-review:${repo}#${number}:${commit}`;
 
 export function PullDiffSource({
   project,
@@ -84,9 +93,55 @@ export function PullDiffSource({
   const retry = useAtomRefresh(pullRequestEnvironment.diff(target));
 
   if (result._tag === "Failure") return children({ kind: "failed", retry });
-  const data = AsyncResult.getOrElse(result, () => null);
+  const data: PullRequestDiffResult | null = AsyncResult.getOrElse(result, () => null);
   if (data === null) return children({ kind: "loading" });
-  const files = filesOf(data, `codeitoris-review:${repo}#${number}:${commit}`);
+  const files = filesOf(data, data.patch, cacheScopeOf(repo, number, commit));
   if (files === null) return children({ kind: "unreadable" });
-  return children({ kind: "loaded", files, partial: data.truncated || data.nextCursor !== null });
+  return children({
+    kind: "loaded",
+    files,
+    partial: data.truncated || data.nextCursor !== null,
+    source: "checkout",
+    withoutPatch: [],
+  });
+}
+
+const loadGitHubDiff = (key: string): Promise<PullDiffView> => {
+  const [pull = "", commit = ""] = key.split("@");
+  const [owner = "", name = "", number = ""] = pull.split("/");
+  return reviewApi.diff({ owner, name, number: Number(number) }, commit);
+};
+
+/** The diff from GitHub through the backend, for a repository with no checkout here. */
+export function GitHubDiffSource({
+  pullKey,
+  commit,
+  children,
+}: {
+  readonly pullKey: PullKey;
+  readonly commit: string;
+  readonly children: (state: DiffState) => ReactNode;
+}) {
+  const { owner, name, number } = pullKey;
+  const { state, reload } = useBackendData(`${owner}/${name}/${number}@${commit}`, loadGitHubDiff);
+
+  if (state.kind === "failed") return children({ kind: "failed", retry: () => void reload() });
+  // After the reviewed head moves, the hook keeps the old head's answer until the new one arrives.
+  if (state.kind === "loading" || state.data.headSha !== commit) {
+    return children({ kind: "loading" });
+  }
+  const data = state.data;
+  const files = filesOf(
+    data,
+    unifiedPatchOf(data.files),
+    cacheScopeOf(`${owner}/${name}`, number, commit),
+  );
+  if (files === null) return children({ kind: "unreadable" });
+  return children({
+    kind: "loaded",
+    files,
+    partial: data.partial,
+    source: "github",
+    withoutPatch: data.files.filter((file) => file.patch == null).map((file) => file.path),
+  });
 }

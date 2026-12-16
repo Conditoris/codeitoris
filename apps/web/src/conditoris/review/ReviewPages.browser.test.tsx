@@ -7,6 +7,7 @@ import "../../index.css";
 import { render } from "../../../test/render";
 import type { AuthorisationView } from "@conditoris/client/setup";
 import type {
+  PullDiffView,
   PullSummaryView,
   PullView,
   ReviewDraftRequest,
@@ -27,11 +28,20 @@ const state = vi.hoisted(() => ({
   started: 0,
   opened: [] as string[],
   capability: "deploy" as "view" | "develop" | "deploy",
+  diff: null as PullDiffView | null,
+  diffCommits: [] as string[],
+  palette: [] as unknown[],
 }));
 
 vi.mock(import("~/components/ui/sidebar"), async (original) => ({
   ...(await original()),
   SidebarInset: (({ children }: { children: ReactNode }) => <main>{children}</main>) as never,
+}));
+vi.mock(import("~/commandPaletteBus"), async (original) => ({
+  ...(await original()),
+  openCommandPalette: (detail?: unknown) => {
+    state.palette.push(detail);
+  },
 }));
 vi.mock(import("~/localApi"), async (original) => ({
   ...(await original()),
@@ -73,6 +83,11 @@ vi.mock(import("./reviewApi"), async (original) => ({
     },
     waiting: async () => state.waiting,
     pull: async () => state.pull!,
+    diff: async (_key: unknown, commit: string) => {
+      state.diffCommits.push(commit);
+      if (state.diff === null) throw new Error("GitHub could not be reached.");
+      return state.diff;
+    },
     preview: async (_key: unknown, submission: ReviewSubmission): Promise<ReviewPreview> => {
       state.previews.push(submission);
       return {
@@ -151,6 +166,22 @@ function reset() {
   state.started = 0;
   state.opened = [];
   state.capability = "deploy";
+  state.diff = {
+    baseSha: "c".repeat(40),
+    headSha: "a".repeat(40),
+    partial: false,
+    files: [
+      {
+        path: "src/Claims.kt",
+        status: "modified",
+        patch:
+          "@@ -10,3 +10,3 @@\n fun border() {\n-  val lock = Lock()\n+  val lock = region.lock\n }",
+      },
+      { path: "art/claim-map.png", status: "added", patch: null },
+    ],
+  };
+  state.diffCommits = [];
+  state.palette = [];
   useCodeitorisStatusStore.setState({ status: signedIn, loadError: null });
 }
 
@@ -223,7 +254,6 @@ describe("PullReviewPage", () => {
     await expect
       .element(page.getByRole("heading", { name: "Fix claim borders at region edges" }))
       .toBeVisible();
-    await expect.element(page.getByText("No checkout of conditoris/claims here")).toBeVisible();
     await userEvent.fill(page.getByRole("textbox", { name: "Review summary" }), "Looks right");
     await userEvent.click(page.getByRole("button", { name: "Check what will be posted" }));
     await expect.element(page.getByRole("heading", { name: "What goes to GitHub" })).toBeVisible();
@@ -369,6 +399,51 @@ describe("PullReviewPage", () => {
     await expect.element(page.getByRole("button", { name: "Resolve" })).toBeEnabled();
     await userEvent.click(page.getByRole("button", { name: "Reply" }));
     await expect.element(page.getByRole("textbox", { name: "Reply" })).toBeVisible();
+  });
+
+  it("reads the diff from GitHub when the repository isn't a project here", async () => {
+    reset();
+    await using _screen = await render(<PullReviewPage pullKey={key} />, {
+      router: "/reviews/conditoris/claims/88",
+    });
+    await expect
+      .element(
+        page.getByText("conditoris/claims isn't a project here, so this diff comes from GitHub."),
+      )
+      .toBeVisible();
+    expect(state.diffCommits).toEqual(["a".repeat(40)]);
+    const files = page.getByRole("navigation", { name: "Changed files" });
+    const claims = files.getByRole("button", { name: /Claims\.kt/ });
+    await expect.element(claims.getByText("+1", { exact: true })).toBeVisible();
+    await expect.element(claims.getByText("-1", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "src/Claims.kt" })).toBeVisible();
+
+    await userEvent.click(files.getByRole("button", { name: /claim-map\.png/ }));
+    const tooLarge = page.getByText(/one too large to show here/);
+    await expect.element(tooLarge).toBeVisible();
+    await expect
+      .element(tooLarge.getByRole("link", { name: "GitHub" }))
+      .toHaveAttribute("href", "https://github.com/conditoris/claims/pull/88/files");
+  });
+
+  it("opens the add project flow from the GitHub diff note", async () => {
+    reset();
+    await using _screen = await render(<PullReviewPage pullKey={key} />, {
+      router: "/reviews/conditoris/claims/88",
+    });
+    await expect.element(page.getByText(/so this diff comes from GitHub/)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Add project" }).first());
+    expect(state.palette).toEqual([{ open: "add-project" }]);
+  });
+
+  it("offers to try again when GitHub's diff doesn't load", async () => {
+    reset();
+    state.diff = null;
+    await using _screen = await render(<PullReviewPage pullKey={key} />, {
+      router: "/reviews/conditoris/claims/88",
+    });
+    await expect.element(page.getByText("Couldn't load the diff")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
   it("says when the pull request doesn't exist", async () => {

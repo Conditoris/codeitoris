@@ -1,18 +1,9 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { FileDiffMetadata } from "@pierre/diffs";
-import { FolderGit2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "~/components/ui/empty";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Skeleton } from "~/components/ui/skeleton";
 import { resolveFileDiffPath } from "~/lib/diffRendering";
@@ -35,6 +26,8 @@ import {
 export interface FileEntry {
   readonly path: string;
   readonly file: FileDiffMetadata | null;
+  /** GitHub sent no hunks for it, so only a link to GitHub shows it. */
+  readonly withoutPatch: boolean;
   readonly openThreads: number;
 }
 
@@ -46,11 +39,15 @@ export function fileEntries(
   const files = diff.kind === "loaded" ? diff.files : [];
   const entries: FileEntry[] = files.map((file) => {
     const path = resolveFileDiffPath(file);
-    return { path, file, openThreads: byPath.get(path) ?? 0 };
+    return { path, file, withoutPatch: false, openThreads: byPath.get(path) ?? 0 };
   });
+  for (const path of diff.kind === "loaded" ? diff.withoutPatch : []) {
+    entries.push({ path, file: null, withoutPatch: true, openThreads: byPath.get(path) ?? 0 });
+  }
   const listed = new Set(entries.map((entry) => entry.path));
   for (const [path, open] of byPath) {
-    if (!listed.has(path)) entries.push({ path, file: null, openThreads: open });
+    if (!listed.has(path))
+      entries.push({ path, file: null, withoutPatch: false, openThreads: open });
   }
   return entries;
 }
@@ -122,28 +119,6 @@ export function FileList({
         )}
       </ScrollArea>
     </nav>
-  );
-}
-
-function NoCheckout({ repo, url }: { readonly repo: string; readonly url: string }) {
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <FolderGit2Icon />
-        </EmptyMedia>
-        <EmptyTitle>No checkout of {repo} here</EmptyTitle>
-        <EmptyDescription>
-          The diff comes from GitHub through a project on this machine. Add {repo} as a project to
-          comment on its lines here. Threads and the review summary work without it.
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" render={<a href={url} target="_blank" rel="noreferrer" />}>
-          Open the changes on GitHub
-        </Button>
-      </EmptyContent>
-    </Empty>
   );
 }
 
@@ -221,9 +196,7 @@ export function SelectedFile({
     return (
       <div className="flex flex-col gap-3 p-4">
         {failed}
-        {diff.kind === "no-checkout" ? (
-          <NoCheckout repo={view.pull.repo} url={`${view.pull.url}/files`} />
-        ) : diff.kind === "loaded" ? (
+        {diff.kind === "loaded" ? (
           <p className="text-muted-foreground text-sm">This pull request changes no files.</p>
         ) : null}
       </div>
@@ -239,12 +212,16 @@ export function SelectedFile({
         {entry.path}
       </h3>
       {failed === null ? null : <div className="p-4">{failed}</div>}
-      {diff.kind === "no-checkout" ? (
-        <div className="p-4">
-          <NoCheckout repo={view.pull.repo} url={`${view.pull.url}/files`} />
-        </div>
-      ) : null}
-      {entry.file === null ? null : entry.file.hunks.length === 0 ? (
+      {entry.withoutPatch ? (
+        <p className="p-4 text-muted-foreground text-sm">
+          GitHub sends no line changes for this file, as with a binary file or one too large to show
+          here. See it on{" "}
+          <a className="underline" href={`${view.pull.url}/files`} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+          .
+        </p>
+      ) : entry.file === null ? null : entry.file.hunks.length === 0 ? (
         <p className="p-4 text-muted-foreground text-sm">
           No text changes to show for this file, such as a binary file or a rename.
         </p>
