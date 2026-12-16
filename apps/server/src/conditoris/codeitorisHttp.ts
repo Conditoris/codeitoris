@@ -532,27 +532,54 @@ const unknownFolder = () =>
   problem(403, "codeitoris.unknown-folder", "That folder is not in one of your projects.");
 
 /**
+ * The base for a worktree whose HEAD is detached, which the review can't find on its own: the
+ * recorded base of a branch at HEAD, else the remote's default branch. Null when HEAD is on a
+ * branch.
+ */
+export const detachedBaseRef = Effect.fn("Codeitoris.detachedBaseRef")(function* (root: string) {
+  if ((yield* git(root, ["symbolic-ref", "-q", "HEAD"])) !== null) return null;
+  const atHead = yield* git(root, [
+    "for-each-ref",
+    "--points-at",
+    "HEAD",
+    "--format=%(refname:short)",
+    "refs/heads",
+  ]);
+  for (const branch of atHead?.split("\n") ?? []) {
+    for (const key of ["t3-merge-base", "gh-merge-base"]) {
+      const base = yield* git(root, ["config", "--get", `branch.${branch}.${key}`]);
+      if (base !== null) return base;
+    }
+  }
+  return yield* git(root, ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+});
+
+/**
  * What each branch changed since its base, from the same review diff the chat view's diff panel
  * reads. Null where the server has no Git driver.
  */
 const makeBranchRange = Effect.gen(function* () {
   const driver = yield* Effect.serviceOption(GitVcsDriver.GitVcsDriver);
   if (Option.isNone(driver)) return null;
+  const gitContext = yield* Effect.context<Effect.Services<ReturnType<typeof git>>>();
   return cachedBranchRange((root) =>
-    driver.value
-      .getReviewDiffPreview({
-        cwd: root,
-        sourceKind: "branch-range",
-        // Untracked files come from `git status`, so the review skips its slower untracked pass.
-        trackedOnly: true,
-        metadataOnly: true,
-      })
-      .pipe(
-        Effect.map(
-          (preview) => preview.sources.find((source) => source.kind === "branch-range") ?? null,
-        ),
-        Effect.orElseSucceed(() => null),
+    detachedBaseRef(root).pipe(
+      Effect.provide(gitContext),
+      Effect.flatMap((baseRef) =>
+        driver.value.getReviewDiffPreview({
+          cwd: root,
+          sourceKind: "branch-range",
+          // Untracked files come from `git status`, so the review skips its slower untracked pass.
+          trackedOnly: true,
+          metadataOnly: true,
+          ...(baseRef === null ? {} : { baseRef }),
+        }),
       ),
+      Effect.map(
+        (preview) => preview.sources.find((source) => source.kind === "branch-range") ?? null,
+      ),
+      Effect.orElseSucceed(() => null),
+    ),
   );
 });
 
