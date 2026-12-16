@@ -47,11 +47,15 @@ const runGit = Effect.fn("Codeitoris.reviewCheckout.git")(function* (
   options: { readonly timeout?: Duration.Input; readonly maxBytes?: number } = {},
 ) {
   const runner = yield* ProcessRunner.ProcessRunner;
+  const host = yield* HostProcess.Environment;
   const env = {
-    ...unsetInheritedRepositoryEnv(yield* HostProcess.Environment, yield* HostProcess.Platform),
+    ...unsetInheritedRepositoryEnv(host, yield* HostProcess.Platform),
     // A fetch that needs a password must fail here rather than wait on a prompt nobody sees.
     GIT_TERMINAL_PROMPT: "0",
     GCM_INTERACTIVE: "never",
+    ...(host.GIT_SSH_COMMAND === undefined && host.GIT_SSH === undefined
+      ? { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" }
+      : {}),
   };
   const result = yield* runner
     .run({
