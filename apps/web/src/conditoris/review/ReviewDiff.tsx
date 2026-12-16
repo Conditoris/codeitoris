@@ -8,6 +8,7 @@ import { DIFF_VIEW_UNSAFE_CSS } from "~/components/diffs/StyledDiffCodeView";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Textarea } from "~/components/ui/textarea";
+import { toastManager } from "~/components/ui/toast";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
@@ -19,6 +20,7 @@ import {
   newSideText,
   type NewDraftComment,
 } from "./reviewModel";
+import { canCommentOn } from "./reviewTreeModel";
 
 type Side = DraftComment["side"];
 
@@ -180,6 +182,7 @@ function Composer({
 /**
  * One file of the pull request's diff with its review threads and the member's unsent comments
  * on their lines. Selecting lines, or the gutter's plus, starts a comment when `canComment`.
+ * With `expandUnchanged` it shows the whole file, for a file loaded in full.
  */
 export function ReviewDiff({
   path,
@@ -187,6 +190,7 @@ export function ReviewDiff({
   threads,
   drafts,
   canComment,
+  expandUnchanged = false,
   renderThread,
   onAddDraft,
   onRemoveDraft,
@@ -196,6 +200,7 @@ export function ReviewDiff({
   readonly threads: ReadonlyArray<ThreadView>;
   readonly drafts: ReadonlyArray<DraftComment>;
   readonly canComment: boolean;
+  readonly expandUnchanged?: boolean;
   readonly renderThread: (thread: ThreadView) => ReactNode;
   readonly onAddDraft: (draft: NewDraftComment) => void;
   readonly onRemoveDraft: (id: string) => void;
@@ -208,11 +213,17 @@ export function ReviewDiff({
   const begin = (range: SelectedLineRange | null) => {
     if (range === null) return;
     const side = reviewSide(range.endSide ?? range.side);
-    setComposing({
-      side,
-      start: Math.min(range.start, range.end),
-      end: Math.max(range.start, range.end),
-    });
+    const start = Math.min(range.start, range.end);
+    const end = Math.max(range.start, range.end);
+    if (!canCommentOn(file, side, start, end)) {
+      toastManager.add({
+        type: "info",
+        title: "GitHub takes comments only near a change",
+        description: "Pick lines inside one changed block, or the few lines around it.",
+      });
+      return;
+    }
+    setComposing({ side, start, end });
   };
 
   const add = (target: Composing) => (body: string, suggestion: string | null) => {
@@ -237,6 +248,7 @@ export function ReviewDiff({
         lineDiffType: "none",
         overflow: "scroll",
         disableFileHeader: true,
+        expandUnchanged,
         theme,
         themeType: appearance,
         preferredHighlighter: PREFERRED_HIGHLIGHTER,

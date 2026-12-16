@@ -1,18 +1,21 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import type { FileDiffMetadata } from "@pierre/diffs";
+import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type { PullRequestDiffResult } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
 
-import { getRenderablePatch } from "~/lib/diffRendering";
+import { createPullRequestDiffFileContentsLoader } from "~/lib/diffFileContents";
+import { getRenderablePatch, resolveFileDiffPath } from "~/lib/diffRendering";
 import { useProjects } from "~/state/entities";
 import { pullRequestEnvironment } from "~/state/pullRequests";
+import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useBackendData } from "../useBackendData";
 import type { PullDiffView } from "./githubSchemas";
 import { type PullKey, reviewApi } from "./reviewApi";
 import { gitHubRepoOfRemote, unifiedPatchOf } from "./reviewModel";
+import { oldContentsOf } from "./reviewTreeModel";
 
 /**
  * The diff the review page shows. It comes through this machine's checkout of the repository when
@@ -32,6 +35,8 @@ export type DiffState =
       readonly source: "checkout" | "github";
       /** Files GitHub sent no hunks for, such as binary or very large ones. */
       readonly withoutPatch: ReadonlyArray<string>;
+      /** Both sides of a changed file in full, for showing the whole file with its changes. */
+      readonly loadFiles: FileDiffContentsLoader;
     };
 
 function repoOf(project: EnvironmentProject): ReadonlyArray<string> {
@@ -91,6 +96,13 @@ export function PullDiffSource({
   };
   const result = useAtomValue(pullRequestEnvironment.diff(target));
   const retry = useAtomRefresh(pullRequestEnvironment.diff(target));
+  const getDiffFileContents = useAtomCommand(pullRequestEnvironment.diffFileContents);
+  const loadFiles = createPullRequestDiffFileContentsLoader(getDiffFileContents, {
+    environmentId: project.environmentId,
+    reference: { projectId: project.id, repository: repo, number },
+    commit,
+    cacheKey: cacheScopeOf(repo, number, commit),
+  });
 
   if (result._tag === "Failure") return children({ kind: "failed", retry });
   const data: PullRequestDiffResult | null = AsyncResult.getOrElse(result, () => null);
@@ -103,6 +115,7 @@ export function PullDiffSource({
     partial: data.truncated || data.nextCursor !== null,
     source: "checkout",
     withoutPatch: [],
+    loadFiles,
   });
 }
 
@@ -131,11 +144,8 @@ export function GitHubDiffSource({
     return children({ kind: "loading" });
   }
   const data = state.data;
-  const files = filesOf(
-    data,
-    unifiedPatchOf(data.files),
-    cacheScopeOf(`${owner}/${name}`, number, commit),
-  );
+  const scope = cacheScopeOf(`${owner}/${name}`, number, commit);
+  const files = filesOf(data, unifiedPatchOf(data.files), scope);
   if (files === null) return children({ kind: "unreadable" });
   return children({
     kind: "loaded",
@@ -143,5 +153,38 @@ export function GitHubDiffSource({
     partial: data.partial,
     source: "github",
     withoutPatch: data.files.filter((file) => file.patch == null).map((file) => file.path),
+    loadFiles: gitHubFilesLoader(pullKey, commit, scope),
   });
+}
+
+/** A file's text at `commit` from the backend. Fails for a binary file or one too large. */
+export async function loadHeadText(pullKey: PullKey, commit: string, path: string) {
+  const file = await reviewApi.file(pullKey, commit, path);
+  if (file.content != null) return file.content;
+  throw new Error(
+    file.omitted === "binary" ? "It's a binary file." : "It's too large to show here.",
+  );
+}
+
+/** Reads the head file from the backend and rebuilds the old side from the patch. */
+function gitHubFilesLoader(
+  pullKey: PullKey,
+  commit: string,
+  scope: string,
+): FileDiffContentsLoader {
+  return async (fileDiff) => {
+    const path = resolveFileDiffPath(fileDiff);
+    const contents = await loadHeadText(pullKey, commit, path);
+    const newFile = { name: path, contents, cacheKey: `${scope}:new:${path}` };
+    if (fileDiff.type === "rename-pure") return { oldFile: null, newFile };
+    const oldPath = fileDiff.prevName ?? path;
+    return {
+      oldFile: {
+        name: oldPath,
+        contents: oldContentsOf(fileDiff, contents),
+        cacheKey: `${scope}:old:${oldPath}`,
+      },
+      newFile,
+    };
+  };
 }

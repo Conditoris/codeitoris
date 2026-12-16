@@ -22,8 +22,9 @@ import { cn } from "~/lib/utils";
 import { ConditorisPageShell, LoadingRows, LoadProblem } from "../ConditorisPageShell";
 import { holds, loadMemberAccess, type MemberAccess } from "../memberAccess";
 import { StatusPill } from "../StatusPill";
+import { useOpenTabs } from "../ide/openTabs";
 import { type BackendData, useBackendData } from "../useBackendData";
-import type { PullView, ReviewSubmission, ThreadView } from "./githubSchemas";
+import type { PullTreeView, PullView, ReviewSubmission, ThreadView } from "./githubSchemas";
 import { isNotFound, setupStateOfError } from "./gitHubSetup";
 import { GitHubSetupNotice, useGitHubSetup } from "./GitHubSetupNotice";
 import { MergeControl } from "./MergeControl";
@@ -34,7 +35,10 @@ import {
   useLocalCheckout,
 } from "./PullDiffSource";
 import { type PullKey, reviewApi } from "./reviewApi";
-import { fileEntries, FileList, SelectedFile } from "./ReviewFiles";
+import { type Commenting, DiffProblem, fileEntries } from "./ReviewFiles";
+import { changesOf } from "./reviewTreeModel";
+import { ReviewTree } from "./ReviewTree";
+import { ReviewWorkspace } from "./ReviewWorkspace";
 import { latestVerdicts, type NewDraftComment, pullRefLabel, pullState } from "./reviewModel";
 import { useReviewDraft } from "./useReviewDraft";
 import { useStartReviewSession } from "./useStartReviewSession";
@@ -52,6 +56,28 @@ const loadPull = (ref: string): Promise<PullView | null> => {
     throw cause;
   });
 };
+const loadTree = (key: string): Promise<PullTreeView> => {
+  const [pull = "", commit = ""] = key.split("@");
+  const [owner = "", name = "", number = ""] = pull.split("/");
+  return reviewApi.tree({ owner, name, number: Number(number) }, commit);
+};
+
+/** The tree listing's state as a line above the tree, or null once it is complete. */
+function listingNote(state: BackendData<PullTreeView>, commit: string) {
+  if (state.kind === "failed") {
+    return {
+      kind: "failed" as const,
+      message: `Couldn't list the project's files: ${state.message}`,
+    };
+  }
+  if (state.kind === "loading" || state.data.headSha !== commit) {
+    return { kind: "loading" as const, message: "Listing files…" };
+  }
+  return state.data.truncated
+    ? { kind: "partial" as const, message: "GitHub listed only part of this project's files." }
+    : null;
+}
+
 const loadAccess = () => loadMemberAccess().then((member) => member.access);
 
 function repoProjectOf(access: MemberAccess | null, repo: string): string | null {
@@ -136,7 +162,30 @@ function ReviewBody({
   const checkout = useLocalCheckout(view.pull.repo);
   // The commit the diff and every comment are anchored to. It moves only when the person asks.
   const [reviewedSha, setReviewedSha] = useState(view.pull.headSha);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [{ tabs, active }, setOpenTabs] = useOpenTabs(
+    `review:${pullKey.owner}/${pullKey.name}#${pullKey.number}`,
+  );
+  const { state: treeState } = useBackendData(
+    `${pullKey.owner}/${pullKey.name}/${pullKey.number}@${reviewedSha}`,
+    loadTree,
+  );
+  const open = (path: string) =>
+    setOpenTabs((current) => ({
+      tabs: current.tabs.includes(path) ? current.tabs : [...current.tabs, path],
+      active: path,
+    }));
+  const close = (path: string) =>
+    setOpenTabs((current) => {
+      const index = current.tabs.indexOf(path);
+      const rest = current.tabs.filter((tab) => tab !== path);
+      return {
+        tabs: rest,
+        active:
+          current.active === path
+            ? (rest[Math.min(index, rest.length - 1)] ?? null)
+            : current.active,
+      };
+    });
 
   const setupView = setup.state.kind === "loaded" ? setup.state.data : null;
   const setupReady = setupView?.state === "ready";
@@ -181,16 +230,30 @@ function ReviewBody({
 
   const render = (diff: DiffState) => {
     const entries = fileEntries(diff, view.threads);
-    const current = entries.find((entry) => entry.path === selected) ?? entries[0] ?? null;
+    const changes = changesOf(entries);
+    const listed =
+      treeState.kind === "loaded" && treeState.data.headSha === reviewedSha
+        ? treeState.data.files.map((file) => file.path)
+        : [];
+    const commenting: Commenting = {
+      view,
+      drafts: review.drafts.filter((draft) => draft.commitId === reviewedSha),
+      canComment: blocker === null && diff.kind === "loaded" && written.ready,
+      renderThread,
+      onAddDraft: addDraft,
+      onRemoveDraft: removeDraft,
+    };
     return (
-      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[15rem_minmax(0,1fr)_21rem]">
-        <FileList
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[16rem_minmax(0,1fr)_21rem]">
+        <ReviewTree
+          listed={listed}
+          listing={listingNote(treeState, reviewedSha)}
           entries={entries}
-          selected={current?.path ?? null}
-          onSelect={setSelected}
-          loading={diff.kind === "loading"}
+          changes={changes}
+          selectedPath={active}
+          onOpenFile={open}
         />
-        <ScrollArea className="min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {diff.kind === "loaded" && diff.source === "github" ? (
             <div className="flex items-center gap-3 border-b px-4 py-2 text-muted-foreground text-xs">
               <p className="min-w-0 flex-1">
@@ -213,6 +276,11 @@ function ReviewBody({
               .
             </p>
           ) : null}
+          {diff.kind === "failed" || diff.kind === "unreadable" ? (
+            <div className="border-b p-3">
+              <DiffProblem diff={diff} view={view} />
+            </div>
+          ) : null}
           {reviewedSha === view.pull.headSha ? null : (
             <div className="border-b p-3">
               <Alert variant="info">
@@ -234,17 +302,19 @@ function ReviewBody({
               </Alert>
             </div>
           )}
-          <SelectedFile
+          <ReviewWorkspace
+            pullKey={pullKey}
+            commit={reviewedSha}
             diff={diff}
-            entry={current}
-            view={view}
-            drafts={review.drafts.filter((draft) => draft.commitId === reviewedSha)}
-            canComment={blocker === null && diff.kind === "loaded" && written.ready}
-            renderThread={renderThread}
-            onAddDraft={addDraft}
-            onRemoveDraft={removeDraft}
+            entries={entries}
+            commenting={commenting}
+            tabs={tabs}
+            active={active}
+            onSelect={(path) => setOpenTabs((current) => ({ ...current, active: path }))}
+            onOpen={open}
+            onClose={close}
           />
-        </ScrollArea>
+        </div>
         <aside aria-label="Review" className="flex min-h-0 flex-col border-s">
           <ScrollArea className="min-h-0 flex-1">
             <div className="flex flex-col gap-4 p-4">
@@ -278,7 +348,7 @@ function ReviewBody({
                 onRetrySave={written.retrySave}
                 blocked={setupReady ? blocker : "Set up GitHub first, above."}
                 onChange={written.update}
-                onJump={(draft) => setSelected(draft.path)}
+                onJump={(draft) => open(draft.path)}
                 onRemoveDraft={removeDraft}
                 preview={(submission: ReviewSubmission) =>
                   guarded(reviewApi.preview(pullKey, submission))
@@ -375,8 +445,9 @@ function StartReviewButton({
 }
 
 /**
- * The review session for one pull request: its changed files, the diff with GitHub's threads on
- * their lines, and the member's review, posted to GitHub as them. See plan 7.6.
+ * The review session for one pull request, laid out like the IDE: the project at the reviewed head
+ * as a tree with the changes marked, files in tabs with GitHub's threads on their lines, and the
+ * member's review, posted to GitHub as them. See plan 7.6.
  */
 export function PullReviewPage({ pullKey }: { readonly pullKey: PullKey | null }) {
   const ref = pullKey === null ? "" : `${pullKey.owner}/${pullKey.name}/${pullKey.number}`;
