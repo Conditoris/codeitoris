@@ -3,13 +3,45 @@ import type { GitStatus } from "@pierre/trees";
 
 const STATUS: Record<ChangeKind, GitStatus> = { M: "modified", A: "added", D: "deleted" };
 
-/** Every change in the worktree, by path relative to the session's folder. */
+/** Every uncommitted change in the worktree, by path relative to the session's folder. */
 export function changesByPath(view: WorktreeView | null): ReadonlyMap<string, ChangeKind> {
   return new Map(
     (view?.repos ?? []).flatMap((repo) =>
       repo.changes.map((change) => [change.path, change.kind] as const),
     ),
   );
+}
+
+/**
+ * What each repository's branch changed since its base, committed or not, plus its untracked
+ * files, by path relative to the session's folder. A repository with no base shows its
+ * uncommitted changes.
+ */
+export function branchChangesByPath(view: WorktreeView | null): ReadonlyMap<string, ChangeKind> {
+  return new Map(
+    (view?.repos ?? []).flatMap((repo) => {
+      const since = repo.sinceBase?.changes;
+      if (since === undefined) {
+        return repo.changes.map((change) => [change.path, change.kind] as const);
+      }
+      const listed = new Set(since.map((change) => change.path));
+      // Tracked edits are in the branch's diff already; an uncommitted edit that put a file back
+      // as the base had it is no change at all.
+      const untracked = repo.changes.filter(
+        (change) => change.kind === "A" && !listed.has(change.path),
+      );
+      return [...since, ...untracked].map((change) => [change.path, change.kind] as const);
+    }),
+  );
+}
+
+/** Whether any repository's changes are counted from its branch's base, not from HEAD. */
+export const countsFromBase = (view: WorktreeView | null) =>
+  (view?.repos ?? []).some((repo) => repo.sinceBase != null);
+
+/** The commit a changed file's diff starts from: its branch's base, else HEAD. */
+export function diffBaseOf(view: WorktreeView | null, path: string): string {
+  return repoOf(view, path)?.sinceBase?.mergeBase ?? "HEAD";
 }
 
 export function gitStatusEntries(changes: ReadonlyMap<string, ChangeKind>) {

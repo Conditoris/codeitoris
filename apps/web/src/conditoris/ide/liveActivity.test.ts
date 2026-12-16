@@ -165,6 +165,32 @@ describe("threadActivity", () => {
   it("has nothing to say about an empty thread", () => {
     expect(threadActivity([], FOLDER)).toEqual({ action: null, touches: [] });
   });
+
+  it("keeps every file a long thread edited, past the items it reads for the action", () => {
+    const early = [
+      item("file_change", -3600, "completed", { fileName: "/work/app/src/first.ts" }),
+      item("dynamic_tool", -3500, "completed", {
+        toolName: "Read",
+        input: { file_path: "/work/app/src/read-long-ago.ts" },
+      }),
+      item("file_change", -3400, "completed", { fileName: "/work/app/src/later.ts" }),
+      item("file_change", -3300, "completed", { fileName: "/elsewhere/notes.md" }),
+    ];
+    const chatter = Array.from({ length: 80 }, (_, index) =>
+      item("command_execution", index - 100, "completed", { input: "git status" }),
+    );
+    const recentRead = item("dynamic_tool", 0, "completed", {
+      toolName: "Read",
+      input: { file_path: "/work/app/src/later.ts" },
+    });
+    const activity = threadActivity([...early, ...chatter, recentRead], FOLDER);
+    expect(activity.action?.text).toBe("Read src/later.ts");
+    expect(activity.touches).toEqual([
+      // Read lately and edited earlier, so it stays as an edit once the read is old.
+      { path: "src/later.ts", kind: "editing", at: T0, active: false },
+      { path: "src/first.ts", kind: "editing", at: T0 - 3_600_000, active: false },
+    ]);
+  });
 });
 
 describe("workActivity", () => {
@@ -214,12 +240,23 @@ describe("liveTree", () => {
     expect(tree.marks.get("src/c.ts")?.[0]?.tone).toBe("fading");
   });
 
-  it("drops files no agent touched in the last five minutes", () => {
+  it("drops files an agent only read more than five minutes ago, and keeps the ones it edited", () => {
     const tree = liveTree(
-      [{ key: "main", title: "Main", colour: 0, root: null, touches: [touch("old.ts", 400)] }],
+      [
+        {
+          key: "main",
+          title: "Main",
+          colour: 0,
+          root: null,
+          touches: [touch("edited.ts", 4000), { ...touch("read.ts", 400), kind: "reading" }],
+        },
+      ],
       T0,
     );
-    expect(tree.paths).toEqual([]);
+    expect(tree.paths).toEqual(["edited.ts"]);
+    expect(tree.marks.get("edited.ts")).toEqual([
+      expect.objectContaining({ tone: "fading", title: "Main edited this" }),
+    ]);
   });
 
   it("puts an agent working in another folder under its own top folder", () => {
