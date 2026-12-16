@@ -1,6 +1,8 @@
 import type { CodeitorisStatus } from "@conditoris/client/localApi";
 import { createMemoryHistory } from "@tanstack/react-router";
+import { RunId, TurnItemId, type OrchestrationV2TurnItem, type ThreadId } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import * as DateTime from "effect/DateTime";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -26,6 +28,35 @@ const subagent = {
   title: "Search the repo",
   providerSubagentOf: parent.id,
 };
+
+// A tool call made just now, so Live mode still marks its file.
+function toolItem(
+  threadId: ThreadId,
+  id: string,
+  fields:
+    | { readonly type: "command_execution"; readonly input: string }
+    | { readonly type: "file_change"; readonly fileName: string },
+  status: "running" | "completed",
+): OrchestrationV2TurnItem {
+  const now = DateTime.nowUnsafe();
+  return {
+    id: TurnItemId.make(id),
+    threadId,
+    runId: RunId.make(`${threadId}-run-0`),
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 10,
+    status,
+    title: null,
+    startedAt: now,
+    completedAt: status === "running" ? null : now,
+    updatedAt: now,
+    ...fields,
+  };
+}
 
 vi.mock("~/environments/primary/auth", { spy: true });
 vi.mock(
@@ -133,6 +164,51 @@ it("lists a finished subagent the shell leaves out, and switches agents from the
   await agents.getByRole("button", { name: /Main agent/ }).click();
   await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ thread: parent.id }));
   await expect.element(drawer.getByText(/Answer 0 for ide-parent/).last()).toBeInTheDocument();
+});
+
+it("shows in Live mode what the shown agent and its subagents are doing", async () => {
+  const working = {
+    ...parent,
+    items: [
+      ...parent.items,
+      toolItem(
+        parent.id,
+        "parent-test",
+        { type: "command_execution", input: "bun test" },
+        "completed",
+      ),
+    ],
+  };
+  const editing = {
+    ...subagent,
+    items: [
+      ...subagent.items,
+      toolItem(
+        subagent.id,
+        "subagent-edit",
+        { type: "file_change", fileName: "/workspace/render/src/login.ts" },
+        "running",
+      ),
+    ],
+  };
+  await using ide = await openIde([working, editing]);
+  const { router } = ide;
+
+  await page.getByText(parent.title, { exact: true }).first().click();
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+
+  const activity = page.getByRole("region", { name: "Agent activity" });
+  await expect.element(activity.getByText("Ran bun test")).toBeVisible();
+  await expect.element(activity.getByText("Editing src/login.ts")).toBeVisible();
+
+  await activity.getByRole("button", { name: /Search the repo/ }).click();
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ thread: subagent.id }),
+  );
+  await expect.element(page.getByRole("tab", { name: /login\.ts/ })).toBeInTheDocument();
+  // Scoped to the shown subagent: its parent drops out of the activity list.
+  await expect.element(activity.getByText("Editing src/login.ts")).toBeVisible();
+  await expect.element(activity.getByText("Ran bun test")).not.toBeInTheDocument();
 });
 
 it("offers the chat view for a session it cannot open", async () => {

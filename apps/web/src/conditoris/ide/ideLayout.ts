@@ -4,6 +4,10 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 
 export type DrawerTab = "chat" | "terminal" | "testpilot";
 
+const TreeMode = Schema.Literals(["all", "changes", "live"]);
+/** What the file tree shows: every file, the changed ones, or the ones agents are on now. */
+export type TreeMode = typeof TreeMode.Type;
+
 /** The IDE page's columns and drawer, kept per person on this machine. */
 const IdeLayout = Schema.Struct({
   treeWidth: Schema.Number,
@@ -12,7 +16,9 @@ const IdeLayout = Schema.Struct({
   drawerShare: Schema.Number,
   drawerOpen: Schema.Boolean,
   drawerTab: Schema.Literals(["chat", "terminal", "testpilot"]),
-  changedOnly: Schema.Boolean,
+  // Layouts stored before the tree had modes hold this switch instead of treeMode.
+  changedOnly: Schema.optionalKey(Schema.Boolean),
+  treeMode: Schema.optionalKey(TreeMode),
   // Optional, so a layout stored before the agent list existed still decodes.
   agentsOpen: Schema.optionalKey(Schema.Boolean),
 });
@@ -24,7 +30,7 @@ const DEFAULT_LAYOUT: IdeLayout = {
   drawerShare: 0.35,
   drawerOpen: true,
   drawerTab: "chat",
-  changedOnly: false,
+  treeMode: "all",
   agentsOpen: true,
 };
 
@@ -35,7 +41,9 @@ const clamp = (value: number, range: { readonly min: number; readonly max: numbe
   Number.isFinite(value) ? Math.min(range.max, Math.max(range.min, value)) : range.min;
 
 /** A stored layout within bounds, whatever an older version or a hand edit left in storage. */
-export function clampLayout(stored: Partial<IdeLayout>): IdeLayout {
+export function clampLayout(
+  stored: Partial<IdeLayout>,
+): Omit<IdeLayout, "changedOnly" | "treeMode"> & { readonly treeMode: TreeMode } {
   const layout = { ...DEFAULT_LAYOUT, ...stored };
   return {
     treeWidth: clamp(layout.treeWidth, TREE_WIDTH),
@@ -43,7 +51,7 @@ export function clampLayout(stored: Partial<IdeLayout>): IdeLayout {
     drawerShare: clamp(layout.drawerShare, DRAWER_SHARE),
     drawerOpen: layout.drawerOpen,
     drawerTab: layout.drawerTab,
-    changedOnly: layout.changedOnly,
+    treeMode: stored.treeMode ?? (stored.changedOnly === true ? "changes" : "all"),
     agentsOpen: layout.agentsOpen ?? true,
   };
 }
