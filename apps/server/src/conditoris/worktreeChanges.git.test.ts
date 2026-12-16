@@ -15,6 +15,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { detachedBaseRef } from "./codeitorisHttp.ts";
 import { cachedBranchRange, worktreeView } from "./worktreeChanges.ts";
 
 const repo = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "codeitoris-worktree-"));
@@ -84,5 +85,38 @@ it.layer(layer)("worktreeView", (it) => {
         { path: "mail/Mailbox.kt", kind: "A" },
       ]);
     }),
+  );
+});
+
+it.layer(layer)("detachedBaseRef", (it) => {
+  it.effect(
+    "finds a base for a detached HEAD from the branch at HEAD, else the remote default",
+    () =>
+      Effect.gen(function* () {
+        const detached = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "codeitoris-detached-"));
+        const run = (...args: string[]) =>
+          NodeChildProcess.execFileSync("git", ["-C", detached, ...args], { encoding: "utf8" });
+        try {
+          run("init", "--quiet", "--initial-branch=main");
+          run("config", "user.email", "test@example.com");
+          run("config", "user.name", "Test");
+          run("commit", "--quiet", "--allow-empty", "-m", "base");
+          expect(yield* detachedBaseRef(detached)).toBeNull();
+
+          run("switch", "--quiet", "-c", "feat/split");
+          run("commit", "--quiet", "--allow-empty", "-m", "split");
+          run("switch", "--quiet", "--detach");
+          expect(yield* detachedBaseRef(detached)).toBeNull();
+
+          run("update-ref", "refs/remotes/origin/main", "main");
+          run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+          expect(yield* detachedBaseRef(detached)).toBe("origin/main");
+
+          run("config", "branch.feat/split.t3-merge-base", "main");
+          expect(yield* detachedBaseRef(detached)).toBe("main");
+        } finally {
+          NodeFS.rmSync(detached, { recursive: true, force: true });
+        }
+      }),
   );
 });
