@@ -1,6 +1,8 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { describe, expect, it } from "vite-plus/test";
 
+import { getRenderablePatch } from "~/lib/diffRendering";
+
 import type { ReviewView, ThreadView } from "./githubSchemas";
 import {
   EMPTY_REVIEW,
@@ -18,6 +20,7 @@ import {
   submissionBlocker,
   threadsByPath,
   toSubmission,
+  unifiedPatchOf,
 } from "./reviewModel";
 
 const draft = (overrides: Partial<DraftComment> = {}): DraftComment => ({
@@ -223,5 +226,27 @@ describe("saved drafts", () => {
     expect(fromSavedDraft({ event: "merge", body: "", comments: [] }).event).toBe("comment");
     expect(isEmptyReview(EMPTY_REVIEW)).toBe(true);
     expect(isEmptyReview({ ...EMPTY_REVIEW, event: "approve" })).toBe(false);
+  });
+});
+
+describe("unifiedPatchOf", () => {
+  it("joins GitHub's file hunks into a diff the patch parser splits back into files", () => {
+    const patch = unifiedPatchOf([
+      { path: "src/Claims.kt", status: "modified", patch: "@@ -1,2 +1,2 @@\n keep\n-old\n+new" },
+      { path: "src/New.kt", status: "added", patch: "@@ -0,0 +1 @@\n+fresh\n" },
+      {
+        path: "src/Moved.kt",
+        previousPath: "src/Old.kt",
+        status: "renamed",
+        patch: "@@ -1 +1 @@\n-a\n+b",
+      },
+      { path: "art/map.png", status: "added", patch: null },
+    ]);
+    const parsed = getRenderablePatch(patch, "test");
+    const files = parsed?.kind === "files" ? parsed.files : [];
+    expect(files.map((file) => file.name)).toEqual(["src/Claims.kt", "src/New.kt", "src/Moved.kt"]);
+    expect(files[2]?.prevName).toBe("src/Old.kt");
+    expect([files[1]?.type, files[2]?.type]).toEqual(["new", "rename-changed"]);
+    expect(files.map((file) => file.hunks.length)).toEqual([1, 1, 1]);
   });
 });

@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { BotIcon, ExternalLinkIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { openCommandPalette } from "~/commandPaletteBus";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -26,7 +27,12 @@ import type { PullView, ReviewSubmission, ThreadView } from "./githubSchemas";
 import { isNotFound, setupStateOfError } from "./gitHubSetup";
 import { GitHubSetupNotice, useGitHubSetup } from "./GitHubSetupNotice";
 import { MergeControl } from "./MergeControl";
-import { type DiffState, PullDiffSource, useLocalCheckout } from "./PullDiffSource";
+import {
+  type DiffState,
+  GitHubDiffSource,
+  PullDiffSource,
+  useLocalCheckout,
+} from "./PullDiffSource";
 import { type PullKey, reviewApi } from "./reviewApi";
 import { fileEntries, FileList, SelectedFile } from "./ReviewFiles";
 import { latestVerdicts, type NewDraftComment, pullRefLabel, pullState } from "./reviewModel";
@@ -62,6 +68,16 @@ function developBlocker(repo: string, accessState: BackendData<MemberAccess>): s
   return holds(access, "develop", project)
     ? null
     : `Reviewing needs the develop permission on ${project ?? "this repository's network"}.`;
+}
+
+const openAddProject = () => openCommandPalette({ open: "add-project" });
+
+function AddProjectButton() {
+  return (
+    <Button size="compact" variant="outline" onClick={openAddProject}>
+      Add project
+    </Button>
+  );
 }
 
 function PullHeader({ view }: { readonly view: PullView }) {
@@ -175,6 +191,14 @@ function ReviewBody({
           loading={diff.kind === "loading"}
         />
         <ScrollArea className="min-h-0 flex-1">
+          {diff.kind === "loaded" && diff.source === "github" ? (
+            <div className="flex items-center gap-3 border-b px-4 py-2 text-muted-foreground text-xs">
+              <p className="min-w-0 flex-1">
+                {view.pull.repo} isn't a project here, so this diff comes from GitHub.
+              </p>
+              <AddProjectButton />
+            </div>
+          ) : null}
           {diff.kind === "loaded" && diff.partial ? (
             <p className="border-b px-4 py-2 text-muted-foreground text-xs">
               GitHub sent part of this diff. The rest is on{" "}
@@ -295,7 +319,9 @@ function ReviewBody({
     <div className="flex min-h-0 flex-1 flex-col">
       <PullHeader view={view} />
       {checkout === null ? (
-        render({ kind: "no-checkout" })
+        <GitHubDiffSource pullKey={pullKey} commit={reviewedSha}>
+          {render}
+        </GitHubDiffSource>
       ) : (
         <PullDiffSource
           project={checkout}
@@ -322,8 +348,9 @@ function StartReviewButton({
   const [busy, setBusy] = useState(false);
   if (start === null) {
     return (
-      <span className="text-xs text-muted-foreground">
-        Add {pullKey.name} as a project to review it with an agent.
+      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+        An agent review needs {pullKey.name} as a project.
+        <AddProjectButton />
       </span>
     );
   }
