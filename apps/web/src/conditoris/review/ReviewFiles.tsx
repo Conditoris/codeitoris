@@ -4,23 +4,13 @@ import type { ReactNode } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { ScrollArea } from "~/components/ui/scroll-area";
-import { Skeleton } from "~/components/ui/skeleton";
 import { resolveFileDiffPath } from "~/lib/diffRendering";
-import { cn } from "~/lib/utils";
 
 import { LoadingRows } from "../ConditorisPageShell";
 import type { PullView, ThreadView } from "./githubSchemas";
 import type { DiffState } from "./PullDiffSource";
 import { ReviewDiff } from "./ReviewDiff";
-import {
-  type DraftComment,
-  fileStat,
-  isPlaced,
-  type NewDraftComment,
-  splitPath,
-  threadsByPath,
-} from "./reviewModel";
+import { type DraftComment, isPlaced, type NewDraftComment, threadsByPath } from "./reviewModel";
 
 /** A file of the pull request: changed in the diff, or only carrying review threads. */
 export interface FileEntry {
@@ -52,76 +42,6 @@ export function fileEntries(
   return entries;
 }
 
-export function FileList({
-  entries,
-  selected,
-  onSelect,
-  loading,
-}: {
-  readonly entries: ReadonlyArray<FileEntry>;
-  readonly selected: string | null;
-  readonly onSelect: (path: string) => void;
-  readonly loading: boolean;
-}) {
-  return (
-    <nav aria-label="Changed files" className="flex min-h-0 flex-col border-e">
-      <h3 className="px-3 pt-3 pb-1 font-medium text-muted-foreground text-xs">
-        Files{entries.length === 0 ? "" : ` (${entries.length})`}
-      </h3>
-      <ScrollArea className="min-h-0 flex-1">
-        {loading && entries.length === 0 ? (
-          <div className="flex flex-col gap-2 p-3" aria-busy="true" aria-label="Loading files">
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-full" />
-          </div>
-        ) : (
-          <ul className="flex flex-col p-1">
-            {entries.map((entry) => {
-              const { folder, file } = splitPath(entry.path);
-              const stat = entry.file === null ? null : fileStat(entry.file);
-              return (
-                <li key={entry.path}>
-                  <button
-                    type="button"
-                    aria-current={entry.path === selected ? "true" : undefined}
-                    className={cn(
-                      "flex w-full flex-col rounded-md px-2 py-1.5 text-start outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                      entry.path === selected && "bg-accent",
-                    )}
-                    onClick={() => onSelect(entry.path)}
-                  >
-                    <span className="flex w-full items-center gap-2 text-sm">
-                      <span className="min-w-0 flex-1 truncate">{file}</span>
-                      {entry.openThreads === 0 ? null : (
-                        <span
-                          className="text-info-foreground text-xs"
-                          aria-label={`${entry.openThreads} open threads`}
-                        >
-                          {entry.openThreads}
-                        </span>
-                      )}
-                    </span>
-                    <span className="flex w-full gap-2 text-muted-foreground text-xs">
-                      <span className="min-w-0 flex-1 truncate">{folder}</span>
-                      {stat === null ? null : (
-                        <span className="shrink-0 tabular-nums">
-                          <span className="text-success-foreground">+{stat.additions}</span>{" "}
-                          <span className="text-destructive-foreground">-{stat.deletions}</span>
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </ScrollArea>
-    </nav>
-  );
-}
-
 function FileThreads({
   title,
   threads,
@@ -147,32 +67,14 @@ function FileThreads({
   );
 }
 
-export function SelectedFile({
-  diff,
-  entry,
-  view,
-  drafts,
-  canComment,
-  renderThread,
-  onAddDraft,
-  onRemoveDraft,
-}: {
-  readonly diff: DiffState;
-  readonly entry: FileEntry | null;
-  readonly view: PullView;
-  readonly drafts: ReadonlyArray<DraftComment>;
-  readonly canComment: boolean;
-  readonly renderThread: (thread: ThreadView) => ReactNode;
-  readonly onAddDraft: (draft: NewDraftComment) => void;
-  readonly onRemoveDraft: (id: string) => void;
-}) {
-  if (diff.kind === "loading") return <LoadingRows />;
-  const failed =
-    diff.kind === "failed" ? (
+/** Why the diff can't show, or null. */
+export function DiffProblem({ diff, view }: { readonly diff: DiffState; readonly view: PullView }) {
+  if (diff.kind === "failed") {
+    return (
       <Alert variant="warning">
         <AlertTitle>Couldn't load the diff</AlertTitle>
         <AlertDescription>
-          GitHub didn't send the changes to this machine. Threads below still work.
+          GitHub didn't send the changes to this machine. Threads still work.
         </AlertDescription>
         <AlertAction>
           <Button size="compact" variant="outline" onClick={diff.retry}>
@@ -180,7 +82,10 @@ export function SelectedFile({
           </Button>
         </AlertAction>
       </Alert>
-    ) : diff.kind === "unreadable" ? (
+    );
+  }
+  if (diff.kind === "unreadable") {
+    return (
       <Alert variant="warning">
         <AlertTitle>Couldn't read the diff</AlertTitle>
         <AlertDescription>
@@ -188,30 +93,46 @@ export function SelectedFile({
           <a className="underline" href={`${view.pull.url}/files`} target="_blank" rel="noreferrer">
             GitHub
           </a>
-          . Threads below still work.
+          . Threads still work.
         </AlertDescription>
       </Alert>
-    ) : null;
-  if (entry === null) {
-    return (
-      <div className="flex flex-col gap-3 p-4">
-        {failed}
-        {diff.kind === "loaded" ? (
-          <p className="text-muted-foreground text-sm">This pull request changes no files.</p>
-        ) : null}
-      </div>
     );
   }
+  return null;
+}
+
+/** What the page passes down to every file's diff for commenting. */
+export interface Commenting {
+  readonly view: PullView;
+  readonly drafts: ReadonlyArray<DraftComment>;
+  readonly canComment: boolean;
+  readonly renderThread: (thread: ThreadView) => ReactNode;
+  readonly onAddDraft: (draft: NewDraftComment) => void;
+  readonly onRemoveDraft: (id: string) => void;
+}
+
+/**
+ * One changed file: its diff with threads and the member's comments on their lines, and threads
+ * that no longer sit on a line below. With `whole`, the file loaded in full, it shows the whole
+ * file with the changes in place instead of the hunks alone.
+ */
+export function FileChanges({
+  entry,
+  whole,
+  commenting,
+}: {
+  readonly entry: FileEntry;
+  readonly whole?: FileDiffMetadata | undefined;
+  readonly commenting: Commenting;
+}) {
+  const file = whole ?? entry.file;
+  const { view, drafts, canComment, renderThread, onAddDraft, onRemoveDraft } = commenting;
   const threads = view.threads.filter((thread) => thread.path === entry.path);
   const fileDrafts = drafts.filter((draft) => draft.path === entry.path);
-  const placed = entry.file === null ? [] : threads.filter(isPlaced);
+  const placed = file === null ? [] : threads.filter(isPlaced);
   const unplaced = threads.filter((thread) => !placed.includes(thread));
   return (
-    <div className="flex flex-col">
-      <h3 className="sticky top-0 z-10 truncate border-b bg-background px-4 py-2 font-mono text-xs">
-        {entry.path}
-      </h3>
-      {failed === null ? null : <div className="p-4">{failed}</div>}
+    <>
       {entry.withoutPatch ? (
         <p className="p-4 text-muted-foreground text-sm">
           GitHub sends no line changes for this file, as with a binary file or one too large to show
@@ -221,7 +142,7 @@ export function SelectedFile({
           </a>
           .
         </p>
-      ) : entry.file === null ? null : entry.file.hunks.length === 0 ? (
+      ) : file === null ? null : file.hunks.length === 0 ? (
         <p className="p-4 text-muted-foreground text-sm">
           No text changes to show for this file, such as a binary file or a rename.
         </p>
@@ -229,20 +150,54 @@ export function SelectedFile({
         <ReviewDiff
           key={entry.path}
           path={entry.path}
-          file={entry.file}
+          file={file}
           threads={placed}
           drafts={fileDrafts}
           canComment={canComment}
+          expandUnchanged={whole !== undefined}
           renderThread={renderThread}
           onAddDraft={onAddDraft}
           onRemoveDraft={onRemoveDraft}
         />
       )}
       <FileThreads
-        title={entry.file === null ? "Threads on this file" : "Outdated threads"}
+        title={file === null ? "Threads on this file" : "Outdated threads"}
         threads={unplaced}
         renderThread={renderThread}
       />
+    </>
+  );
+}
+
+/** Every changed file's hunks one after another. The page shows why the diff failed, if it did. */
+export function AllChanges({
+  diff,
+  entries,
+  commenting,
+  onOpen,
+}: {
+  readonly diff: DiffState;
+  readonly entries: ReadonlyArray<FileEntry>;
+  readonly commenting: Commenting;
+  readonly onOpen: (path: string) => void;
+}) {
+  if (diff.kind === "loading") return <LoadingRows />;
+  return (
+    <div className="flex flex-col">
+      {diff.kind === "loaded" && entries.length === 0 ? (
+        <p className="p-4 text-muted-foreground text-sm">This pull request changes no files.</p>
+      ) : null}
+      {entries.map((entry) => (
+        <section key={entry.path} aria-label={entry.path} className="border-b">
+          <h3 className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background px-4 py-1.5 text-xs">
+            <span className="min-w-0 flex-1 truncate font-mono">{entry.path}</span>
+            <Button size="xs" variant="ghost" onClick={() => onOpen(entry.path)}>
+              Open file
+            </Button>
+          </h3>
+          <FileChanges entry={entry} commenting={commenting} />
+        </section>
+      ))}
     </div>
   );
 }

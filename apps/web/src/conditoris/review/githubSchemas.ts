@@ -153,3 +153,21 @@ export const PullDiffView = Schema.Struct({
   partial: Schema.Boolean,
 });
 export type PullDiffView = typeof PullDiffView.Type;
+
+/** Every file at `headSha`. `truncated` when GitHub stopped listing before the end. */
+export const PullTreeView = Schema.Struct({
+  headSha: Schema.String,
+  files: Schema.Array(Schema.Struct({ path: Schema.String, size: Schema.Number })),
+  truncated: Schema.Boolean,
+});
+export type PullTreeView = typeof PullTreeView.Type;
+
+/** One file at `headSha`. `content` is null when `omitted` says why: `binary` or `too-large`. */
+export const PullFileView = Schema.Struct({
+  path: Schema.String,
+  headSha: Schema.String,
+  size: Schema.Number,
+  content: optional(Schema.String),
+  omitted: optional(Schema.String),
+});
+export type PullFileView = typeof PullFileView.Type;

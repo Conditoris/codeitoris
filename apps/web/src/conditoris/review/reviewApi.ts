@@ -6,7 +6,9 @@ import {
   CommentView,
   MergeView,
   PullDiffView,
+  PullFileView,
   PullSummaryView,
+  PullTreeView,
   PullView,
   type ReviewDraftRequest,
   ReviewDraftView,
@@ -26,6 +28,8 @@ export interface PullKey {
 const decodeSummaries = decodeWith(Schema.decodeUnknownSync(Schema.Array(PullSummaryView)));
 const decodePull = decodeWith(Schema.decodeUnknownSync(PullView));
 const decodeDiff = decodeWith(Schema.decodeUnknownSync(PullDiffView));
+const decodeTree = decodeWith(Schema.decodeUnknownSync(PullTreeView));
+const decodeFile = decodeWith(Schema.decodeUnknownSync(PullFileView));
 const decodePreview = decodeWith(Schema.decodeUnknownSync(ReviewPreview));
 const decodeReview = decodeWith(Schema.decodeUnknownSync(ReviewView));
 const decodeComment = decodeWith(Schema.decodeUnknownSync(CommentView));
@@ -47,6 +51,11 @@ export const reviewApi = {
   /** The files GitHub shows for the pull request at `commit`, for reading it without a checkout. */
   diff: (key: PullKey, commit: string) =>
     callBackend("GET", `${pullPath(key)}/diff`, decodeDiff, { query: { commit } }),
+  /** Every file at `commit`, for browsing the whole project. */
+  tree: (key: PullKey, commit: string) =>
+    callBackend("GET", `${pullPath(key)}/tree`, decodeTree, { query: { commit } }),
+  file: (key: PullKey, commit: string, path: string) =>
+    callBackend("GET", `${pullPath(key)}/file`, decodeFile, { query: { commit, path } }),
   preview: (key: PullKey, submission: ReviewSubmission) =>
     callBackend("POST", `${pullPath(key)}/reviews/preview`, decodePreview, { body: submission }),
   submit: (key: PullKey, submission: ReviewSubmission) =>
