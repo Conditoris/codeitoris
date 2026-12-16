@@ -10,8 +10,7 @@ import { cn } from "~/lib/utils";
 
 import { FileNotice, fileName } from "../ide/FilePane";
 import { messageOf } from "../useBackendData";
-import { type DiffState, loadHeadText } from "./PullDiffSource";
-import type { PullKey } from "./reviewApi";
+import type { DiffState } from "./PullDiffSource";
 import { AllChanges, type Commenting, type FileEntry, FileChanges } from "./ReviewFiles";
 
 // CodeMirror and its language modes load only when an unchanged file is first opened.
@@ -97,15 +96,15 @@ function ChangedFilePane({
 
 /** A file the pull request leaves as it was, read-only at the head. */
 function HeadFilePane({
-  pullKey,
   commit,
   path,
+  read,
 }: {
-  readonly pullKey: PullKey;
   readonly commit: string;
   readonly path: string;
+  readonly read: (path: string) => Promise<string>;
 }) {
-  const text = useLoaded(`${commit}:${path}`, () => loadHeadText(pullKey, commit, path));
+  const text = useLoaded(`${commit}:${path}`, () => read(path));
   if (text.kind === "loading") return <Loading label="Loading the file" />;
   if (text.kind === "failed")
     return <FileNotice title="Can't show this file">{text.message}</FileNotice>;
@@ -171,7 +170,6 @@ function Tab({
  * changes in place; any other file opens read-only. `active` null is the "All changes" tab.
  */
 export function ReviewWorkspace({
-  pullKey,
   commit,
   diff,
   entries,
@@ -182,7 +180,6 @@ export function ReviewWorkspace({
   onOpen,
   onClose,
 }: {
-  readonly pullKey: PullKey;
   readonly commit: string;
   readonly diff: DiffState;
   readonly entries: ReadonlyArray<FileEntry>;
@@ -227,7 +224,13 @@ export function ReviewWorkspace({
     }
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <HeadFilePane key={active} pullKey={pullKey} commit={commit} path={active} />
+        {diff.kind === "loaded" ? (
+          <HeadFilePane key={active} commit={commit} path={active} read={diff.readFile} />
+        ) : diff.kind === "loading" ? (
+          <Loading label="Loading the diff" />
+        ) : (
+          <FileNotice title="Can't show this file">Files open once the diff loads.</FileNotice>
+        )}
         {entry === undefined ? null : (
           <div className="max-h-[40%] shrink-0 overflow-auto border-t">
             <FileChanges entry={entry} commenting={commenting} />

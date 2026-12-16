@@ -1,6 +1,13 @@
+import {
+  type RemoveReviewCheckoutRequest,
+  ReviewCheckoutFile,
+  type ReviewCheckoutRequest,
+  ReviewCheckoutView,
+} from "@conditoris/client/reviewCheckout";
+import { LOCAL_API_PREFIX } from "@conditoris/client/localApi";
 import * as Schema from "effect/Schema";
 
-import { callBackend, decodeWith } from "../codeitorisApi";
+import { callBackend, decodeWith, send } from "../codeitorisApi";
 import { setupApi } from "../setup/setupApi";
 import {
   CommentView,
@@ -36,6 +43,8 @@ const decodeComment = decodeWith(Schema.decodeUnknownSync(CommentView));
 const decodeThread = decodeWith(Schema.decodeUnknownSync(ThreadView));
 const decodeMerge = decodeWith(Schema.decodeUnknownSync(MergeView));
 const decodeDraft = decodeWith(Schema.decodeUnknownSync(ReviewDraftView));
+const decodeCheckout = decodeWith(Schema.decodeUnknownSync(ReviewCheckoutView));
+const decodeCheckoutFile = decodeWith(Schema.decodeUnknownSync(ReviewCheckoutFile));
 const nothing = () => undefined;
 
 const pullPath = ({ owner, name, number }: PullKey) =>
@@ -76,6 +85,19 @@ export const reviewApi = {
   discardDraft: (key: PullKey) => callBackend("DELETE", `${pullPath(key)}/draft`, nothing),
   merge: (key: PullKey, expectedHeadSha: string) =>
     callBackend("POST", `${pullPath(key)}/merge`, decodeMerge, { body: { expectedHeadSha } }),
+};
+
+/** The review checkout on this machine's server. See `@conditoris/client/reviewCheckout`. */
+export const checkoutApi = {
+  prepare: (request: ReviewCheckoutRequest) =>
+    send("POST", `${LOCAL_API_PREFIX}/review-checkout`, request).then(decodeCheckout),
+  remove: (request: RemoveReviewCheckoutRequest) =>
+    send("POST", `${LOCAL_API_PREFIX}/review-checkout/remove`, request).then(nothing),
+  /** A file at `commit` in the checkout at `folder`. */
+  file: (folder: string, commit: string, path: string) =>
+    send("GET", `${LOCAL_API_PREFIX}/review-checkout/file`, undefined, { folder, commit, path })
+      .then(decodeCheckoutFile)
+      .then((file) => file.contents),
 };
 
 /**

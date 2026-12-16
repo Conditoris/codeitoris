@@ -18,6 +18,12 @@ import {
   MAX_LANGUAGE_SERVERS,
 } from "@conditoris/client/codeIntel";
 import { CacheRequest, PlaceRequest } from "@conditoris/client/corrections";
+import {
+  RemoveReviewCheckoutRequest,
+  ReviewCheckoutFile,
+  ReviewCheckoutRequest,
+  ReviewCheckoutView,
+} from "@conditoris/client/reviewCheckout";
 import { type BackendError, isBackendProblem, isSessionEnded } from "@conditoris/client/problem";
 import {
   type AuthEnvironmentScope,
@@ -25,6 +31,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
 import type * as Context from "effect/Context";
@@ -48,7 +55,14 @@ import { git } from "./backendSessionOpen.ts";
 import { type CodeIntel, CodeIntelService } from "./codeIntel/codeIntel.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 import { makeFolderRepos } from "./folderRepos.ts";
-import { makeServerProjectsRoot } from "./serverProjectsRoot.ts";
+import { makeServerProjectsRoot, makeWorktreesRoot } from "./serverProjectsRoot.ts";
+import {
+  makeReviewCheckoutLocks,
+  prepareReviewCheckout,
+  removeReviewCheckout,
+  ReviewCheckoutProblem,
+  reviewFileAt,
+} from "./reviewCheckout.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
 import { placeFile, type ReviewCache, ReviewCacheService } from "./reviewOriginals.ts";
 import { isInsideAny, worktreeView } from "./worktreeChanges.ts";
@@ -744,6 +758,127 @@ const originalFileRoute = (
     }),
   );
 
+type ReviewCheckoutDeps = {
+  readonly diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>;
+  readonly projects: Option.Option<ProjectService.ProjectService["Service"]>;
+  readonly worktreesRoot: Effect.Effect<string | null>;
+  readonly lock: ReturnType<typeof makeReviewCheckoutLocks>;
+};
+
+const checkoutProblem = (error: ReviewCheckoutProblem) =>
+  problem(error.status, error.code, error.detail);
+
+/**
+ * Runs `work` on the review checkout of a project's pull request, refusing a folder that is no
+ * project here. One request at a time per pull request.
+ */
+const withReviewCheckout = Effect.fn("Codeitoris.withReviewCheckout")(function* <
+  A extends { readonly folder: string; readonly number: number },
+>(
+  deps: ReviewCheckoutDeps,
+  body: Option.Option<A>,
+  work: (
+    request: A,
+    worktreesRoot: string,
+  ) => Effect.Effect<
+    HttpServerResponse.HttpServerResponse,
+    ReviewCheckoutProblem,
+    Effect.Services<ReturnType<LocalRepos>>
+  >,
+) {
+  if (Option.isNone(body)) {
+    return problem(400, "codeitoris.bad-request", "Send the project folder and pull request.");
+  }
+  const request = body.value;
+  const path = yield* Path.Path.pipe(Effect.provide(deps.diskContext));
+  if (
+    !path.isAbsolute(request.folder) ||
+    !isInsideAny(request.folder, yield* allProjectFolders(deps.projects), path)
+  ) {
+    return unknownFolder();
+  }
+  const worktreesRoot = yield* deps.worktreesRoot;
+  if (worktreesRoot === null) {
+    return problem(
+      503,
+      "codeitoris.no-worktrees-folder",
+      "The worktree location in Settings is not a folder this machine can use.",
+    );
+  }
+  return yield* work(request, worktreesRoot).pipe(
+    deps.lock(`${path.resolve(request.folder)}#${request.number}`),
+    Effect.catchTags({
+      ReviewCheckoutProblem: (error) => Effect.succeed(checkoutProblem(error)),
+    }),
+    Effect.provide(deps.diskContext),
+  );
+});
+
+/** Checks a pull request out in its own worktree for the review page. See `reviewCheckout.ts`. */
+const reviewCheckoutRoute = (deps: ReviewCheckoutDeps) =>
+  route(
+    "POST",
+    "/review-checkout",
+    AuthSourceControlWriteScope,
+    Effect.gen(function* () {
+      const body = yield* jsonBody(ReviewCheckoutRequest);
+      return yield* withReviewCheckout(deps, body, (request, worktreesRoot) =>
+        prepareReviewCheckout(request, worktreesRoot).pipe(
+          Effect.flatMap((view) => json(ReviewCheckoutView, view)),
+        ),
+      );
+    }),
+  );
+
+/** Removes a settled pull request's review worktree. */
+const removeReviewCheckoutRoute = (deps: ReviewCheckoutDeps) =>
+  route(
+    "POST",
+    "/review-checkout/remove",
+    AuthSourceControlWriteScope,
+    Effect.gen(function* () {
+      const body = yield* jsonBody(RemoveReviewCheckoutRequest);
+      return yield* withReviewCheckout(deps, body, (request, worktreesRoot) =>
+        removeReviewCheckout(request, worktreesRoot).pipe(
+          Effect.as(HttpServerResponse.empty({ status: 204 })),
+        ),
+      );
+    }),
+  );
+
+/** A file at a commit in a review worktree, for both sides of a changed file and unchanged ones. */
+const reviewCheckoutFileRoute = (
+  diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
+  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+) =>
+  route(
+    "GET",
+    "/review-checkout/file",
+    AuthFilesystemReadScope,
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const params = searchParams(request);
+      const folder = params.get("folder") ?? "";
+      const path = yield* Path.Path.pipe(Effect.provide(diskContext));
+      if (!path.isAbsolute(folder) || !(yield* isManagedWorktreePath(path.resolve(folder)))) {
+        return unknownFolder();
+      }
+      return yield* reviewFileAt(folder, params.get("commit") ?? "", params.get("path") ?? "").pipe(
+        Effect.flatMap((contents) =>
+          contents === null
+            ? Effect.succeed(
+                problem(404, "codeitoris.not-at-commit", "The commit does not have this file."),
+              )
+            : json(ReviewCheckoutFile, { contents }),
+        ),
+        Effect.catchTags({
+          ReviewCheckoutProblem: (error) => Effect.succeed(checkoutProblem(error)),
+        }),
+        Effect.provide(diskContext),
+      );
+    }),
+  );
+
 /** Whether a folder is a worktree this server made. False where the server's settings are absent. */
 const managedWorktreeCheck = Effect.gen(function* () {
   const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
@@ -765,6 +900,12 @@ export const routes = Layer.unwrap(
     const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
     const isManagedWorktreePath = yield* managedWorktreeCheck;
     const serverProjectsRoot = yield* makeServerProjectsRoot;
+    const reviewCheckout: ReviewCheckoutDeps = {
+      diskContext,
+      projects,
+      worktreesRoot: yield* makeWorktreesRoot,
+      lock: makeReviewCheckoutLocks(),
+    };
     const { cache } = yield* ReviewCacheService;
     const { codeIntel } = yield* CodeIntelService;
     return Layer.mergeAll(
@@ -783,6 +924,9 @@ export const routes = Layer.unwrap(
       reviewPlaceRoute(cache, diskContext, projects, isManagedWorktreePath),
       reviewCacheRoute(cache),
       originalFileRoute(diskContext, projects, isManagedWorktreePath),
+      reviewCheckoutRoute(reviewCheckout),
+      removeReviewCheckoutRoute(reviewCheckout),
+      reviewCheckoutFileRoute(diskContext, isManagedWorktreePath),
       ...(["/code-intel/definition", "/code-intel/hover", "/code-intel/references"] as const).map(
         (path) => codeIntelRoute(path, codeIntel, diskContext, projects, isManagedWorktreePath),
       ),
