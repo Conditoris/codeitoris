@@ -217,14 +217,6 @@ export function threadsByPath(threads: ReadonlyArray<ThreadView>): ReadonlyArray
 /** A thread GitHub can still place on a line of the diff on show. */
 export const isPlaced = (thread: ThreadView) => !thread.outdated && thread.line !== null;
 
-/** The last path segment, for a file list that has the directory on its own line. */
-export function splitPath(path: string): { readonly folder: string; readonly file: string } {
-  const slash = path.lastIndexOf("/");
-  return slash === -1
-    ? { folder: "", file: path }
-    : { folder: path.slice(0, slash), file: path.slice(slash + 1) };
-}
-
 const VERDICT_LABEL: Record<string, string> = {
   APPROVED: "approved",
   CHANGES_REQUESTED: "requested changes",

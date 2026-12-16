@@ -27,7 +27,7 @@ const REMOVED_COLOR = "var(--destructive-foreground)";
 const THREAD_COLOR = "var(--info-foreground)";
 
 /** The project at the head or only its changes, kept per person on this machine. */
-export function useReviewTreeMode() {
+function useReviewTreeMode() {
   return useLocalStorage<TreeMode, TreeMode>("codeitoris.reviewTreeMode", "changes", TreeMode);
 }
 
