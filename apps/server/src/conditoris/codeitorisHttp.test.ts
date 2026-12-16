@@ -305,6 +305,19 @@ describe("Codeitoris local routes", () => {
     expect(await response.json()).toMatchObject({ code: "codeitoris.unknown-folder" });
   });
 
+  it.each(["--output=/tmp/x", "HEAD~1", "main", "a".repeat(39)])(
+    "reads an old file only at HEAD or a full commit id, never at %s",
+    async (ref) => {
+      const { handler } = fixture([AuthFilesystemReadScope], async () => new Response(""));
+      const folder = encodeURIComponent(process.cwd());
+      const response = await handler(
+        local(`/worktree/original?folder=${folder}&path=a.ts&ref=${encodeURIComponent(ref)}`),
+      );
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "codeitoris.bad-ref" });
+    },
+  );
+
   it("needs file read access for the worktree", async () => {
     const { handler } = fixture([AuthOrchestrationReadScope], async () => new Response(""));
     const folder = encodeURIComponent(process.cwd());

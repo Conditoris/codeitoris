@@ -1,7 +1,14 @@
 import type { WorktreeView } from "@conditoris/client/worktree";
 import { describe, expect, it } from "vite-plus/test";
 
-import { changeCounts, changesByPath, repoOf, treePaths } from "./worktreeModel";
+import {
+  branchChangesByPath,
+  changeCounts,
+  changesByPath,
+  diffBaseOf,
+  repoOf,
+  treePaths,
+} from "./worktreeModel";
 
 const view: WorktreeView = {
   folder: "D:/work",
@@ -52,5 +59,53 @@ describe("worktree model", () => {
     expect(repoOf(view, "web/old.ts")?.gitHubName).toBe("acme/web");
     expect(repoOf(view, "notes.md")).toBeNull();
     expect(repoOf({ ...view, repos: [view.repos[0]!] }, null)?.branch).toBe("feat/x");
+  });
+});
+
+describe("changes since the branch's base", () => {
+  const MERGE_BASE = "a".repeat(40);
+  const branched: WorktreeView = {
+    folder: "D:/work",
+    repos: [
+      {
+        ...view.repos[0]!,
+        changes: [
+          { path: "api/src/a.ts", kind: "M" },
+          { path: "api/notes.txt", kind: "A" },
+          { path: "api/src/reverted.ts", kind: "M" },
+        ],
+        sinceBase: {
+          baseRef: "origin/main",
+          mergeBase: MERGE_BASE,
+          changes: [
+            { path: "api/src/a.ts", kind: "M" },
+            { path: "api/src/committed.ts", kind: "A" },
+            { path: "api/src/gone.ts", kind: "D" },
+          ],
+          changesOmitted: false,
+        },
+      },
+      { ...view.repos[1]!, sinceBase: null },
+    ],
+  };
+
+  it("lists committed work with untracked files, and uncommitted changes where there is no base", () => {
+    expect([...branchChangesByPath(branched)]).toEqual([
+      ["api/src/a.ts", "M"],
+      ["api/src/committed.ts", "A"],
+      ["api/src/gone.ts", "D"],
+      ["api/notes.txt", "A"],
+      ["web/old.ts", "D"],
+    ]);
+  });
+
+  it("falls back to uncommitted changes from a server that sends no base", () => {
+    expect(branchChangesByPath(view)).toEqual(changesByPath(view));
+  });
+
+  it("diffs a file from its branch's base, else from HEAD", () => {
+    expect(diffBaseOf(branched, "api/src/a.ts")).toBe(MERGE_BASE);
+    expect(diffBaseOf(branched, "web/old.ts")).toBe("HEAD");
+    expect(diffBaseOf(null, "api/src/a.ts")).toBe("HEAD");
   });
 });

@@ -14,6 +14,7 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { agentPicks, ideAgents, MAIN_AGENT_KEY, shownAgent, shownThread } from "./ideAgents";
+import { liveScope } from "./liveActivity";
 import type { SessionRow } from "./sessionModel";
 
 const ENV = EnvironmentId.make("env");
@@ -138,6 +139,48 @@ describe("IDE agents", () => {
       kind: "remote",
       remote: { environmentId: "linked", threadId: "far" },
     });
+  });
+
+  it("nests a delegated task's own tasks and subagents under it, at any depth", () => {
+    const agents = agentsOf(
+      [
+        shell("d1", "t1", "completed", "Orchestrate the split"),
+        shell("d1a", "d1", "completed", "Carve the mail module"),
+        shell("d1a1", "d1a", "completed", "Review the carve"),
+        shell("d1b", "d1", "completed", "Carve the quest module"),
+        shell("t1s", "t1", "completed", "Map the data layer"),
+      ],
+      [
+        subagent("delegated", {
+          origin: "app_owned",
+          childThreadId: ThreadId.make("d1"),
+          title: "Orchestrate the split",
+        }),
+        subagent("task", { childThreadId: ThreadId.make("t1s"), title: "Map the data layer" }),
+      ],
+    );
+    const depths = new Map(agents.map((agent) => [agent.title, agent.depth]));
+    expect(depths).toEqual(
+      new Map([
+        ["Main agent", 0],
+        ["Orchestrate the split", 1],
+        ["Carve the mail module", 2],
+        ["Review the carve", 3],
+        ["Carve the quest module", 2],
+        ["Map the data layer", 1],
+      ]),
+    );
+    const orchestrator = agents.find((agent) => agent.title === "Orchestrate the split")!;
+    expect(
+      liveScope(agents, orchestrator.key)
+        .map((agent) => agent.title)
+        .toSorted(),
+    ).toEqual([
+      "Carve the mail module",
+      "Carve the quest module",
+      "Orchestrate the split",
+      "Review the carve",
+    ]);
   });
 
   it("leaves out a subagent only a rolled-back run started, with the subagents under it", () => {

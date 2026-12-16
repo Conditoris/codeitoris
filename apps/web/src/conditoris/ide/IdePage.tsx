@@ -79,7 +79,7 @@ import { useIdeKeymap } from "./useIdeKeymap";
 import type { LiveAgent } from "./useLiveActivity";
 import { useWorktree } from "./useWorktree";
 import { WorktreeTree } from "./WorktreeTree";
-import { changesByPath, repoOf } from "./worktreeModel";
+import { branchChangesByPath, changesByPath, diffBaseOf, repoOf } from "./worktreeModel";
 
 const NO_SESSIONS: ReadonlyArray<AgentSessionView> = [];
 const NO_FAMILY_ATOM = Atom.make(
@@ -413,7 +413,8 @@ function SessionWorkspace({
                 folder={folder}
                 tabs={tabs}
                 active={active}
-                changes={changes}
+                changes={branchChangesByPath(worktree)}
+                diffBase={(path) => diffBaseOf(worktree, path)}
                 worktree={worktree}
                 corrections={corrections}
                 pull={

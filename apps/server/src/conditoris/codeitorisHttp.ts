@@ -65,9 +65,10 @@ import {
 } from "./reviewCheckout.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
 import { placeFile, type ReviewCache, ReviewCacheService } from "./reviewOriginals.ts";
-import { isInsideAny, worktreeView } from "./worktreeChanges.ts";
+import { cachedBranchRange, isInsideAny, worktreeView } from "./worktreeChanges.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 
 export const NO_STORE = { "cache-control": "no-store" };
@@ -531,13 +532,40 @@ const unknownFolder = () =>
   problem(403, "codeitoris.unknown-folder", "That folder is not in one of your projects.");
 
 /**
- * The repositories in a session's folder, with branches and uncommitted changes, for the IDE
- * page's file tree. It reads only a project's folders and the worktrees this server made.
+ * What each branch changed since its base, from the same review diff the chat view's diff panel
+ * reads. Null where the server has no Git driver.
+ */
+const makeBranchRange = Effect.gen(function* () {
+  const driver = yield* Effect.serviceOption(GitVcsDriver.GitVcsDriver);
+  if (Option.isNone(driver)) return null;
+  return cachedBranchRange((root) =>
+    driver.value
+      .getReviewDiffPreview({
+        cwd: root,
+        sourceKind: "branch-range",
+        // Untracked files come from `git status`, so the review skips its slower untracked pass.
+        trackedOnly: true,
+        metadataOnly: true,
+      })
+      .pipe(
+        Effect.map(
+          (preview) => preview.sources.find((source) => source.kind === "branch-range") ?? null,
+        ),
+        Effect.orElseSucceed(() => null),
+      ),
+  );
+});
+
+/**
+ * The repositories in a session's folder, with branches, uncommitted changes and what each
+ * branch changed since its base, for the IDE page's file tree. It reads only a project's folders
+ * and the worktrees this server made.
  */
 const worktreeRoute = (
   diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
   isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+  branchRange: Effect.Success<typeof makeBranchRange>,
 ) =>
   route(
     "GET",
@@ -550,7 +578,7 @@ const worktreeRoute = (
       if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
         return unknownFolder();
       }
-      const view = yield* worktreeView(folder).pipe(Effect.provide(diskContext));
+      const view = yield* worktreeView(folder, branchRange).pipe(Effect.provide(diskContext));
       if (view === null) {
         return problem(400, "codeitoris.bad-folder", "Name the folder by its absolute path.");
       }
@@ -723,7 +751,13 @@ const codeIntelStopRoute = (codeIntel: CodeIntel | null) =>
     }),
   );
 
-/** A file as HEAD has it, for the new side of the viewer's diff. 404 for a file HEAD lacks. */
+// A commit id or HEAD, never anything Git could read as an option or a range.
+const ORIGINAL_REF = /^(?:HEAD|[0-9a-f]{40}|[0-9a-f]{64})$/u;
+
+/**
+ * A file as HEAD, or the commit `ref` names, has it, for the old side of the viewer's diff. 404
+ * for a file that commit lacks.
+ */
 const originalFileRoute = (
   diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
@@ -738,6 +772,10 @@ const originalFileRoute = (
       const params = searchParams(request);
       const folder = params.get("folder") ?? "";
       const file = params.get("path") ?? "";
+      const ref = params.get("ref") ?? "HEAD";
+      if (!ORIGINAL_REF.test(ref)) {
+        return problem(400, "codeitoris.bad-ref", "Name the commit by its full id, or HEAD.");
+      }
       const path = yield* Path.Path.pipe(Effect.provide(diskContext));
       if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
         return unknownFolder();
@@ -748,11 +786,11 @@ const originalFileRoute = (
       }
       const contents = yield* git(
         path.dirname(absolute),
-        ["show", `HEAD:./${path.basename(absolute)}`],
+        ["show", `${ref}:./${path.basename(absolute)}`],
         true,
       ).pipe(Effect.provide(diskContext));
       if (contents === null) {
-        return problem(404, "codeitoris.not-in-head", "The last commit does not have this file.");
+        return problem(404, "codeitoris.not-in-head", "That commit does not have this file.");
       }
       return HttpServerResponse.jsonUnsafe({ contents }, { headers: NO_STORE });
     }),
@@ -900,6 +938,7 @@ export const routes = Layer.unwrap(
     const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
     const isManagedWorktreePath = yield* managedWorktreeCheck;
     const serverProjectsRoot = yield* makeServerProjectsRoot;
+    const branchRange = yield* makeBranchRange;
     const reviewCheckout: ReviewCheckoutDeps = {
       diskContext,
       projects,
@@ -920,7 +959,7 @@ export const routes = Layer.unwrap(
       folderReposRoute(makeFolderRepos(), diskContext, projects),
       serverProjectsRootRoute(serverProjectsRoot),
       threadTaskRoute(connection),
-      worktreeRoute(diskContext, projects, isManagedWorktreePath),
+      worktreeRoute(diskContext, projects, isManagedWorktreePath, branchRange),
       reviewPlaceRoute(cache, diskContext, projects, isManagedWorktreePath),
       reviewCacheRoute(cache),
       originalFileRoute(diskContext, projects, isManagedWorktreePath),

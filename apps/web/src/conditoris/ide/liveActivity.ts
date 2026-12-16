@@ -32,11 +32,11 @@ export interface AgentLiveActivity {
 
 export const NO_ACTIVITY: AgentLiveActivity = { action: null, touches: [] };
 
-/** How long a touched file stays marked in the tree after the agent moves on. */
+/** How long a file the agent read stays in the tree after it moves on. Edited files stay. */
 const RECENT_MS = 5 * 60_000;
 /** Touches younger than this keep the agent's colour; older ones fade to grey. */
 const FRESH_MS = 60_000;
-// Only the latest items matter, and a long thread has thousands.
+// Only the latest items say what the agent is doing, and a long thread has thousands.
 const SCANNED_ITEMS = 60;
 const COMMAND_LENGTH = 60;
 
@@ -183,7 +183,7 @@ const isRequest = (item: ThreadStructureTurnItem) =>
 
 /**
  * What a thread's agent is doing, from the latest items in its thread: the call that is running,
- * else the last one it made, and the files it read or edited lately.
+ * else the last one it made, the files it read lately, and every file it edited.
  */
 export function threadActivity(
   items: ReadonlyArray<ThreadStructureTurnItem>,
@@ -223,6 +223,26 @@ export function threadActivity(
         at,
         active,
       };
+    }
+  }
+  // A finished subagent's edits are long out of the latest items, but its files still matter.
+  for (const item of items.slice(0, -SCANNED_ITEMS).toReversed()) {
+    const reading = readItem(item);
+    if (reading?.touch !== "editing") continue;
+    for (const path of reading.paths) {
+      const relative = folder === null ? null : relativeToFolder(path, folder);
+      if (relative === null) continue;
+      const later = touches.get(relative);
+      if (later === undefined) {
+        touches.set(relative, {
+          path: relative,
+          kind: "editing",
+          at: itemTime(item),
+          active: false,
+        });
+      } else if (later.kind === "reading" && !later.active) {
+        touches.set(relative, { ...later, kind: "editing" });
+      }
     }
   }
   return { action, touches: [...touches.values()] };
@@ -287,13 +307,13 @@ function ancestorFolders(path: string): ReadonlyArray<string> {
 function markTone(touch: LiveTouch, now: number): MarkTone | null {
   if (touch.active) return "now";
   const age = now - touch.at;
-  if (age > RECENT_MS) return null;
+  if (age > RECENT_MS) return touch.kind === "editing" ? "fading" : null;
   return age <= FRESH_MS ? "fresh" : "fading";
 }
 
 /**
- * The live tree: every file an in-scope agent touched lately and the folders above it, each
- * marked with the agents on it. An agent working in another folder gets its own top folder.
+ * The live tree: every file an in-scope agent edited or read lately and the folders above it,
+ * each marked with the agents on it. An agent working in another folder gets its own top folder.
  */
 export function liveTree(agents: ReadonlyArray<LiveTreeAgent>, now: number): LiveTree {
   const paths = new Set<string>();

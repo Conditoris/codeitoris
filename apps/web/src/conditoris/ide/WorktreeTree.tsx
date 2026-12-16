@@ -17,7 +17,13 @@ import {
 import type { TreeMode } from "./ideLayout";
 import type { LiveMark, LiveTree } from "./liveActivity";
 import { markColour } from "./liveColours";
-import { changeCounts, changesByPath, gitStatusEntries, treePaths } from "./worktreeModel";
+import {
+  branchChangesByPath,
+  changeCounts,
+  countsFromBase,
+  gitStatusEntries,
+  treePaths,
+} from "./worktreeModel";
 
 // Pierre marks changed files itself; the count says how many sit under a collapsed folder.
 const COUNT_COLOR = "var(--codeitoris-change-modified, var(--warning-foreground))";
@@ -48,7 +54,7 @@ const marksKey = (marks: ReadonlyMap<string, ReadonlyArray<LiveMark>>) =>
 
 /**
  * A session's folder in one of three modes: every file with changed ones marked M, A or D, only
- * the changed files, or, in Live mode, the files in-scope agents are on, marked with each agent's
+ * the changed files, counted from the branch's base so committed work shows too, or, in Live mode, the files in-scope agents are on, marked with each agent's
  * initial. A folder holding several repositories shows each as a top-level folder, and a folder's
  * count says how many changes sit inside, so a collapsed repository still shows them.
  */
@@ -77,10 +83,10 @@ export function WorktreeTree({
 }) {
   const { resolvedTheme } = useTheme();
   const listing = useDirectoryEntries(environmentId, folder);
-  const changes = changesByPath(worktree);
+  const changes = branchChangesByPath(worktree);
   const counts = changeCounts(changes);
   const liveMarks = live?.marks ?? NO_MARKS;
-  const allChanges = (worktree?.repos ?? []).flatMap((repo) => repo.changes);
+  const allChanges = [...changes].map(([path, kind]) => ({ path, kind }));
   const paths =
     live !== null ? live.paths : treePaths(listing.entries, allChanges, mode === "changes");
   const listed = mode === "all";
@@ -161,9 +167,11 @@ export function WorktreeTree({
     mode === "changes" && allChanges.length === 0
       ? worktree === null
         ? "Reading changes…"
-        : "No uncommitted changes."
+        : countsFromBase(worktree)
+          ? "Nothing changed on this branch yet."
+          : "No uncommitted changes."
       : live !== null && paths.length === 0
-        ? "No files read or edited in the last 5 minutes."
+        ? "No files edited yet, and none read in the last 5 minutes."
         : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">

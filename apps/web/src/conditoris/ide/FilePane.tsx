@@ -76,6 +76,7 @@ export function FilePane({
   folder,
   path,
   change,
+  diffBase,
   corrections,
   intel,
   reveal,
@@ -86,6 +87,8 @@ export function FilePane({
   readonly folder: string;
   readonly path: string;
   readonly change: ChangeKind | undefined;
+  /** The commit the diff starts from. */
+  readonly diffBase: string;
   readonly corrections: Corrections;
   readonly intel: CodeIntelHandlers;
   readonly reveal: Reveal | null;
@@ -97,7 +100,7 @@ export function FilePane({
   const [selection, setSelection] = useState<LineRange>({ startLine: 1, endLine: 1 });
   const [langString, setLangString] = useState<string | null>(null);
   const [showChanges, setShowChanges] = useState(false);
-  const original = useOriginal(folder, path, showChanges && change === "M");
+  const original = useOriginal(folder, path, diffBase, showChanges && change === "M");
 
   if (file.readError?.failure === "binary_file") {
     return <FileNotice title="Binary file">Codeitoris shows text files only.</FileNotice>;

@@ -63,6 +63,8 @@ function Tabs({
   );
 }
 
+const HEAD = () => "HEAD";
+
 // The split opens on another open file, since the same file twice shows nothing new.
 const besideOf = (tabs: ReadonlyArray<string>, active: string | null) =>
   tabs.findLast((tab) => tab !== active) ?? active;
@@ -77,6 +79,7 @@ export function FileViewer({
   tabs,
   active,
   changes,
+  diffBase = HEAD,
   worktree,
   corrections,
   pull,
@@ -90,6 +93,8 @@ export function FileViewer({
   readonly tabs: ReadonlyArray<string>;
   readonly active: string | null;
   readonly changes: ReadonlyMap<string, ChangeKind>;
+  /** The commit a changed file's diff starts from. HEAD unless given. */
+  readonly diffBase?: (path: string) => string;
   readonly worktree: WorktreeView | null;
   readonly corrections: Corrections;
   readonly pull: { readonly repository: string; readonly number: number } | null;
@@ -135,6 +140,7 @@ export function FileViewer({
         folder={folder}
         path={path}
         change={changes.get(path)}
+        diffBase={diffBase(path)}
         corrections={corrections}
         intel={intel.handlersFor(path)}
         reveal={reveal}

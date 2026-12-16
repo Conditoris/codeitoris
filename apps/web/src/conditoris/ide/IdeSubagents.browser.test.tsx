@@ -29,7 +29,7 @@ const subagent = {
   providerSubagentOf: parent.id,
 };
 
-// A tool call made just now, so Live mode still marks its file.
+// A tool call made just now unless `minutesAgo` says otherwise.
 function toolItem(
   threadId: ThreadId,
   id: string,
@@ -37,8 +37,9 @@ function toolItem(
     | { readonly type: "command_execution"; readonly input: string }
     | { readonly type: "file_change"; readonly fileName: string },
   status: "running" | "completed",
+  minutesAgo = 0,
 ): OrchestrationV2TurnItem {
-  const now = DateTime.nowUnsafe();
+  const now = DateTime.subtract(DateTime.nowUnsafe(), { minutes: minutesAgo });
   return {
     id: TurnItemId.make(id),
     threadId,
@@ -56,6 +57,14 @@ function toolItem(
     updatedAt: now,
     ...fields,
   };
+}
+
+function treeRow(path: string): HTMLElement | null {
+  for (const host of document.querySelectorAll("*")) {
+    const row = host.shadowRoot?.querySelector<HTMLElement>(`[data-item-path="${path}"]`);
+    if (row) return row;
+  }
+  return null;
 }
 
 vi.mock("~/environments/primary/auth", { spy: true });
@@ -185,6 +194,13 @@ it("shows in Live mode what the shown agent and its subagents are doing", async 
       ...subagent.items,
       toolItem(
         subagent.id,
+        "subagent-old-edit",
+        { type: "file_change", fileName: "/workspace/render/src/session.ts" },
+        "completed",
+        90,
+      ),
+      toolItem(
+        subagent.id,
         "subagent-edit",
         { type: "file_change", fileName: "/workspace/render/src/login.ts" },
         "running",
@@ -200,6 +216,8 @@ it("shows in Live mode what the shown agent and its subagents are doing", async 
   const activity = page.getByRole("region", { name: "Agent activity" });
   await expect.element(activity.getByText("Ran bun test")).toBeVisible();
   await expect.element(activity.getByText("Editing src/login.ts")).toBeVisible();
+  // A subagent's edit from long ago stays in the tree.
+  await vi.waitFor(() => expect(treeRow("src/session.ts")).not.toBeNull());
 
   await activity.getByRole("button", { name: /Search the repo/ }).click();
   await vi.waitFor(() =>
