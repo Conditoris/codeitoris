@@ -52,7 +52,7 @@ vi.mock(import("../corrections/correctionsApi"), () => ({
     withdraw: async () => null,
     place: async () => ({ files: [] }),
     keepOriginals: async () => undefined,
-  },
+  } as never,
 }));
 
 import { useCorrections } from "../corrections/useCorrections";
