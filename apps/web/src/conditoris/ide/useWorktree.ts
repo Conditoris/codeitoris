@@ -7,6 +7,12 @@ import { decodeWith, send } from "../codeitorisApi";
 import { useBackendData } from "../useBackendData";
 
 const REFRESH_MS = 5_000;
+const WRITTEN_EVENT = "codeitoris:worktree-written";
+
+/** Tells every open worktree view to read its folder again, after the page wrote a file. */
+export function announceWorktreeWrite() {
+  window.dispatchEvent(new Event(WRITTEN_EVENT));
+}
 
 const decodeWorktree = decodeWith(Schema.decodeUnknownSync(WorktreeView));
 
@@ -18,7 +24,7 @@ const loadWorktree = (folder: string | null): Promise<WorktreeView | null> =>
 /**
  * The repositories, branches and changes in a session's folder. Agents change files without
  * telling the page, so it reads them again every few seconds while the window is visible, one
- * read at a time, and once more when the window comes back.
+ * read at a time, once more when the window comes back, and after the page saves a file.
  */
 export function useWorktree(folder: string | null) {
   const { state, reload } = useBackendData(folder, loadWorktree);
@@ -35,9 +41,11 @@ export function useWorktree(folder: string | null) {
     if (folder === null) return;
     const interval = window.setInterval(refresh, REFRESH_MS);
     document.addEventListener("visibilitychange", refresh);
+    window.addEventListener(WRITTEN_EVENT, refresh);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener(WRITTEN_EVENT, refresh);
     };
   }, [folder]);
   return state;

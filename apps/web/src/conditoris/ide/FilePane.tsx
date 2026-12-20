@@ -24,6 +24,7 @@ import { isLangFile } from "../code/languages";
 import { langStringOn } from "../code/minimessage";
 import { CorrectionComposer } from "../corrections/CorrectionComposer";
 import type { CorrectionChange, Corrections } from "../corrections/useCorrections";
+import { useFileEdits } from "./useFileEdits";
 import { useOriginal } from "./useOriginal";
 
 // CodeMirror and its language modes load only when a file is first opened.
@@ -80,6 +81,7 @@ export function FilePane({
   corrections,
   intel,
   reveal,
+  editable,
   onSelection,
   onText,
 }: {
@@ -92,10 +94,13 @@ export function FilePane({
   readonly corrections: Corrections;
   readonly intel: CodeIntelHandlers;
   readonly reveal: Reveal | null;
+  /** Lets the person type in the file and save it with Ctrl+S or Cmd+S. */
+  readonly editable: boolean;
   readonly onSelection: (path: string, range: LineRange) => void;
   readonly onText: (path: string, text: string | null) => void;
 }) {
   const file = useProjectFileQuery(environmentId, folder, path);
+  const edits = useFileEdits(environmentId, folder, path);
   const [composing, setComposing] = useState<Composing | null>(null);
   const [selection, setSelection] = useState<LineRange>({ startLine: 1, endLine: 1 });
   const [langString, setLangString] = useState<string | null>(null);
@@ -126,13 +131,34 @@ export function FilePane({
   const text = file.data.contents;
   const truncated = file.data.truncated;
   const lines = linesOf(text);
-  // A file shown only in part can't anchor a correction, and a sent review can't change.
-  const canCorrect = !truncated && corrections.enabled && !corrections.sent && !corrections.loading;
+  const canEdit = editable && !truncated && file.data.readOnly !== true;
+  // A file shown only in part can't anchor a correction, and a sent review can't change. Unsaved
+  // edits would anchor it to lines the file on disk doesn't have.
+  const canCorrect =
+    !truncated &&
+    !edits.dirty &&
+    (corrections.enabled
+      ? !corrections.sent && !corrections.loading
+      : corrections.connect !== null);
   const lang = isLangFile(path);
 
   const startComposing = (range: LineRange) => {
     if (!canCorrect) return;
-    setComposing({ range, editing: null });
+    if (corrections.enabled || corrections.connect === null) {
+      setComposing({ range, editing: null });
+      return;
+    }
+    void corrections.connect().then((failure) => {
+      if (failure === null) {
+        setComposing({ range, editing: null });
+        return;
+      }
+      toastManager.add({
+        type: "warning",
+        title: "This thread can't take corrections yet",
+        description: failure,
+      });
+    });
   };
 
   const save = (next: CorrectionChange) => {
@@ -180,8 +206,17 @@ export function FilePane({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b px-3 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 truncate">
-          {truncated ? "Showing the start of a large file, so it can't take corrections." : path}
+          {truncated
+            ? editable
+              ? "Showing the start of a large file, so it can't be edited or take corrections."
+              : "Showing the start of a large file, so it can't take corrections."
+            : path}
         </span>
+        {edits.dirty ? (
+          <span>
+            Unsaved <Kbd>Ctrl+S</Kbd>
+          </span>
+        ) : null}
         {original.kind === "failed" ? <span>{original.message}</span> : null}
         {change === "M" && !truncated ? (
           <Button
@@ -236,6 +271,8 @@ export function FilePane({
           onCursorLine={(line) => setLangString(lang ? langStringOn(line) : null)}
           original={original.kind === "loaded" ? original.text : null}
           intel={intel}
+          onChange={canEdit ? edits.change : null}
+          onSave={canEdit ? () => void edits.save() : null}
         />
         {langString === null ? null : (
           <div className="shrink-0 border-t px-3 py-2">

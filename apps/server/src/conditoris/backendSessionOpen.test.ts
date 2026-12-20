@@ -7,7 +7,13 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { describe, expect, it } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { gitHubRepositoryName, openBackendSession, toolCallFailure } from "./backendSessionOpen.ts";
+import {
+  gitHubRepositoryName,
+  NO_GITHUB_REPOSITORY,
+  openBackendSession,
+  registerBackendSession,
+  toolCallFailure,
+} from "./backendSessionOpen.ts";
 import { THREAD_HEADER, WORKING_DIRECTORY_HEADER } from "./codeitorisMcpServer.ts";
 
 describe("gitHubRepositoryName", () => {
@@ -217,6 +223,39 @@ describe("openBackendSession", () => {
         );
       }
       expect(requests).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  effectIt.effect("says why it opened no session, for the IDE to show", () =>
+    Effect.gen(function* () {
+      const { requests, backend } = recordBackend();
+      const git = stubGit({ "/work/mirror": { origin: "https://gitlab.com/conditoris/mirror" } });
+      const noRepo = yield* registerBackendSession(backend, {
+        workingDirectory: "/work/mirror",
+        thread: "thread-1",
+      }).pipe(Effect.provideService(ProcessRunner.ProcessRunner, git));
+      expect(noRepo).toBe(NO_GITHUB_REPOSITORY);
+      expect(requests).toEqual([]);
+
+      const refusing = {
+        ...backend,
+        fetch: (async () =>
+          Response.json({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { isError: true, content: [{ text: "Not a member of this repository." }] },
+          })) as typeof globalThis.fetch,
+      };
+      const refused = yield* registerBackendSession(refusing, {
+        workingDirectory: "/work/codeitoris",
+        thread: "thread-1",
+      }).pipe(
+        Effect.provideService(
+          ProcessRunner.ProcessRunner,
+          stubGit({ "/work/codeitoris": { origin: "https://github.com/conditoris/codeitoris" } }),
+        ),
+      );
+      expect(refused).toBe("Not a member of this repository.");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

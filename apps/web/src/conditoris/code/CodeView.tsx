@@ -1,9 +1,11 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import {
   Compartment,
   EditorState,
   type Extension,
+  Annotation,
   RangeSetBuilder,
   StateEffect,
   StateField,
@@ -62,7 +64,19 @@ export interface CodeViewProps {
   readonly original: string | null;
   /** Go-to-definition, hover and find references. Null turns them off. */
   readonly intel: CodeIntelHandlers | null;
+  /** Called with the whole text after each edit. Null keeps the view read-only. */
+  readonly onChange?: ((text: string) => void) | null;
+  /** Ctrl+S or Cmd+S in an editable view. */
+  readonly onSave?: (() => void) | null;
 }
+
+// Marks the view's own copy of `text`, so a file changing on disk is not reported as an edit.
+const fromProps = Annotation.define<true>();
+
+const editing = (editable: boolean): Extension =>
+  editable
+    ? [history(), keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab])]
+    : [EditorState.readOnly.of(true)];
 
 const highlight = HighlightStyle.define([
   {
@@ -258,14 +272,15 @@ const linesOfSelection = (state: EditorState): LineRange => {
 };
 
 /**
- * The read-only file view: CodeMirror with the file's highlighting, its corrections drawn in
- * place, and MiniMessage tags marked in lang files. Nothing typed here reaches the file.
+ * The file view: CodeMirror with the file's highlighting, its corrections drawn in place, and
+ * MiniMessage tags marked in lang files. Read-only unless `onChange` is set; the caller saves.
  */
 export default function CodeView(props: CodeViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
   const diff = useRef(new Compartment());
+  const editable = useRef(new Compartment());
   const latest = useRef(props);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- CodeMirror calls back long after render, so it reads the newest props through this ref.
   useLayoutEffect(() => {
@@ -283,7 +298,7 @@ export default function CodeView(props: CodeViewProps) {
       lineNumbers(),
       drawSelection(),
       highlightActiveLine(),
-      EditorState.readOnly.of(true),
+      editable.current.of(editing(latest.current.onChange != null)),
       EditorView.contentAttributes.of({ "aria-label": `Contents of ${latest.current.path}` }),
       syntaxHighlighting(highlight),
       language.current.of([]),
@@ -291,6 +306,16 @@ export default function CodeView(props: CodeViewProps) {
       marksField(handlers),
       codeIntel(() => latest.current.intel),
       keymap.of([
+        {
+          key: "Mod-s",
+          preventDefault: true,
+          run: () => {
+            const save = latest.current.onSave;
+            if (save == null || latest.current.onChange == null) return false;
+            save();
+            return true;
+          },
+        },
         {
           key: "Alt-Enter",
           run: (editor) => {
@@ -302,6 +327,10 @@ export default function CodeView(props: CodeViewProps) {
         },
       ]),
       EditorView.updateListener.of((update) => {
+        const typed =
+          update.docChanged &&
+          update.transactions.some((transaction) => transaction.annotation(fromProps) !== true);
+        if (typed) latest.current.onChange?.(update.state.doc.toString());
         if (!update.selectionSet && !update.docChanged) return;
         latest.current.onSelection(linesOfSelection(update.state));
         const head = update.state.selection.main.head;
@@ -332,8 +361,17 @@ export default function CodeView(props: CodeViewProps) {
   useEffect(() => {
     const editor = view.current;
     if (editor === null || editor.state.doc.toString() === props.text) return;
-    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: props.text } });
+    editor.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: props.text },
+      annotations: fromProps.of(true),
+    });
   }, [props.text]);
+
+  const canEdit = props.onChange != null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switches CodeMirror between read-only and editable inside its own state.
+  useEffect(() => {
+    view.current?.dispatch({ effects: editable.current.reconfigure(editing(canEdit)) });
+  }, [canEdit]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows or hides the change against the last commit inside CodeMirror's own state.
   useEffect(() => {

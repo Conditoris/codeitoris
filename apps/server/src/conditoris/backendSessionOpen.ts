@@ -162,6 +162,26 @@ export const callSessionTool = Effect.fn("Codeitoris.callSessionTool")(function*
   );
 });
 
+export const NO_GITHUB_REPOSITORY =
+  "This folder has no repository with a GitHub origin, and the backend names repositories by their GitHub owner and name.";
+
+/**
+ * Calls `session_open` for the thread as its agent would. Returns why it failed, or null. Never
+ * fails. With `taskId` the session joins that task.
+ */
+export const registerBackendSession = Effect.fn("Codeitoris.registerBackendSession")(function* (
+  backend: BackendClientOptions,
+  place: SessionPlace,
+  taskId: string | null = null,
+) {
+  const repos = yield* gitHubReposIn(place.workingDirectory);
+  if (repos.length === 0) return NO_GITHUB_REPOSITORY;
+  return yield* callSessionTool(backend, place, "session_open", {
+    repos,
+    ...(taskId === null ? {} : { taskId }),
+  });
+});
+
 /**
  * Registers the thread's session with the backend, as the agent's own `session_open` would, so a
  * session shows even when its agent never calls the backend. Skips a folder with no GitHub
@@ -173,13 +193,8 @@ export const openBackendSession = Effect.fn("Codeitoris.openBackendSession")(fun
   place: SessionPlace,
   taskId: string | null = null,
 ) {
-  const repos = yield* gitHubReposIn(place.workingDirectory);
-  if (repos.length === 0) return;
-  const failure = yield* callSessionTool(backend, place, "session_open", {
-    repos,
-    ...(taskId === null ? {} : { taskId }),
-  });
-  if (failure !== null) {
+  const failure = yield* registerBackendSession(backend, place, taskId);
+  if (failure !== null && failure !== NO_GITHUB_REPOSITORY) {
     yield* Effect.logWarning("Could not register the thread's session with Codeitoris.", {
       workingDirectory: place.workingDirectory,
       failure,

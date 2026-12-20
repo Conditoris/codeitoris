@@ -9,6 +9,7 @@ import {
   SignInReturn,
   SignInReturnAddress,
   StartSignInRequest,
+  SessionOpenRequest,
   ThreadTaskRequest,
 } from "@conditoris/client/localApi";
 import {
@@ -51,7 +52,7 @@ import {
   failEnvironmentScopeRequired,
 } from "../auth/http.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { git } from "./backendSessionOpen.ts";
+import { git, registerBackendSession } from "./backendSessionOpen.ts";
 import { type CodeIntel, CodeIntelService } from "./codeIntel/codeIntel.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 import { makeFolderRepos } from "./folderRepos.ts";
@@ -516,6 +517,49 @@ const threadTaskRoute = (connection: CodeitorisConnection["Service"]) =>
     }),
   );
 
+type RegisterServices = Effect.Services<ReturnType<typeof registerBackendSession>>;
+
+/**
+ * Registers a thread's session with the backend on request, for a thread whose agent started
+ * before this machine signed in. The IDE needs the session to take corrections.
+ */
+const sessionOpenRoute = (
+  registerContext: Context.Context<RegisterServices>,
+  projects: Option.Option<ProjectService.ProjectService["Service"]>,
+  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+) =>
+  route(
+    "POST",
+    "/session-open",
+    AuthOrchestrationOperateScope,
+    Effect.gen(function* () {
+      const body = yield* jsonBody(SessionOpenRequest);
+      if (body._tag === "None" || body.value.thread === "" || body.value.folder === "") {
+        return problem(400, "codeitoris.bad-request", "Send the thread and its folder.");
+      }
+      const { thread, folder } = body.value;
+      const path = yield* Path.Path.pipe(Effect.provide(registerContext));
+      if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
+        return unknownFolder();
+      }
+      const connection = yield* CodeitorisConnection;
+      const active = yield* connection.activeSession;
+      if (active === null) {
+        return problem(
+          401,
+          "codeitoris.signed-out",
+          "This environment is not signed in to a Conditoris backend. Sign in from the Codeitoris page.",
+        );
+      }
+      const failure = yield* registerBackendSession(
+        { baseUrl: active.baseUrl, token: active.token },
+        { workingDirectory: folder, thread },
+      ).pipe(Effect.provide(registerContext));
+      if (failure !== null) return problem(502, "codeitoris.session-open-failed", failure);
+      return HttpServerResponse.empty({ status: 204 });
+    }),
+  );
+
 /** A folder that one of this machine's projects names, or a worktree this server made. */
 const isKnownFolder = Effect.fn("Codeitoris.isKnownFolder")(function* (
   folder: string,
@@ -966,6 +1010,7 @@ export const routes = Layer.unwrap(
     const isManagedWorktreePath = yield* managedWorktreeCheck;
     const serverProjectsRoot = yield* makeServerProjectsRoot;
     const branchRange = yield* makeBranchRange;
+    const registerContext = yield* Effect.context<RegisterServices>();
     const reviewCheckout: ReviewCheckoutDeps = {
       diskContext,
       projects,
@@ -986,6 +1031,7 @@ export const routes = Layer.unwrap(
       folderReposRoute(makeFolderRepos(), diskContext, projects),
       serverProjectsRootRoute(serverProjectsRoot),
       threadTaskRoute(connection),
+      sessionOpenRoute(registerContext, projects, isManagedWorktreePath),
       worktreeRoute(diskContext, projects, isManagedWorktreePath, branchRange),
       reviewPlaceRoute(cache, diskContext, projects, isManagedWorktreePath),
       reviewCacheRoute(cache),
