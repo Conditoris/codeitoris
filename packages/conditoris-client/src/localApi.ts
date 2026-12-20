@@ -126,6 +126,10 @@ export type SetBackendRequest = typeof SetBackendRequest.Type;
 export const ThreadTaskRequest = Schema.Struct({ thread: Schema.String, taskId: Schema.String });
 export type ThreadTaskRequest = typeof ThreadTaskRequest.Type;
 
+/** A thread with no backend session yet, and the folder it works in, to register now. */
+export const SessionOpenRequest = Schema.Struct({ thread: Schema.String, folder: Schema.String });
+export type SessionOpenRequest = typeof SessionOpenRequest.Type;
+
 /** Problem document the local routes answer with, the same shape as the backend's. */
 export const LocalProblem = Schema.Struct({
   title: Schema.String,

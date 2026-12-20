@@ -56,6 +56,11 @@ export function useCorrections(input: {
   readonly folder: string | null;
   readonly worktree: WorktreeView | null;
   readonly changes: ReadonlyMap<string, ChangeKind>;
+  /**
+   * Opens a backend session for a thread that has none, so it can take corrections. Resolves
+   * with why it couldn't, or null. Null when there is nothing to open.
+   */
+  readonly connect?: (() => Promise<string | null>) | null;
 }) {
   const draft = useCorrectionDraft(input.sessionId);
   const placements = usePlacements(input.folder, input.sessionId, draft.files);
@@ -158,6 +163,7 @@ export function useCorrections(input: {
     remove,
     placeAgain,
     marksFor,
+    connect: input.connect ?? null,
   };
 }
 export type Corrections = ReturnType<typeof useCorrections>;

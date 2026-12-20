@@ -13,15 +13,33 @@ import { ReviewPopover } from "../corrections/ReviewPopover";
 import type { Corrections } from "../corrections/useCorrections";
 import { CodeIntelResults } from "../codeIntel/CodeIntelResults";
 import { FileNotice, fileName, FilePane, type Reveal } from "./FilePane";
+import { useUnsaved } from "./useFileEdits";
 import { useCodeIntel } from "../codeIntel/useCodeIntel";
 
+function UnsavedDot({
+  environmentId,
+  folder,
+  path,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly folder: string;
+  readonly path: string;
+}) {
+  if (!useUnsaved(environmentId, folder, path)) return null;
+  return <span role="img" aria-label="Unsaved" className="size-1.5 rounded-full bg-foreground" />;
+}
+
 function Tabs({
+  environmentId,
+  folder,
   label,
   tabs,
   active,
   onSelect,
   onClose,
 }: {
+  readonly environmentId: EnvironmentId;
+  readonly folder: string;
   readonly label: string;
   readonly tabs: ReadonlyArray<string>;
   readonly active: string | null;
@@ -47,6 +65,7 @@ function Tabs({
           >
             {fileName(path)}
           </button>
+          <UnsavedDot environmentId={environmentId} folder={folder} path={path} />
           {onClose === null ? null : (
             <Button
               variant="ghost"
@@ -70,8 +89,9 @@ const besideOf = (tabs: ReadonlyArray<string>, active: string | null) =>
   tabs.findLast((tab) => tab !== active) ?? active;
 
 /**
- * Open files as tabs, with an optional second pane beside the first. Read-only: a person changes
- * code here by writing corrections, which the agent makes once the review is sent.
+ * Open files as tabs, with an optional second pane beside the first. With `editable` a person
+ * types in a file and saves it; otherwise they change code by writing corrections, which the
+ * agent makes once the review is sent.
  */
 export function FileViewer({
   environmentId,
@@ -84,6 +104,7 @@ export function FileViewer({
   corrections,
   pull,
   reveal,
+  editable = false,
   onSelect,
   onClose,
   onOpenAt,
@@ -99,6 +120,7 @@ export function FileViewer({
   readonly corrections: Corrections;
   readonly pull: { readonly repository: string; readonly number: number } | null;
   readonly reveal: Reveal | null;
+  readonly editable?: boolean;
   readonly onSelect: (path: string) => void;
   readonly onClose: (path: string) => void;
   readonly onOpenAt: (path: string, line: number) => void;
@@ -144,6 +166,7 @@ export function FileViewer({
         corrections={corrections}
         intel={intel.handlersFor(path)}
         reveal={reveal}
+        editable={editable}
         onSelection={onSelection}
         onText={onText}
       />
@@ -153,6 +176,8 @@ export function FileViewer({
     <section aria-label="Open files" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b pr-2">
         <Tabs
+          environmentId={environmentId}
+          folder={folder}
           label="Open files"
           tabs={tabs}
           active={active}
@@ -188,6 +213,8 @@ export function FileViewer({
           <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
             <div className="flex h-8 shrink-0 items-center border-b">
               <Tabs
+                environmentId={environmentId}
+                folder={folder}
                 label="Files in the second pane"
                 tabs={tabs}
                 active={shown}

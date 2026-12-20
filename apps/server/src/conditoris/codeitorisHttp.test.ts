@@ -318,6 +318,21 @@ describe("Codeitoris local routes", () => {
     },
   );
 
+  it("opens a thread's session only with operate access, for a known folder", async () => {
+    const body = json({ thread: "thread-1", folder: process.cwd() });
+    const reader = fixture([AuthOrchestrationReadScope], async () => new Response(""));
+    expect((await reader.handler(local("/session-open", body))).status).toBe(403);
+
+    const operator = fixture([AuthOrchestrationOperateScope], async () => new Response(""));
+    const unknown = await operator.handler(local("/session-open", body));
+    expect(unknown.status).toBe(403);
+    expect(await unknown.json()).toMatchObject({ code: "codeitoris.unknown-folder" });
+
+    const missing = await operator.handler(local("/session-open", json({ thread: "thread-1" })));
+    expect(missing.status).toBe(400);
+    expect(operator.sent).toEqual([]);
+  });
+
   it("needs file read access for the worktree", async () => {
     const { handler } = fixture([AuthOrchestrationReadScope], async () => new Response(""));
     const folder = encodeURIComponent(process.cwd());

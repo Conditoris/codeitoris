@@ -45,7 +45,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { boardApi } from "../board/boardApi";
 import { useBoardStore } from "../board/boardStore";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
-import { useBackendData } from "../useBackendData";
+import { messageOf, useBackendData } from "../useBackendData";
 import { ContextHeader, type HeaderPick } from "./ContextHeader";
 import { DraftWorkspace } from "../corrections/DraftWorkspace";
 import { draftsElsewhere, OtherMachineDrafts } from "../corrections/OtherMachineDrafts";
@@ -77,6 +77,7 @@ import { SubagentWork } from "./SubagentWork";
 import { useIdeAgents } from "./useIdeAgents";
 import { useIdeKeymap } from "./useIdeKeymap";
 import type { LiveAgent } from "./useLiveActivity";
+import { openThreadSession } from "./openSession";
 import { useWorktree } from "./useWorktree";
 import { WorktreeTree } from "./WorktreeTree";
 import { branchChangesByPath, changesByPath, diffBaseOf, repoOf } from "./worktreeModel";
@@ -154,6 +155,8 @@ interface WorkspaceProps {
   readonly onOpenAgent: (agent: IdeAgent) => void;
   readonly drafts: ReactNode;
   readonly loadNote: string | null;
+  /** Registers a thread's backend session. Null while signed out. */
+  readonly onOpenSession: ((thread: string, folder: string) => Promise<string | null>) | null;
 }
 
 /**
@@ -174,6 +177,7 @@ function SessionWorkspace({
   onOpenAgent,
   drafts,
   loadNote,
+  onOpenSession,
 }: WorkspaceProps) {
   const navigate = useNavigate();
   const openInChatView = useOpenInChatView();
@@ -195,6 +199,11 @@ function SessionWorkspace({
     folder,
     worktree,
     changes,
+    // A thread whose agent started before this machine signed in has no session yet.
+    connect:
+      isSession && row.backend === null && onOpenSession !== null
+        ? () => onOpenSession(row.thread.id, folder)
+        : null,
   });
   const headerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
@@ -421,6 +430,7 @@ function SessionWorkspace({
                   pull === undefined ? null : { repository: pull.repository, number: pull.number }
                 }
                 reveal={reveal}
+                editable
                 onSelect={setActive}
                 onClose={close}
                 onOpenAt={openAt}
@@ -616,7 +626,15 @@ function IdeContent() {
   const sessionsKey = signedIn
     ? `${boardVersion ?? ""}\n${board?.mine.map((task) => task.lastActivityAt).join(",") ?? ""}`
     : "";
-  const { state: sessionsState } = useBackendData(sessionsKey, loadSessions);
+  const { state: sessionsState, reload: reloadSessions } = useBackendData(
+    sessionsKey,
+    loadSessions,
+  );
+  const openSession = (thread: string, folder: string) =>
+    openThreadSession(thread, folder).then(
+      () => reloadSessions().then(() => null),
+      (cause: unknown) => messageOf(cause),
+    );
   const backendSessions = sessionsState.kind === "loaded" ? sessionsState.data : NO_SESSIONS;
 
   const projectTitles = new Map(
@@ -769,6 +787,7 @@ function IdeContent() {
       onOpenAgent={openAgent}
       drafts={drafts}
       loadNote={loadNote}
+      onOpenSession={signedIn ? openSession : null}
     />
   );
 }
