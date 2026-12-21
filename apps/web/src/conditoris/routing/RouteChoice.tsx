@@ -78,10 +78,13 @@ function SetupChoice({
   const clones = (plan?.clone ?? []).map((entry) => shortRepoName(entry.repo));
   if (phase.step !== null) {
     return (
-      <p className="flex items-center gap-2 text-muted-foreground text-xs">
-        <Spinner className="size-3" />
-        {phase.step}
-      </p>
+      <Row>
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <Spinner className="size-3" />
+          {phase.step}
+        </span>
+        <Cancel draftId={draftId} />
+      </Row>
     );
   }
   return (
@@ -94,8 +97,13 @@ function SetupChoice({
       </Line>
       {phase.error === null ? null : <Line tone="error">{phase.error}</Line>}
       <Row>
-        <Button size="xs" variant="default" autoFocus onClick={() => routingChoices.setUp(draftId)}>
-          {phase.error === null ? `Set up ${name} and send` : "Try again"}
+        <Button
+          size="xs"
+          variant="default"
+          autoFocus
+          onClick={() => routingChoices.retrySetUp(draftId)}
+        >
+          Try again
         </Button>
         <Cancel draftId={draftId} />
       </Row>

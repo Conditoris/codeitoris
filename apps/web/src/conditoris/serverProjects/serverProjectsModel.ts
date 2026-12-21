@@ -33,7 +33,7 @@ const isFolderProject = (project: LocalProject) => project.repositoryIdentity ==
 const trimSlash = (path: string) => path.replace(/[\\/]+$/, "");
 const sameFolder = (a: string, b: string) => lower(trimSlash(a)) === lower(trimSlash(b));
 /** Whether `folder` is strictly below `root`. */
-export const isInside = (folder: string, root: string) => {
+const isInside = (folder: string, root: string) => {
   const base = lower(trimSlash(root));
   const candidate = lower(folder);
   return candidate.startsWith(`${base}/`) || candidate.startsWith(`${base}\\`);

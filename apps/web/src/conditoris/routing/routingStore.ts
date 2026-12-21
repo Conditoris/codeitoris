@@ -18,7 +18,7 @@ export type RoutingPhase =
       readonly kind: "setup";
       readonly server: ProjectView;
       readonly to: Destination;
-      /** What setup is doing now; null before the person starts it. */
+      /** What setup is doing now; null once it stopped on `error`. */
       readonly step: string | null;
       readonly error: string | null;
     }

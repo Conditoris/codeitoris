@@ -372,7 +372,7 @@ describe("prompt routing on the start screen", () => {
     expect(state.joinOnOpen).not.toHaveBeenCalled();
   });
 
-  it("asks between the top two projects, then sets up the one picked and sends", async () => {
+  it("asks between the top two projects, then sets up the one picked unasked and sends", async () => {
     reset();
     state.route.mockResolvedValueOnce({
       ...answer("global", "Global", ["acme/claims"]),
@@ -413,15 +413,6 @@ describe("prompt routing on the start screen", () => {
     await shot("03-not-confident");
     await userEvent.click(page.getByRole("button", { name: "Alpha" }));
     expect(state.route).toHaveBeenLastCalledWith({ prompt: state.prompt, project: "alpha" });
-    await expect
-      .element(
-        page.getByText(
-          "Alpha isn't on this machine yet. Codeitoris clones alpha-core into D:\\Projects\\Alpha. Your own checkouts stay untouched.",
-        ),
-      )
-      .toBeVisible();
-    await shot("04-needs-setup");
-    await userEvent.click(page.getByRole("button", { name: "Set up Alpha and send" }));
     await expect.element(page.getByText("Cloning alpha-core (1 of 1)")).toBeVisible();
     await shot("05-setting-up");
     expect(sentCount()).toBe(0);
@@ -514,6 +505,109 @@ describe("prompt routing on the start screen", () => {
     expect(state.moved).toEqual([]);
     expect(state.contexts).toEqual([]);
     expect(page.getByText(state.prompt).query()).not.toBeNull();
+  });
+
+  /** Routes to Global with shops, which this machine lacks; `setUp` adds it when `lands`. */
+  function needShops(lands = true) {
+    state.route.mockResolvedValue(answer("global", "Global", ["acme/claims", "acme/shops"]));
+    let finish = (_error?: Error) => undefined as void;
+    state.setUp.mockImplementation((_server, _repos, onStep) => {
+      onStep("Cloning shops (1 of 1)");
+      return new Promise<void>((resolve, reject) => {
+        finish = (error) => {
+          if (error !== undefined) return reject(error);
+          if (lands) {
+            state.projects = [
+              {
+                ...globalProject,
+                trackedFolders: [
+                  ...globalProject.trackedFolders,
+                  { path: "D:\\Projects\\Global\\shops", name: "shops" },
+                ],
+              },
+            ];
+            state.folderRepos.push({ folder: "D:\\Projects\\Global\\shops", name: "acme/shops" });
+          }
+          resolve();
+        };
+      });
+    });
+    return (error?: Error) => finish(error);
+  }
+
+  it("clones a missing repository unasked, sends when it lands, and the next prompt needs no setup", async () => {
+    reset();
+    const finish = needShops();
+    {
+      await using _screen = await show();
+      await send();
+      await expect.element(page.getByText("Cloning shops (1 of 1)")).toBeVisible();
+      expect(page.getByRole("button", { name: "Try again" }).query()).toBeNull();
+      expect(sentCount()).toBe(0);
+      finish();
+      await vi.waitFor(() => expect(sentCount()).toBe(1));
+    }
+    await using _again = await show();
+    await send();
+    await vi.waitFor(() => expect(sentCount()).toBe(1));
+    expect(state.setUp).toHaveBeenCalledTimes(1);
+    expect(state.contexts.at(-1)).toMatchObject({
+      worktreeRepositories: ["D:\\Projects\\Global\\claims", "D:\\Projects\\Global\\shops"],
+    });
+  });
+
+  it("shows a failed setup with Try again, which sends once setup works", async () => {
+    reset();
+    const finish = needShops();
+    await using _screen = await show();
+    await send();
+    await expect.element(page.getByText("Cloning shops (1 of 1)")).toBeVisible();
+    finish(new Error("Couldn't clone acme/shops: no access"));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Couldn't clone acme/shops: no access");
+    expect(sentCount()).toBe(0);
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.element(page.getByText("Cloning shops (1 of 1)")).toBeVisible();
+    finish();
+    await vi.waitFor(() => expect(sentCount()).toBe(1));
+    expect(state.setUp).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends nothing when the person cancels a setup, even once it finishes", async () => {
+    reset();
+    const finish = needShops();
+    await using _screen = await show();
+    await send();
+    await expect.element(page.getByText("Cloning shops (1 of 1)")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    await expect.element(page.getByText("Cloning shops (1 of 1)")).not.toBeInTheDocument();
+    finish();
+    await state.setUp.mock.results[0]?.value;
+    // A send that ignored the cancel would set its routing phase within these turns.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sentCount()).toBe(0);
+    expect(state.moved).toEqual([]);
+    expect(useRoutingStore.getState().phases[DRAFT]).toBeUndefined();
+  });
+
+  it("stops instead of cloning again when setup finishes without the repository", async () => {
+    reset();
+    const finish = needShops(false);
+    await using _screen = await show();
+    await send();
+    await expect.element(page.getByText("Cloning shops (1 of 1)")).toBeVisible();
+    finish();
+    await expect
+      .element(
+        page.getByText("Setup finished, but Global doesn't list every repository this needs yet.", {
+          exact: false,
+        }),
+      )
+      .toBeVisible();
+    expect(state.setUp).toHaveBeenCalledTimes(1);
+    expect(sentCount()).toBe(0);
   });
 
   it("keeps the prompt and sends nothing when the person cancels a choice", async () => {

@@ -149,7 +149,31 @@ async function apply(
   settle(draftId, true);
 }
 
-async function go(draftId: DraftId, to: Destination, tracked = false): Promise<void> {
+/**
+ * Sets up `server` for `to` without asking, since setup only writes under the server projects
+ * root, then sends. A failure stays on screen with Try again; a cancel drops the result.
+ */
+async function setUpThenGo(draftId: DraftId, server: ProjectView, to: Destination) {
+  const setUp = contexts.get(draftId)?.().setUp ?? null;
+  const send = waiting.get(draftId);
+  if (setUp === null || send === undefined) return;
+  const current = () => waiting.get(draftId) === send;
+  const show = (step: string | null, error: string | null) => {
+    if (current())
+      useRoutingStore.getState().setPhase(draftId, { kind: "setup", server, to, step, error });
+  };
+  show(`Setting up ${server.displayName}`, null);
+  const done = await setUp(server, to.repos, (step) => show(step, null)).then(
+    () => true,
+    (error: unknown) => {
+      show(null, messageOf(error));
+      return false;
+    },
+  );
+  if (done && current()) await go(draftId, to, true);
+}
+
+async function go(draftId: DraftId, to: Destination, afterSetup = false): Promise<void> {
   const context = contexts.get(draftId)?.();
   if (context === undefined) return settle(draftId, false);
   useRoutingStore.getState().setPhase(draftId, { kind: "routing" });
@@ -158,21 +182,20 @@ async function go(draftId: DraftId, to: Destination, tracked = false): Promise<v
     case "ready":
       return apply(draftId, placement);
     case "needs-setup":
-      // Adding checkouts the machine already has changes nothing on disk, so it needs no question.
-      if (placement.cloneless && !tracked && context.setUp !== null) {
-        await context.setUp(placement.server, placement.repos, () => undefined);
-        return go(draftId, to, true);
-      }
       if (context.setUp === null) {
         return fail(draftId, `${placement.server.displayName} isn't set up on this machine.`);
       }
-      return useRoutingStore.getState().setPhase(draftId, {
-        kind: "setup",
-        server: placement.server,
-        to,
-        step: null,
-        error: null,
-      });
+      // Setting up again would clone into folders that are already there and fail.
+      if (afterSetup) {
+        return useRoutingStore.getState().setPhase(draftId, {
+          kind: "setup",
+          server: placement.server,
+          to,
+          step: null,
+          error: `Setup finished, but ${placement.server.displayName} doesn't list every repository this needs yet. Try again in a moment.`,
+        });
+      }
+      return setUpThenGo(draftId, placement.server, to);
     case "unknown":
       return fail(draftId, `Your account can't work in ${placement.name}.`);
   }
@@ -256,24 +279,10 @@ export const routingChoices = {
         return go(draftId, candidate);
       return follow(draftId, step);
     }),
-  setUp: (draftId: DraftId) =>
+  retrySetUp: (draftId: DraftId) =>
     run(draftId, async () => {
       const phase = useRoutingStore.getState().phases[draftId];
-      const context = contexts.get(draftId)?.();
-      if (phase?.kind !== "setup" || context?.setUp == null) return;
-      const update = (step: string | null, error: string | null) =>
-        useRoutingStore.getState().setPhase(draftId, { ...phase, step, error });
-      update("Starting", null);
-      const done = await context
-        .setUp(phase.server, phase.to.repos, (step) => update(step, null))
-        .then(
-          () => true,
-          (error: unknown) => {
-            update(null, messageOf(error));
-            return false;
-          },
-        );
-      if (done) await go(draftId, phase.to);
+      if (phase?.kind === "setup") await setUpThenGo(draftId, phase.server, phase.to);
     }),
   cancel: (draftId: DraftId) => {
     useRoutingStore.getState().setPhase(draftId, null);

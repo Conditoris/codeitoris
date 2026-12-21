@@ -4,7 +4,6 @@ import type { RouteProjectView, RouteTaskView, RouteView } from "@conditoris/cli
 import type { FolderRepoView } from "@conditoris/client/tickets";
 
 import {
-  isInside,
   type LocalProject,
   repoFolders,
   serverProjectFor,
@@ -135,8 +134,6 @@ export type Placement<P> =
       readonly kind: "needs-setup";
       readonly server: ProjectView;
       readonly repos: ReadonlyArray<string>;
-      /** Every missing repository is checked out under the root, so setup only adds folders. */
-      readonly cloneless: boolean;
     }
   /** The catalogue the member can see has no such project. */
   | { readonly kind: "unknown"; readonly name: string };
@@ -173,20 +170,12 @@ export function placeOnMachine<P extends LocalProject>(
   const root = local.serverProjectsRoot;
   const project = serverProjectFor(server, local.projects, root);
   if (project === null || root === null) {
-    return { kind: "needs-setup", server, repos: to.repos, cloneless: false };
+    return { kind: "needs-setup", server, repos: to.repos };
   }
   const folders = repoFolders(project, local.folderRepos, root);
   const paths = to.repos.map((repo) => folders.get(repo.toLowerCase()));
   if (paths.some((path) => path === undefined)) {
-    const checkedOut = new Set(
-      local.folderRepos
-        .filter((entry) => isInside(entry.folder, root))
-        .map((entry) => entry.name.toLowerCase()),
-    );
-    const cloneless = to.repos.every(
-      (repo) => folders.has(repo.toLowerCase()) || checkedOut.has(repo.toLowerCase()),
-    );
-    return { kind: "needs-setup", server, repos: to.repos, cloneless };
+    return { kind: "needs-setup", server, repos: to.repos };
   }
   return {
     kind: "ready",
