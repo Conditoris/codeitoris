@@ -226,18 +226,17 @@ describe("placeOnMachine", () => {
     ).toMatchObject({ kind: "ready", worktreePath: null, taskId: "task-9" });
   });
 
-  it("asks to set up a server that is not on this machine", () => {
+  it("needs setup for a server that is not on this machine", () => {
     expect(
       placeOnMachine({ project: ALPHA, repos: ["acme/alpha-core"], taskId: null }, local),
     ).toEqual({
       kind: "needs-setup",
       server: servers[1],
       repos: ["acme/alpha-core"],
-      cloneless: false,
     });
   });
 
-  it("asks to set up a server missing a repository the work needs", () => {
+  it("needs setup for a server missing a repository the work needs", () => {
     expect(
       placeOnMachine(
         { project: GLOBAL, repos: ["acme/claims", "acme/shops"], taskId: null },
@@ -246,7 +245,6 @@ describe("placeOnMachine", () => {
     ).toMatchObject({
       kind: "needs-setup",
       repos: ["acme/claims", "acme/shops"],
-      cloneless: false,
     });
   });
 
@@ -263,7 +261,7 @@ describe("placeOnMachine", () => {
         { project: GLOBAL, repos: ["acme/claims", "acme/alpha-core"], taskId: null },
         withAlpha,
       ),
-    ).toMatchObject({ kind: "needs-setup", server: servers[0], cloneless: true });
+    ).toMatchObject({ kind: "needs-setup", server: servers[0] });
     const tracked = {
       ...globalProject,
       trackedFolders: [
@@ -282,14 +280,14 @@ describe("placeOnMachine", () => {
     });
   });
 
-  it("asks before setup when the only checkout is the person's own, outside the root", () => {
+  it("needs setup when the only checkout is the person's own, outside the root", () => {
     const own = {
       ...local,
       folderRepos: [...folderRepos, { folder: "/code/shops", name: "acme/shops" }],
     };
     expect(
       placeOnMachine({ project: GLOBAL, repos: ["acme/claims", "acme/shops"], taskId: null }, own),
-    ).toMatchObject({ kind: "needs-setup", cloneless: false });
+    ).toMatchObject({ kind: "needs-setup" });
   });
 
   it("never makes worktrees from a folder the project tracks outside the root", () => {
@@ -309,7 +307,7 @@ describe("placeOnMachine", () => {
           folderRepos: [folderRepos[0]!, { folder: "/code/core", name: "acme/core" }],
         },
       ),
-    ).toMatchObject({ kind: "needs-setup", cloneless: false });
+    ).toMatchObject({ kind: "needs-setup" });
   });
 
   it("never places work in a same-named project outside the root", () => {
@@ -319,7 +317,7 @@ describe("placeOnMachine", () => {
         { project: GLOBAL, repos: ["acme/claims"], taskId: null },
         { ...local, projects: [own] },
       ),
-    ).toMatchObject({ kind: "needs-setup", cloneless: false });
+    ).toMatchObject({ kind: "needs-setup" });
   });
 
   it("refuses a project the member's catalogue does not list", () => {
