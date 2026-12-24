@@ -316,7 +316,7 @@ export function makeDiskAnswers(platform: NodeJS.Platform, confirmed: Confirmed 
     },
     launch: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E, R> =>
-    platform !== "win32"
+    platform !== "win32" || ANSWERS[query.args[0] ?? ""] === undefined
       ? launch
       : Effect.gen(function* () {
           const answer = yield* Effect.promise(() => answerFromDisk(query));
