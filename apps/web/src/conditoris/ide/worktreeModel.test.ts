@@ -7,6 +7,7 @@ import {
   changesByPath,
   diffBaseOf,
   repoOf,
+  folderFolds,
   treePaths,
 } from "./worktreeModel";
 
@@ -107,5 +108,18 @@ describe("changes since the branch's base", () => {
     expect(diffBaseOf(branched, "api/src/a.ts")).toBe(MERGE_BASE);
     expect(diffBaseOf(branched, "web/old.ts")).toBe("HEAD");
     expect(diffBaseOf(null, "api/src/a.ts")).toBe("HEAD");
+  });
+});
+
+describe("folder folds", () => {
+  it("counts a folder drawn in one row with its only folder as open when that one is", () => {
+    const paths = ["a/", "a/b/", "a/b/one.kt", "a/b/two.kt", "c/", "c/d/", "c/x.kt"];
+    const folds = folderFolds(paths, (folder) => folder === "a/b/" || folder === "c/d/");
+    expect(Object.fromEntries(folds)).toEqual({
+      "a/": true,
+      "a/b/": true,
+      "c/": false,
+      "c/d/": true,
+    });
   });
 });

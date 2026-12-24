@@ -364,6 +364,16 @@ The change markers come from the environment server's `GET /api/conditoris/workt
 the session's folder. It answers only for a project's folders and the worktrees this server made. Only the primary environment's server answers it, so sessions in WSL or a
 remote environment show their files without markers.
 
+The base those changes count from is the branch's recorded one, unless an agent has since put the
+branch on another remote branch (`apps/server/src/conditoris/branchBase.ts`).
+
+| File                                                   | Why                                                                                                                    | Patch                                                                     |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `packages/contracts/src/project.ts`                    | The IDE tree doesn't mark ignored files, and waiting for git to name them took up to 25 seconds while many agents ran. | Adds the optional `skipIgnored` to `ProjectListEntriesInput`.             |
+| `apps/server/src/workspace/WorkspaceEntries.ts`        | As above.                                                                                                              | `list` returns before its first `check-ignore` when `skipIgnored` is set. |
+| `apps/server/src/workspace/WorkspaceEntries.test.ts`   | Covers `skipIgnored`.                                                                                                  | Adds one listing to the test of immediate children.                       |
+| `apps/web/src/components/files/useDirectoryEntries.ts` | As above.                                                                                                              | Takes an optional third argument and passes it into the request.          |
+
 The app also opens on the IDE page once per run when it starts on `/`, under the same setting. A
 render failure on the IDE page switches to the chat view.
 
