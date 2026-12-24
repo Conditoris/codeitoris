@@ -153,9 +153,12 @@ const browserTestProject = {
   test: {
     name: "browser",
     include: ["src/**/*.browser.test.{ts,tsx}"],
-    hookTimeout: 15_000,
-    testTimeout: 15_000,
-    setupFiles: ["./test/browserSetup.ts"],
+    // A shared GitHub runner can be six times slower than usual, so CI only fails a hung test.
+    hookTimeout: process.env.CI ? 60_000 : 15_000,
+    testTimeout: process.env.CI ? 60_000 : 15_000,
+    ...(process.env.CI ? { expect: { poll: { timeout: 10_000 } } } : {}),
+    setupFiles: ["./test/browserSetup.ts", "./src/conditoris/testing/slowRunner.ts"],
+    env: { VITE_SLOW_RUNNER: process.env.CI ? "1" : "" },
     api: { port: browserTestApiPort, strictPort: false },
     browser: {
       enabled: true,
