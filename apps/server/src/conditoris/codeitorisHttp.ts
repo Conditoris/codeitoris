@@ -67,6 +67,7 @@ import {
 } from "./reviewCheckout.ts";
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
 import { placeFile, type ReviewCache, ReviewCacheService } from "./reviewOriginals.ts";
+import { movedBaseRef } from "./branchBase.ts";
 import { cachedBranchRange, isInsideAny, worktreeView } from "./worktreeChanges.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 
@@ -606,6 +607,10 @@ const makeBranchRange = Effect.gen(function* () {
   const gitContext = yield* Effect.context<Effect.Services<ReturnType<typeof git>>>();
   return cachedBranchRange((root) =>
     detachedBaseRef(root).pipe(
+      Effect.filterOrElse(
+        (detached) => detached !== null,
+        () => movedBaseRef(root),
+      ),
       Effect.provide(gitContext),
       Effect.flatMap((baseRef) =>
         driver.value.getReviewDiffPreview({

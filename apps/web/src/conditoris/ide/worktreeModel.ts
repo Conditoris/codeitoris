@@ -76,6 +76,36 @@ export function treePaths(
   return [...paths].toSorted();
 }
 
+/**
+ * Whether each folder is open. The tree draws a folder that holds only another folder as one row
+ * with it, and a click on that row opens only the inner one, so the outer counts as open with it.
+ */
+export function folderFolds(
+  paths: ReadonlyArray<string>,
+  isOpen: (folder: string) => boolean,
+): ReadonlyMap<string, boolean> {
+  const children = new Map<string, string[]>();
+  for (const path of paths) {
+    const parent = ancestorFolders(path.replace(/\/$/, "")).at(-1);
+    if (parent === undefined) continue;
+    const siblings = children.get(parent);
+    if (siblings === undefined) children.set(parent, [path]);
+    else siblings.push(path);
+  }
+  const folds = new Map<string, boolean>();
+  const visit = (folder: string): boolean => {
+    const known = folds.get(folder);
+    if (known !== undefined) return known;
+    const [only, ...others] = children.get(folder) ?? [];
+    const joined = only?.endsWith("/") && others.length === 0;
+    const open = isOpen(folder) || (joined === true && visit(only!));
+    folds.set(folder, open);
+    return open;
+  };
+  for (const path of paths) if (path.endsWith("/")) visit(path);
+  return folds;
+}
+
 /** How many changes sit under each folder, so a collapsed repository still shows them. */
 export function changeCounts(
   changes: ReadonlyMap<string, ChangeKind>,

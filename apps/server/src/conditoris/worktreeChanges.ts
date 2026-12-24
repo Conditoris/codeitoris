@@ -12,7 +12,7 @@ import * as Path from "effect/Path";
 import { childRepoRoots, git, gitHubRepositoryName } from "./backendSessionOpen.ts";
 
 // A worktree with more changes than this is mid-generation or vendored; the tree marks the rest.
-const MAX_CHANGES = 2000;
+const MAX_CHANGES = 10_000;
 const MAX_REPOS = 40;
 
 /** One `git status --porcelain=v1 -z` record's kind. */

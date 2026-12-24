@@ -21,6 +21,7 @@ import {
   branchChangesByPath,
   changeCounts,
   countsFromBase,
+  folderFolds,
   gitStatusEntries,
   treePaths,
 } from "./worktreeModel";
@@ -33,6 +34,9 @@ const MODES: ReadonlyArray<{ readonly value: TreeMode; readonly label: string }>
   { value: "changes", label: "Changes" },
   { value: "live", label: "Live" },
 ];
+
+// The tree doesn't mark ignored files, and git can take many seconds to say which they are.
+const SKIP_IGNORED = { skipIgnored: true } as const;
 
 const NO_MARKS: ReadonlyMap<string, ReadonlyArray<LiveMark>> = new Map();
 
@@ -85,7 +89,7 @@ export function WorktreeTree({
   readonly onOpenFile: (path: string) => void;
 }) {
   const { resolvedTheme } = useTheme();
-  const listing = useDirectoryEntries(environmentId, folder);
+  const listing = useDirectoryEntries(environmentId, folder, SKIP_IGNORED);
   const changes = branchChangesByPath(worktree);
   const counts = changeCounts(changes);
   const liveMarks = live?.marks ?? NO_MARKS;
@@ -96,6 +100,9 @@ export function WorktreeTree({
   const kinds = useRef(new Map<string, "file" | "directory">());
   const marks = useRef({ counts, live: liveMarks });
   const requested = useRef(new Set<string>());
+  // Which folders the person left open or closed, for each mode, since every sync rebuilds the tree.
+  const folds = useRef(new Map<TreeMode, ReadonlyMap<string, boolean>>());
+  const syncedMode = useRef(mode);
 
   const { model } = useFileTree({
     density: "compact",
@@ -128,17 +135,30 @@ export function WorktreeTree({
   });
 
   const syncModel = useEffectEvent((_key: string) => {
-    const expanded = [...kinds.current.keys()].filter((path) => {
+    const isOpen = (path: string) => {
       const item = model.getItem(path);
       return item?.isDirectory() === true && "isExpanded" in item && item.isExpanded();
-    });
+    };
+    folds.current.set(
+      syncedMode.current,
+      new Map([
+        ...(folds.current.get(syncedMode.current) ?? []),
+        ...folderFolds([...kinds.current.keys()], isOpen),
+      ]),
+    );
+    syncedMode.current = mode;
     kinds.current = new Map(
       paths.map((path) => [path, path.endsWith("/") ? "directory" : "file"] as const),
     );
     marks.current = { counts, live: liveMarks };
-    model.resetPaths(paths, {
-      initialExpandedPaths: listed ? expanded : paths.filter((path) => path.endsWith("/")),
-    });
+    const folders = paths.filter((path) => path.endsWith("/"));
+    const open = new Set(folders.filter((path) => folds.current.get(mode)?.get(path) ?? !listed));
+    model.resetPaths(paths, { initialExpandedPaths: [...open] });
+    // Pierre opens every parent of an open folder, so close the ones the person closed.
+    for (const path of folders) {
+      const item = open.has(path) ? null : model.getItem(path);
+      if (item?.isDirectory() && "collapse" in item && item.isExpanded()) item.collapse();
+    }
     model.setGitStatus(gitStatusEntries(changes));
   });
   const syncKey = [mode, ...paths, ...[...changes].map(String), ...marksKey(liveMarks)].join("\n");

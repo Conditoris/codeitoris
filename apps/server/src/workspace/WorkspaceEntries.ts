@@ -541,6 +541,7 @@ export const make = Effect.gen(function* () {
           },
           catch: toError,
         });
+        if (input.skipIgnored === true) return { entries, truncated: false };
         let gitRoot = "";
         let gitPrefix = "";
         // stdin avoids argument limits; ignore classification is optional without git/repositories.
