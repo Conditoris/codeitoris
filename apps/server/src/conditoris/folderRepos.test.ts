@@ -45,7 +45,27 @@ describe("makeFolderRepos", () => {
       yield* folderRepos(folders).pipe(Effect.provideService(ProcessRunner.ProcessRunner, runner));
 
       expect(first).toEqual([{ folder: "/work/north/server", name: "acme/core" }]);
-      expect(asked).toEqual(folders);
+      expect(asked).toEqual([...folders, "/work/north/notes"]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  effectIt.effect("names a checkout after git was too slow to answer for it once", () =>
+    Effect.gen(function* () {
+      let slow = true;
+      const runner = ProcessRunner.ProcessRunner.of({
+        run: () =>
+          Effect.succeed({
+            ...output(slow ? null : "git@github.com:acme/core.git"),
+            timedOut: slow,
+          }),
+      });
+      const folderRepos = makeFolderRepos();
+      const ask = folderRepos(["/work/north/server"]).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, runner),
+      );
+      expect(yield* ask).toEqual([]);
+      slow = false;
+      expect(yield* ask).toEqual([{ folder: "/work/north/server", name: "acme/core" }]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

@@ -72,6 +72,8 @@ import {
   parseRemoteRefWithRemoteNames,
 } from "../git/remoteRefs.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
+import { releaseAbandonedLocks, whileCreating } from "../conditoris/creationLocks.ts";
+import { makeDiskAnswers } from "../conditoris/gitFromDisk.ts";
 import * as ServerConfig from "../config.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
@@ -1744,7 +1746,26 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }),
     );
 
+  const throughDisk = makeDiskAnswers(hostPlatform);
   const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) =>
+    throughDisk(
+      input,
+      {
+        fromDisk: (answer) =>
+          answer.exitCode === 0 || input.allowNonZeroExit
+            ? {
+                exitCode: ChildProcessSpawner.ExitCode(answer.exitCode),
+                stdout: answer.stdout,
+                stderr: answer.stderr,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+              }
+            : null,
+        outcome: (result) => result,
+      },
+      executeProcess(input),
+    );
+  const executeProcess: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) =>
     executeRaw(input).pipe(
       withMetrics({
         counter: gitCommandsTotal,
@@ -7874,12 +7895,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   ) {
     // `git branch` does not read a lone - as the previous checkout.
     const startPoint = input.startPoint === "-" ? "@{-1}" : input.startPoint;
+    const startsAtCommit = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(startPoint);
     yield* executeGitWithStableDiagnostics(
       operation,
       input.cwd,
       ["branch", "--no-track", "--", input.branch, startPoint],
       { fallbackErrorDetail },
     );
+    if (startsAtCommit) return;
     const startRef = yield* executeGit(
       `${operation}.resolveStartPoint`,
       input.cwd,
@@ -8518,12 +8541,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       // gitdir can be relative to the registration with worktree.useRelativePaths enabled.
       const gitdir = yield* fileSystem.readFileString(path.join(adminDir, "gitdir"));
       const registered = path.dirname(path.resolve(adminDir, gitdir.replace(/\r?\n$/, "")));
-      yield* runGit("GitVcsDriver.createWorktree.unlock", cwd, [
-        "worktree",
-        "unlock",
-        "--",
-        registered,
-      ]);
+      // All `git worktree unlock` does. As a git command it timed out on a busy machine, which left
+      // the worktree locked for good.
+      yield* fileSystem.remove(path.join(adminDir, "locked"));
       if (remove) yield* removeWorktree({ cwd, path: registered, force: true });
     }
   });
@@ -8772,6 +8792,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
   });
 
+  let worktreeAddHelp: Effect.Effect<GitVcsDriver.ExecuteGitResult> | undefined;
   const createWorktree = Effect.fn("createWorktree")(function* (
     input: VcsCreateWorktreeInput,
     options: GitVcsDriver.CreateWorktreeOptions | undefined,
@@ -8851,13 +8872,28 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         rawWorktreePath: resolveWorktreePath,
         sparsePatterns: readWorktreeSparsePatterns(input.cwd, input.refName),
         addHelp: newRefName
-          ? executeGit(
+          ? (worktreeAddHelp ??
+            executeGit(
               "GitVcsDriver.createWorktree.capabilities",
               input.cwd,
               ["worktree", "add", "-h"],
               { allowNonZeroExit: true },
-            )
+            ).pipe(
+              Effect.tap((help) =>
+                Effect.sync(() => {
+                  worktreeAddHelp = Effect.succeed(help);
+                }),
+              ),
+            ))
           : Effect.succeed(null),
+        abandonedLocks: resolveCommonDir.pipe(
+          Effect.flatMap((commonDir) =>
+            commonDir === null ? Effect.void : releaseAbandonedLocks(commonDir),
+          ),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.ignore,
+        ),
       },
       { concurrency: "unbounded" },
     );
@@ -9026,6 +9062,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             )
           : Effect.void,
       ),
+      (create) => whileCreating(lockReason, create),
     );
 
     yield* updateWorktreeSubmodules(worktreePath, options);

@@ -52,7 +52,7 @@ import {
   failEnvironmentScopeRequired,
 } from "../auth/http.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { git, registerBackendSession } from "./backendSessionOpen.ts";
+import { childRepoRoots, git, registerBackendSession } from "./backendSessionOpen.ts";
 import { type CodeIntel, CodeIntelService } from "./codeIntel/codeIntel.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 import { makeFolderRepos } from "./folderRepos.ts";
@@ -473,23 +473,33 @@ const allProjectFolders = (projects: Option.Option<ProjectService.ProjectService
 
 /**
  * Which GitHub repository each local folder holds, so the Tickets page can find a ticket's
- * repositories by `owner/name`. It reads only folders this machine's projects already name.
+ * repositories by `owner/name`. It reads only folders this machine's projects already name, and the
+ * checkouts inside a server project's folder: right after setup creates or clones into one, the
+ * project does not list them yet.
  */
 const folderReposRoute = (
   folderRepos: ReturnType<typeof makeFolderRepos>,
   diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
+  serverProjectsRoot: Effect.Effect<string | null>,
 ) =>
   route(
     "GET",
     "/repos",
     AuthOrchestrationReadScope,
     Effect.gen(function* () {
-      const found = yield* folderRepos(yield* allProjectFolders(projects)).pipe(
-        Effect.provide(diskContext),
+      const path = yield* Path.Path;
+      const root = yield* serverProjectsRoot;
+      const folders = yield* allProjectFolders(projects);
+      const serverFolders = folders.filter(
+        (folder) => root !== null && path.relative(root, path.dirname(folder)) === "",
       );
-      return HttpServerResponse.jsonUnsafe(found, { headers: NO_STORE });
-    }),
+      const inside = yield* Effect.forEach(serverFolders, childRepoRoots, { concurrency: 4 });
+      return yield* folderRepos([...folders, ...inside.flat()]);
+    }).pipe(
+      Effect.provide(diskContext),
+      Effect.map((found) => HttpServerResponse.jsonUnsafe(found, { headers: NO_STORE })),
+    ),
   );
 
 const serverProjectsRootRoute = (root: Effect.Effect<string | null>) =>
@@ -1016,7 +1026,7 @@ export const routes = Layer.unwrap(
       cancelSignInRoute,
       signOutRoute,
       skillDiskRoute(makeLocalRepos(), diskContext, projects),
-      folderReposRoute(makeFolderRepos(), diskContext, projects),
+      folderReposRoute(makeFolderRepos(), diskContext, projects, serverProjectsRoot),
       serverProjectsRootRoute(serverProjectsRoot),
       threadTaskRoute(connection),
       sessionOpenRoute(registerContext, projects, isInManagedWorktree),
