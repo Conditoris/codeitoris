@@ -56,6 +56,7 @@ import { git, registerBackendSession } from "./backendSessionOpen.ts";
 import { type CodeIntel, CodeIntelService } from "./codeIntel/codeIntel.ts";
 import { CodeitorisConnection, CodeitorisRequestError } from "./CodeitorisConnection.ts";
 import { makeFolderRepos } from "./folderRepos.ts";
+import { makeIsInManagedWorktree } from "./managedWorktree.ts";
 import { makeServerProjectsRoot, makeWorktreesRoot } from "./serverProjectsRoot.ts";
 import {
   makeReviewCheckoutLocks,
@@ -67,10 +68,7 @@ import {
 import { makeLocalRepos, skillDisk, userSkillsFolder } from "./skillDisk.ts";
 import { placeFile, type ReviewCache, ReviewCacheService } from "./reviewOriginals.ts";
 import { cachedBranchRange, isInsideAny, worktreeView } from "./worktreeChanges.ts";
-import * as ServerConfig from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 
 export const NO_STORE = { "cache-control": "no-store" };
 const PROBLEM_JSON = "application/problem+json";
@@ -526,7 +524,7 @@ type RegisterServices = Effect.Services<ReturnType<typeof registerBackendSession
 const sessionOpenRoute = (
   registerContext: Context.Context<RegisterServices>,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
-  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+  isInManagedWorktree: (folder: string) => Effect.Effect<boolean>,
 ) =>
   route(
     "POST",
@@ -539,7 +537,7 @@ const sessionOpenRoute = (
       }
       const { thread, folder } = body.value;
       const path = yield* Path.Path.pipe(Effect.provide(registerContext));
-      if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
+      if (!(yield* isKnownFolder(folder, path, projects, isInManagedWorktree))) {
         return unknownFolder();
       }
       const connection = yield* CodeitorisConnection;
@@ -560,16 +558,16 @@ const sessionOpenRoute = (
     }),
   );
 
-/** A folder that one of this machine's projects names, or a worktree this server made. */
+/** A folder that one of this machine's projects names, or one in a worktree this server made. */
 const isKnownFolder = Effect.fn("Codeitoris.isKnownFolder")(function* (
   folder: string,
   path: Path.Path,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
-  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+  isInManagedWorktree: (folder: string) => Effect.Effect<boolean>,
 ) {
   if (!path.isAbsolute(folder)) return false;
   if (isInsideAny(folder, yield* allProjectFolders(projects), path)) return true;
-  return yield* isManagedWorktreePath(path.resolve(folder));
+  return yield* isInManagedWorktree(path.resolve(folder));
 });
 
 const unknownFolder = () =>
@@ -635,7 +633,7 @@ const makeBranchRange = Effect.gen(function* () {
 const worktreeRoute = (
   diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
-  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+  isInManagedWorktree: (folder: string) => Effect.Effect<boolean>,
   branchRange: Effect.Success<typeof makeBranchRange>,
 ) =>
   route(
@@ -646,7 +644,7 @@ const worktreeRoute = (
       const request = yield* HttpServerRequest.HttpServerRequest;
       const folder = searchParams(request).get("folder") ?? "";
       const path = yield* Path.Path.pipe(Effect.provide(diskContext));
-      if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
+      if (!(yield* isKnownFolder(folder, path, projects, isInManagedWorktree))) {
         return unknownFolder();
       }
       const view = yield* worktreeView(folder, branchRange).pipe(Effect.provide(diskContext));
@@ -666,7 +664,7 @@ const reviewPlaceRoute = (
   cache: ReviewCache | null,
   diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
-  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+  isInManagedWorktree: (folder: string) => Effect.Effect<boolean>,
 ) =>
   route(
     "POST",
@@ -679,7 +677,7 @@ const reviewPlaceRoute = (
       }
       const path = yield* Path.Path.pipe(Effect.provide(diskContext));
       const { folder, sessionId, files } = body.value;
-      if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
+      if (!(yield* isKnownFolder(folder, path, projects, isInManagedWorktree))) {
         return unknownFolder();
       }
       const cached = cache === null ? new Map() : yield* cache.originals(sessionId);
@@ -723,7 +721,7 @@ const codeIntelRoute = (
   codeIntel: CodeIntel | null,
   diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
-  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+  isInManagedWorktree: (folder: string) => Effect.Effect<boolean>,
 ) =>
   route(
     "POST",
@@ -740,9 +738,7 @@ const codeIntelRoute = (
         );
       }
       const pathService = yield* Path.Path.pipe(Effect.provide(diskContext));
-      if (
-        !(yield* isKnownFolder(body.value.folder, pathService, projects, isManagedWorktreePath))
-      ) {
+      if (!(yield* isKnownFolder(body.value.folder, pathService, projects, isInManagedWorktree))) {
         return unknownFolder();
       }
       const request = body.value;
@@ -832,7 +828,7 @@ const ORIGINAL_REF = /^(?:HEAD|[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const originalFileRoute = (
   diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
   projects: Option.Option<ProjectService.ProjectService["Service"]>,
-  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+  isInManagedWorktree: (folder: string) => Effect.Effect<boolean>,
 ) =>
   route(
     "GET",
@@ -848,7 +844,7 @@ const originalFileRoute = (
         return problem(400, "codeitoris.bad-ref", "Name the commit by its full id, or HEAD.");
       }
       const path = yield* Path.Path.pipe(Effect.provide(diskContext));
-      if (!(yield* isKnownFolder(folder, path, projects, isManagedWorktreePath))) {
+      if (!(yield* isKnownFolder(folder, path, projects, isInManagedWorktree))) {
         return unknownFolder();
       }
       const absolute = path.resolve(folder, file);
@@ -958,7 +954,7 @@ const removeReviewCheckoutRoute = (deps: ReviewCheckoutDeps) =>
 /** A file at a commit in a review worktree, for both sides of a changed file and unchanged ones. */
 const reviewCheckoutFileRoute = (
   diskContext: Context.Context<Effect.Services<ReturnType<LocalRepos>>>,
-  isManagedWorktreePath: (folder: string) => Effect.Effect<boolean>,
+  isInManagedWorktree: (folder: string) => Effect.Effect<boolean>,
 ) =>
   route(
     "GET",
@@ -969,7 +965,7 @@ const reviewCheckoutFileRoute = (
       const params = searchParams(request);
       const folder = params.get("folder") ?? "";
       const path = yield* Path.Path.pipe(Effect.provide(diskContext));
-      if (!path.isAbsolute(folder) || !(yield* isManagedWorktreePath(path.resolve(folder)))) {
+      if (!path.isAbsolute(folder) || !(yield* isInManagedWorktree(path.resolve(folder)))) {
         return unknownFolder();
       }
       return yield* reviewFileAt(folder, params.get("commit") ?? "", params.get("path") ?? "").pipe(
@@ -988,26 +984,13 @@ const reviewCheckoutFileRoute = (
     }),
   );
 
-/** Whether a folder is a worktree this server made. False where the server's settings are absent. */
-const managedWorktreeCheck = Effect.gen(function* () {
-  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
-  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-  if (Option.isNone(config) || Option.isNone(settings)) {
-    return (_folder: string) => Effect.succeed(false);
-  }
-  return yield* makeIsManagedWorktreePath.pipe(
-    Effect.provideService(ServerConfig.ServerConfig, config.value),
-    Effect.provideService(ServerSettings.ServerSettingsService, settings.value),
-  );
-});
-
 // Route handlers read request-level services, so the connection is handed to them here.
 export const routes = Layer.unwrap(
   Effect.gen(function* () {
     const connection = yield* CodeitorisConnection;
     const diskContext = yield* Effect.context<Effect.Services<ReturnType<LocalRepos>>>();
     const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
-    const isManagedWorktreePath = yield* managedWorktreeCheck;
+    const isInManagedWorktree = yield* makeIsInManagedWorktree;
     const serverProjectsRoot = yield* makeServerProjectsRoot;
     const branchRange = yield* makeBranchRange;
     const registerContext = yield* Effect.context<RegisterServices>();
@@ -1031,16 +1014,16 @@ export const routes = Layer.unwrap(
       folderReposRoute(makeFolderRepos(), diskContext, projects),
       serverProjectsRootRoute(serverProjectsRoot),
       threadTaskRoute(connection),
-      sessionOpenRoute(registerContext, projects, isManagedWorktreePath),
-      worktreeRoute(diskContext, projects, isManagedWorktreePath, branchRange),
-      reviewPlaceRoute(cache, diskContext, projects, isManagedWorktreePath),
+      sessionOpenRoute(registerContext, projects, isInManagedWorktree),
+      worktreeRoute(diskContext, projects, isInManagedWorktree, branchRange),
+      reviewPlaceRoute(cache, diskContext, projects, isInManagedWorktree),
       reviewCacheRoute(cache),
-      originalFileRoute(diskContext, projects, isManagedWorktreePath),
+      originalFileRoute(diskContext, projects, isInManagedWorktree),
       reviewCheckoutRoute(reviewCheckout),
       removeReviewCheckoutRoute(reviewCheckout),
-      reviewCheckoutFileRoute(diskContext, isManagedWorktreePath),
+      reviewCheckoutFileRoute(diskContext, isInManagedWorktree),
       ...(["/code-intel/definition", "/code-intel/hover", "/code-intel/references"] as const).map(
-        (path) => codeIntelRoute(path, codeIntel, diskContext, projects, isManagedWorktreePath),
+        (path) => codeIntelRoute(path, codeIntel, diskContext, projects, isInManagedWorktree),
       ),
       codeIntelStatusRoute(codeIntel),
       codeIntelSettingsRoute(codeIntel),

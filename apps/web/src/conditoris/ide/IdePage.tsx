@@ -187,6 +187,7 @@ function SessionWorkspace({
     thread.id === row.thread.id && thread.environmentId === row.thread.environmentId;
   const worktreeState = useWorktree(folder);
   const worktree = worktreeState.kind === "loaded" ? worktreeState.data : null;
+  const worktreeError = worktreeState.kind === "failed" ? worktreeState.message : null;
   const changes = changesByPath(worktree);
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const sessionRef = scopeThreadRef(row.thread.environmentId, row.thread.id);
@@ -385,6 +386,7 @@ function SessionWorkspace({
                   shownFolder={folder}
                   environmentId={thread.environmentId}
                   worktree={worktree}
+                  worktreeError={worktreeError}
                   mode={layout.treeMode}
                   onMode={(treeMode) => update({ treeMode })}
                   selectedPath={active}
@@ -396,6 +398,7 @@ function SessionWorkspace({
                   environmentId={thread.environmentId}
                   folder={folder}
                   worktree={worktree}
+                  worktreeError={worktreeError}
                   mode={layout.treeMode}
                   onMode={(treeMode) => update({ treeMode })}
                   live={null}

@@ -41,12 +41,13 @@ const repo = (sinceBase: BranchChangesView | null): WorktreeView => ({
   ],
 });
 
-const tree = (worktree: WorktreeView) => (
+const tree = (worktree: WorktreeView | null, worktreeError: string | null = null) => (
   <div style={{ height: 400, width: 300, display: "flex" }}>
     <WorktreeTree
       environmentId={"env-1" as EnvironmentId}
       folder="D:/work/core"
       worktree={worktree}
+      worktreeError={worktreeError}
       mode="changes"
       onMode={() => {}}
       live={null}
@@ -82,4 +83,12 @@ it("says nothing changed on a branch with no work since its base", async () => {
     tree({ ...clean, repos: [{ ...clean.repos[0]!, changes: [] }] }),
   );
   await expect.element(page.getByText("Nothing changed on this branch yet.")).toBeVisible();
+});
+
+it("says why the changes could not be read instead of reading forever", async () => {
+  await using _screen = await render(tree(null, "That folder is not in one of your projects."));
+  await expect
+    .element(page.getByText("That folder is not in one of your projects.", { exact: false }))
+    .toBeVisible();
+  expect(page.getByText("Reading changes…").query()).toBeNull();
 });

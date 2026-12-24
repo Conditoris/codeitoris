@@ -82,6 +82,7 @@ export function LiveFiles({
   shownFolder,
   environmentId,
   worktree,
+  worktreeError,
   mode,
   onMode,
   selectedPath,
@@ -93,6 +94,7 @@ export function LiveFiles({
   readonly shownFolder: string;
   readonly environmentId: EnvironmentId;
   readonly worktree: WorktreeView | null;
+  readonly worktreeError: string | null;
   readonly mode: TreeMode;
   readonly onMode: (mode: TreeMode) => void;
   readonly selectedPath: string | null;
@@ -170,6 +172,7 @@ export function LiveFiles({
       environmentId={environmentId}
       folder={shownFolder}
       worktree={worktree}
+      worktreeError={worktreeError}
       mode={mode}
       onMode={onMode}
       live={tree}

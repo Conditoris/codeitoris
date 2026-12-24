@@ -62,6 +62,7 @@ export function WorktreeTree({
   environmentId,
   folder,
   worktree,
+  worktreeError,
   mode,
   onMode,
   live,
@@ -72,6 +73,8 @@ export function WorktreeTree({
   readonly environmentId: EnvironmentId;
   readonly folder: string;
   readonly worktree: WorktreeView | null;
+  /** Why the changes could not be read; null while loading and once they are. */
+  readonly worktreeError: string | null;
   readonly mode: TreeMode;
   readonly onMode: (mode: TreeMode) => void;
   /** Live mode's files and marks; null in the other modes. */
@@ -166,7 +169,9 @@ export function WorktreeTree({
   const emptyNote =
     mode === "changes" && allChanges.length === 0
       ? worktree === null
-        ? "Reading changes…"
+        ? worktreeError === null
+          ? "Reading changes…"
+          : null
         : countsFromBase(worktree)
           ? "Nothing changed on this branch yet."
           : "No uncommitted changes."
@@ -194,6 +199,11 @@ export function WorktreeTree({
         </ToggleGroup>
       </div>
       {banner}
+      {worktreeError !== null ? (
+        <p role="alert" className="px-3 py-2 text-xs text-destructive-foreground">
+          Can't read this folder's changes. {worktreeError}
+        </p>
+      ) : null}
       {listing.error !== null && listed ? (
         <p role="alert" className="px-3 py-2 text-xs text-destructive-foreground">
           {listing.error}
