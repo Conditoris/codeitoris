@@ -72,20 +72,17 @@ function SummaryRows({ list }: { readonly list: SummaryList }) {
   );
 }
 
-/** The Summaries page: the smart summary links you made, opened, and the team's recent ones. */
+/** The Team page's Summaries tab: the links you made, opened, and the team's recent ones. */
 export function SummariesPage({ list }: { readonly list: SummaryList }) {
   const navigate = useNavigate();
   return (
-    <ConditorisPageShell area="summaries" title="Summaries">
+    <ConditorisPageShell area="summaries" title="Team" tabs="team">
       <ScrollArea className="min-h-0 flex-1">
-        <WorkspacePageContainer className="gap-5">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-semibold text-xl">Smart summary links</h2>
-            <p className="text-muted-foreground text-sm">
-              An agent's overview of everything about one topic, as a link anyone on the team can
-              open. Each person sees only what their own access allows.
-            </p>
-          </div>
+        <WorkspacePageContainer width="wide" className="gap-4">
+          <p className="text-muted-foreground text-sm">
+            An agent's overview of one topic, as a link to share. Each person who opens it sees only
+            what their own access allows.
+          </p>
           <ToggleGroup
             aria-label="Show"
             value={[list]}

@@ -1,30 +1,41 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { LearningView, ProjectUsageView } from "@conditoris/client/memory";
 import { useSearch } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
-import { Input } from "~/components/ui/input";
-import { ScrollArea } from "~/components/ui/scroll-area";
-import { Spinner } from "~/components/ui/spinner";
-import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
-import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
-import { cn } from "~/lib/utils";
 
-import { ConditorisPageShell, LoadingRows, LoadProblem } from "../ConditorisPageShell";
+import {
+  KnowledgeEmpty,
+  KnowledgeGroup,
+  KnowledgeLayout,
+  KnowledgeRow,
+  KnowledgeTab,
+  type KnowledgeView,
+} from "../knowledge/KnowledgeLayout";
 import { loadMemberAccess } from "../memberAccess";
-import { useAction } from "../useAction";
 import { useBackendData } from "../useBackendData";
 import { LearningDetail } from "./LearningDetail";
+import {
+  authorLabel,
+  groupByScope,
+  matchesSearch,
+  PRIORITY_SHORT,
+  usesLabel,
+} from "./learningPresentation";
+import { LIST_LIMIT, learningsApi } from "./learningsApi";
 import { scopeChoices } from "./learningScope";
 import { RecordLearningPanel } from "./RecordLearningPanel";
-import { SuggestionsSection } from "./SuggestionsSection";
-import { LIST_LIMIT, learningsApi } from "./learningsApi";
-import { authorLabel, matchesSearch, PRIORITY_SHORT, usesLabel } from "./learningPresentation";
+import { SuggestionPanel } from "./SuggestionPanel";
+import { TidyUpList } from "./TidyUpList";
 
-type ListFilter = "team" | "mine" | "vetoed" | "superseded";
+type View = "team" | "review" | "yours" | "archive";
+
+type Selection =
+  | { readonly kind: "learning"; readonly id: string }
+  | { readonly kind: "suggestion"; readonly id: string }
+  | { readonly kind: "record" };
 
 const loadPage = () =>
   Promise.all([
@@ -52,117 +63,68 @@ const loadPage = () =>
 type PageData = Awaited<ReturnType<typeof loadPage>>;
 
 const isCapped = (list: ReadonlyArray<LearningView>) => list.length >= LIST_LIMIT;
-const countLabel = (list: ReadonlyArray<LearningView>) =>
-  isCapped(list) ? `${LIST_LIMIT}+` : String(list.length);
 
-function listFor(data: PageData, filter: ListFilter): ReadonlyArray<LearningView> {
-  switch (filter) {
-    case "team":
-      return data.live;
-    case "mine":
-      return data.live.filter((learning) => learning.mine);
-    case "vetoed":
-      return data.vetoed;
-    case "superseded":
-      return data.superseded;
-  }
+const countLabel = (...lists: ReadonlyArray<ReadonlyArray<LearningView>>) => {
+  const total = lists.reduce((sum, list) => sum + list.length, 0);
+  return lists.some(isCapped) ? `${total}+` : total;
+};
+
+const openSuggestions = (data: PageData) =>
+  data.suggestions?.on === true ? data.suggestions.view.suggestions : [];
+
+function viewsOf(data: PageData): ReadonlyArray<KnowledgeView<View>> {
+  return [
+    {
+      value: "team",
+      label: "Team",
+      count: countLabel(data.live),
+      about: "What agents and members wrote down. Sessions working in the same place read it.",
+    },
+    {
+      value: "review",
+      label: "To review",
+      count: data.waiting.length + openSuggestions(data).length,
+      about: "Learnings that want a second opinion, and ones that overlap or look stale.",
+    },
+    {
+      value: "yours",
+      label: "Yours",
+      count: data.personal.length + data.live.filter((learning) => learning.mine).length,
+      about: "What you recorded, for yourself or for the team.",
+    },
+    {
+      value: "archive",
+      label: "Archive",
+      count: countLabel(data.vetoed, data.superseded),
+      about: "Vetoed or replaced. Agents no longer read these.",
+    },
+  ];
 }
 
-function LearningRow({
-  learning,
-  selected,
-  onSelect,
-}: {
-  readonly learning: LearningView;
-  readonly selected: boolean;
-  readonly onSelect: () => void;
-}) {
+const EMPTY: Record<View, string> = {
+  team: "Agents record learnings from their sessions, and members record them here.",
+  review: "Nothing waits for a second look.",
+  yours: "You haven't recorded a learning yet.",
+  archive: "No learning was vetoed or replaced yet.",
+};
+
+function CappedNote() {
   return (
-    <li>
-      <button
-        type="button"
-        aria-current={selected ? "true" : undefined}
-        onClick={onSelect}
-        className={cn(
-          "-mx-2.5 grid w-[calc(100%+1.25rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 rounded-lg px-2.5 py-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:grid-cols-[minmax(0,1fr)_8rem_5rem]",
-          selected && "bg-accent",
-        )}
-      >
-        <span className="flex min-w-0 flex-col">
-          <span className="text-foreground text-sm">{learning.text}</span>
-          <span className="text-muted-foreground text-xs">
-            {learning.scope.label} · {authorLabel(learning)}
-          </span>
-        </span>
-        <span className="hidden text-muted-foreground text-xs sm:block">
-          {PRIORITY_SHORT[learning.priority] ?? `Priority ${learning.priority}`}
-        </span>
-        <span className="text-right text-muted-foreground text-xs">
-          {usesLabel(learning.useCount)}
-        </span>
-      </button>
-    </li>
+    <p className="px-2.5 text-muted-foreground text-xs">
+      Showing the newest {LIST_LIMIT}. Older ones are not loaded, so search does not reach them.
+    </p>
   );
 }
 
-function SecondLookRow({
-  learning,
-  onOpen,
-  onConfirmed,
-}: {
-  readonly learning: LearningView;
-  readonly onOpen: () => void;
-  readonly onConfirmed: () => void;
-}) {
-  const action = useAction<"confirm">();
-  const pending = action.pending === "confirm";
-  const error = action.errorFor("confirm");
-  const confirm = () =>
-    void action
-      .run("confirm", () => learningsApi.confirm(learning.id))
-      .then((result) => {
-        if (result !== null) onConfirmed();
-      });
-  return (
-    <li className="flex flex-col gap-1 border-t py-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm">{learning.text}</span>
-          <span className="text-muted-foreground text-xs">
-            {learning.scope.label} · from {authorLabel(learning)}
-            {learning.secondLook.askingYou === true ? " · asking you first" : ""}
-          </span>
-        </div>
-        <div className="flex gap-1.5">
-          {learning.mine ? null : (
-            <Button size="sm" variant="outline" disabled={pending} onClick={confirm}>
-              {pending ? <Spinner /> : null}
-              Looks right
-            </Button>
-          )}
-          <Button size="sm" variant="ghost-muted" onClick={onOpen}>
-            {learning.mine ? "Open" : "It's wrong"}
-          </Button>
-        </div>
-      </div>
-      {error === null ? null : (
-        <p role="alert" className="text-destructive-foreground text-xs">
-          {error}
-        </p>
-      )}
-    </li>
-  );
-}
-
-function UsageSummary({ usage }: { readonly usage: ReadonlyArray<ProjectUsageView> }) {
+function MemoryCost({ usage }: { readonly usage: ReadonlyArray<ProjectUsageView> }) {
   const measured = usage.filter((project) => project.sessions > 0);
   if (measured.length === 0) return null;
   return (
-    <section aria-labelledby="memory-cost" className="flex flex-col gap-1 border-t pt-4">
-      <h3 id="memory-cost" className="font-semibold text-sm">
-        Memory cost
+    <section aria-labelledby="memory-cost" className="flex flex-col gap-1 px-2.5">
+      <h3 id="memory-cost" className="font-semibold text-muted-foreground text-xs">
+        What reading them costs
       </h3>
-      <ul className="flex flex-col gap-0.5 text-muted-foreground text-sm">
+      <ul className="flex flex-col gap-0.5 text-muted-foreground text-xs">
         {measured.map((project) => (
           <li key={project.project}>
             {project.project}: about {Math.round(project.team).toLocaleString()} tokens per session,
@@ -184,228 +146,198 @@ function Learnings({
   readonly initialId: string | null;
   readonly reload: () => void;
 }) {
-  const [filter, setFilter] = useState<ListFilter>("team");
+  const [view, setView] = useState<View>("team");
   const [query, setQuery] = useState("");
-  const [selectedId, setSelected] = useState<string | null>(initialId);
-  const [recording, setRecording] = useState(false);
-  const setSelectedId = (id: string | null) => {
-    setRecording(false);
-    setSelected(id);
+  const [selection, setSelection] = useState<Selection | null>(
+    initialId === null ? null : { kind: "learning", id: initialId },
+  );
+  const openLearning = (id: string) => setSelection({ kind: "learning", id });
+  const close = () => setSelection(null);
+  const matching = (learnings: ReadonlyArray<LearningView>) =>
+    learnings.filter((learning) => matchesSearch(learning, query));
+
+  const row = (learning: LearningView, withScope: boolean) => (
+    <KnowledgeRow
+      key={learning.id}
+      title={learning.text}
+      note={[
+        ...(withScope ? [learning.scope.label] : []),
+        learning.secondLook.askingYou === true
+          ? `${authorLabel(learning)} asks you first`
+          : authorLabel(learning),
+        usesLabel(learning.useCount),
+      ].join(" · ")}
+      badge={
+        learning.status === "live" && learning.priority === 1 ? (
+          <Badge variant="secondary">{PRIORITY_SHORT[1]}</Badge>
+        ) : null
+      }
+      selected={selection?.kind === "learning" && selection.id === learning.id}
+      onSelect={() => openLearning(learning.id)}
+    />
+  );
+  const group = (title: string, learnings: ReadonlyArray<LearningView>, attention = false) => (
+    <KnowledgeGroup title={title} count={learnings.length} attention={attention}>
+      {learnings.map((learning) => row(learning, true))}
+    </KnowledgeGroup>
+  );
+  const emptyUnless = (count: number) =>
+    count > 0 ? null : query.trim() === "" ? (
+      <KnowledgeEmpty title="Nothing here" description={EMPTY[view]} />
+    ) : (
+      <KnowledgeEmpty title="No learning matches" description="Try fewer words, or another list." />
+    );
+
+  const list = (): ReactNode => {
+    switch (view) {
+      case "team": {
+        const live = matching(data.live);
+        return (
+          <>
+            {isCapped(data.live) ? <CappedNote /> : null}
+            {emptyUnless(live.length)}
+            {groupByScope(live).map((scope) => (
+              <KnowledgeGroup key={scope.key} title={scope.label} count={scope.learnings.length}>
+                {scope.learnings.map((learning) => row(learning, false))}
+              </KnowledgeGroup>
+            ))}
+          </>
+        );
+      }
+      case "review": {
+        const waiting = matching(data.waiting);
+        const suggestions = openSuggestions(data).filter((suggestion) =>
+          suggestion.learnings.some((learning) => matchesSearch(learning, query)),
+        );
+        return (
+          <>
+            {emptyUnless(waiting.length + suggestions.length)}
+            {group("Needs a second look", waiting, true)}
+            <TidyUpList
+              suggestions={data.suggestions}
+              shown={suggestions}
+              access={data.access}
+              selectedId={selection?.kind === "suggestion" ? selection.id : null}
+              onSelect={(id) => setSelection({ kind: "suggestion", id })}
+              onChanged={reload}
+            />
+            <MemoryCost usage={data.usage} />
+          </>
+        );
+      }
+      case "yours": {
+        const personal = matching(data.personal);
+        const shared = matching(data.live).filter((learning) => learning.mine);
+        return (
+          <>
+            {emptyUnless(personal.length + shared.length)}
+            {group("Only you see these", personal)}
+            {group("Shared with the team", shared)}
+          </>
+        );
+      }
+      case "archive": {
+        const vetoed = matching(data.vetoed);
+        const superseded = matching(data.superseded);
+        return (
+          <>
+            {isCapped(data.vetoed) || isCapped(data.superseded) ? <CappedNote /> : null}
+            {emptyUnless(vetoed.length + superseded.length)}
+            {group("Vetoed", vetoed)}
+            {group("Replaced by a newer one", superseded)}
+          </>
+        );
+      }
+    }
   };
-  const shown = listFor(data, filter).filter((learning) => matchesSearch(learning, query));
-  const personal = data.personal.filter((learning) => matchesSearch(learning, query));
-  const mineCount = data.live.filter((learning) => learning.mine).length;
-  const openSuggestions =
-    data.suggestions?.on === true ? data.suggestions.view.suggestions.length : 0;
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <ScrollArea className="min-h-0 flex-1">
-        <WorkspacePageContainer width="wide" className="gap-7">
-          <div className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-semibold text-xl">What the agents have learned</h2>
-              {data.recordChoices.levels.length === 0 ? null : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setSelected(null);
-                    setRecording(true);
-                  }}
-                >
-                  Record a learning
-                </Button>
-              )}
-            </div>
-            <p className="text-muted-foreground text-sm">
-              Agents write these down as they work, and sessions working in the same place read
-              them. Anyone who can see a learning can veto it.
-            </p>
-            {openSuggestions === 0 ? null : (
-              <a href="#tidy-up" className="self-start text-sm underline-offset-4 hover:underline">
-                {openSuggestions === 1
-                  ? "1 tidy-up suggestion"
-                  : `${openSuggestions} tidy-up suggestions`}
-              </a>
-            )}
-          </div>
-
-          {data.waiting.length === 0 ? null : (
-            <section aria-labelledby="second-look" className="flex flex-col">
-              <h3 id="second-look" className="flex items-center gap-2 font-semibold text-base">
-                Needs a second look
-                <Badge variant="warning">{data.waiting.length}</Badge>
-              </h3>
-              <p className="mb-1.5 text-muted-foreground text-sm">
-                These reach every network, so someone other than the author checks them. They are in
-                use already.
-              </p>
-              <ul className="border-b">
-                {data.waiting.map((learning) => (
-                  <SecondLookRow
-                    key={learning.id}
-                    learning={learning}
-                    onOpen={() => setSelectedId(learning.id)}
-                    onConfirmed={reload}
-                  />
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <section aria-labelledby="team-learnings" className="flex flex-col gap-2">
-            <h3 id="team-learnings" className="sr-only">
-              Team learnings
-            </h3>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <ToggleGroup
-                aria-label="Show"
-                value={[filter]}
-                onValueChange={(next) => {
-                  const value = next[0];
-                  if (value !== undefined) setFilter(value as ListFilter);
-                }}
-              >
-                <ToggleGroupItem value="team">Team · {countLabel(data.live)}</ToggleGroupItem>
-                <ToggleGroupItem value="mine">Only mine · {mineCount}</ToggleGroupItem>
-                <ToggleGroupItem value="vetoed">Vetoed · {countLabel(data.vetoed)}</ToggleGroupItem>
-                <ToggleGroupItem value="superseded">
-                  Replaced · {countLabel(data.superseded)}
-                </ToggleGroupItem>
-              </ToggleGroup>
-              <Input
-                aria-label="Search learnings"
-                type="search"
-                placeholder="Search learnings"
-                className="w-56"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </div>
-            {isCapped(
-              filter === "vetoed"
-                ? data.vetoed
-                : filter === "superseded"
-                  ? data.superseded
-                  : data.live,
-            ) ? (
-              <p className="text-muted-foreground text-sm">
-                Showing the newest {LIST_LIMIT}. Older ones are not loaded, so search does not reach
-                them.
-              </p>
-            ) : null}
-            {shown.length === 0 ? (
-              <Empty size="compact" className="min-h-40">
-                <EmptyHeader>
-                  <EmptyTitle>
-                    {query.trim() === "" ? "Nothing here yet" : "No learning matches"}
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {query.trim() === ""
-                      ? "Agents record learnings from their sessions, and members record them here."
-                      : "Try fewer words, or another list."}
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <ul aria-label="Learnings">
-                {shown.map((learning) => (
-                  <LearningRow
-                    key={learning.id}
-                    learning={learning}
-                    selected={learning.id === selectedId}
-                    onSelect={() => setSelectedId(learning.id)}
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <SuggestionsSection
-            suggestions={data.suggestions}
-            access={data.access}
-            onOpen={setSelectedId}
-            onChanged={reload}
-          />
-
-          {personal.length === 0 ? null : (
-            <section aria-labelledby="personal" className="flex flex-col gap-1">
-              <h3 id="personal" className="font-semibold text-base">
-                Only you see these
-              </h3>
-              <p className="text-muted-foreground text-sm">
-                How you like to work. They reach your own sessions and never post anywhere.
-              </p>
-              <ul aria-label="Your personal learnings">
-                {personal.map((learning) => (
-                  <LearningRow
-                    key={learning.id}
-                    learning={learning}
-                    selected={learning.id === selectedId}
-                    onSelect={() => setSelectedId(learning.id)}
-                  />
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <UsageSummary usage={data.usage} />
-        </WorkspacePageContainer>
-      </ScrollArea>
-      {recording ? (
+  const picked =
+    selection?.kind === "suggestion"
+      ? openSuggestions(data).find((suggestion) => suggestion.id === selection.id)
+      : undefined;
+  const detail = (): ReactNode => {
+    if (selection?.kind === "record") {
+      return (
         <RecordLearningPanel
           choices={data.recordChoices}
           onRecorded={reload}
-          onOpen={setSelectedId}
-          onClose={() => setRecording(false)}
+          onOpen={openLearning}
+          onClose={close}
         />
-      ) : selectedId === null ? null : (
+      );
+    }
+    if (selection?.kind === "learning") {
+      return (
         <LearningDetail
-          key={selectedId}
-          id={selectedId}
+          key={selection.id}
+          id={selection.id}
           access={data.access}
           moveChoices={data.moveChoices}
           onChanged={reload}
-          onOpen={setSelectedId}
-          onClose={() => setSelectedId(null)}
+          onOpen={openLearning}
+          onClose={close}
         />
-      )}
-    </div>
+      );
+    }
+    if (picked !== undefined) {
+      return (
+        <SuggestionPanel
+          key={picked.id}
+          suggestion={picked}
+          access={data.access}
+          onOpen={openLearning}
+          onDecided={() => {
+            close();
+            reload();
+          }}
+        />
+      );
+    }
+    return (
+      <KnowledgeEmpty
+        title="Pick one to read it in full"
+        description="You can see where it came from, change when agents read it, or veto it if it's wrong."
+      />
+    );
+  };
+
+  return (
+    <KnowledgeLayout
+      what="learnings"
+      query={query}
+      onQuery={setQuery}
+      action={
+        data.recordChoices.levels.length === 0 ? null : (
+          <Button size="sm" variant="outline" onClick={() => setSelection({ kind: "record" })}>
+            Record a learning
+          </Button>
+        )
+      }
+      views={viewsOf(data)}
+      view={view}
+      onView={(next) => {
+        setView(next);
+        // A half-written learning stays open while its author looks around.
+        if (selection?.kind !== "record") close();
+      }}
+      list={list()}
+      open={selection !== null && (selection.kind !== "suggestion" || picked !== undefined)}
+      onBack={close}
+      detail={detail()}
+      detailLabel="Selected learning"
+    />
   );
 }
 
-/** The Learnings page: what the team's agents have learned, with vetoes and priorities. */
+/** The Knowledge page's Learnings tab: what the team's agents learned, with vetoes and priorities. */
 export function LearningsPage() {
   const { state, reload } = useBackendData(null, loadPage);
   const linked = useSearch({ strict: false }).learning ?? null;
   return (
-    <ConditorisPageShell area="learnings" title="Learnings">
-      {state.kind === "loaded" ? (
-        <>
-          {state.staleBecause === null ? null : (
-            <div className="px-5 pt-4 sm:px-6">
-              <LoadProblem state={state} what="learnings" onRetry={() => void reload()} />
-            </div>
-          )}
-          <Learnings
-            key={linked ?? ""}
-            data={state.data}
-            initialId={linked}
-            reload={() => void reload()}
-          />
-        </>
-      ) : (
-        <ScrollArea className="min-h-0 flex-1">
-          <WorkspacePageContainer width="wide">
-            {state.kind === "loading" ? (
-              <LoadingRows />
-            ) : (
-              <LoadProblem state={state} what="learnings" onRetry={() => void reload()} />
-            )}
-          </WorkspacePageContainer>
-        </ScrollArea>
+    <KnowledgeTab area="learnings" what="learnings" state={state} onRetry={() => void reload()}>
+      {(data) => (
+        <Learnings key={linked ?? ""} data={data} initialId={linked} reload={() => void reload()} />
       )}
-    </ConditorisPageShell>
+    </KnowledgeTab>
   );
 }

@@ -52,6 +52,37 @@ export function matchesSearch(learning: LearningView, query: string): boolean {
   return words.every((word) => haystack.includes(word));
 }
 
+export interface ScopeGroup {
+  readonly key: string;
+  readonly label: string;
+  readonly learnings: ReadonlyArray<LearningView>;
+}
+
+const SCOPE_ORDER = ["global", "network", "repo", "module"];
+
+/** Learnings by where they apply, widest first, keeping their order inside each group. */
+export function groupByScope(learnings: ReadonlyArray<LearningView>): ReadonlyArray<ScopeGroup> {
+  const groups = new Map<string, LearningView[]>();
+  for (const learning of learnings) {
+    const key = `${learning.scope.level}:${learning.scope.label}`;
+    const members = groups.get(key);
+    if (members === undefined) groups.set(key, [learning]);
+    else members.push(learning);
+  }
+  const rank = (level: string) => {
+    const index = SCOPE_ORDER.indexOf(level);
+    return index === -1 ? SCOPE_ORDER.length : index;
+  };
+  return [...groups]
+    .map(([key, members]) => ({ key, scope: members[0]!.scope, learnings: members }))
+    .toSorted(
+      (left, right) =>
+        rank(left.scope.level) - rank(right.scope.level) ||
+        left.scope.label.localeCompare(right.scope.label),
+    )
+    .map(({ key, scope, learnings: members }) => ({ key, label: scope.label, learnings: members }));
+}
+
 export function secondLookLine(learning: LearningView): string | null {
   switch (learning.secondLook.state) {
     case "waiting":
@@ -89,6 +120,12 @@ export const SUGGESTION_KIND_LABEL: Record<SuggestionKind, string> = {
   contradiction: "Disagree",
   stale: "May be stale",
 };
+
+export const SUGGESTION_KIND_BADGE = {
+  merge: "info",
+  contradiction: "warning",
+  stale: "secondary",
+} as const satisfies Record<SuggestionKind, string>;
 
 const usd = (amount: number) =>
   amount.toLocaleString(undefined, { style: "currency", currency: "USD" });

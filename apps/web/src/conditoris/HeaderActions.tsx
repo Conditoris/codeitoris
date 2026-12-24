@@ -5,6 +5,7 @@ import { cn } from "~/lib/utils";
 
 import { AskButton, AskField } from "./ask/AskField";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
+import { OpenInIdeButton } from "./ide/OpenInIdeButton";
 import { InboxButton } from "./inbox/InboxButton";
 
 // Below this the title, the inbox and a field wide enough to type in don't fit side by side.
@@ -37,8 +38,13 @@ function SignedInActions() {
   );
 }
 
-/** What Codeitoris adds to every page header: the inbox and the ask bar. */
+/** What Codeitoris adds to every page header: the IDE switch in a chat, the inbox and the ask bar. */
 export function HeaderActions() {
   const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
-  return signedIn ? <SignedInActions /> : null;
+  return (
+    <>
+      <OpenInIdeButton />
+      {signedIn ? <SignedInActions /> : null}
+    </>
+  );
 }

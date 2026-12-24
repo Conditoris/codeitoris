@@ -1,30 +1,18 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { TaskRowView, WaitingView } from "@conditoris/client/board";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { CircleAlertIcon, LayoutGridIcon } from "lucide-react";
+import { CircleAlertIcon, XIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "~/components/ui/empty";
 import { ScrollArea } from "~/components/ui/scroll-area";
-import { SidebarInset } from "~/components/ui/sidebar";
 import { Skeleton } from "~/components/ui/skeleton";
-import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
-import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
-import { isElectron } from "~/env";
-import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { cn } from "~/lib/utils";
 
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+import { ConditorisPageShell } from "../ConditorisPageShell";
 import { describeAge } from "../connectionPresentation";
 import { StatusPill } from "../StatusPill";
 import {
@@ -209,34 +197,11 @@ function FeedNote({ now }: { readonly now: number }) {
   ) : null;
 }
 
-function SignedOutBoard() {
-  const navigate = useNavigate();
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <LayoutGridIcon />
-        </EmptyMedia>
-        <EmptyTitle>Sign in to see the Board</EmptyTitle>
-        <EmptyDescription>
-          The Board lists what your team's agents are working on. It needs this machine signed in to
-          your team's Conditoris backend.
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" onClick={() => void navigate({ to: "/codeitoris" })}>
-          Open Codeitoris settings
-        </Button>
-      </EmptyContent>
-    </Empty>
-  );
-}
-
-/** The team activity board: what waits on you, your tasks, then the team's. See plan 7.5. */
+/** The Team page's Tasks tab: what waits on you, your tasks, then the team's. See plan 7.5. */
 export function BoardPage() {
   const navigate = useNavigate();
-  const search = useSearch({ from: "/_chat/board" });
-  const selectedId = search.task ?? null;
+  // Not strict, so the page renders under a test router that has no board route.
+  const selectedId = useSearch({ strict: false }).task ?? null;
   const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
   const viewerId = useCodeitorisStatusStore((state) =>
     state.status?.account.state === "signed-in"
@@ -259,85 +224,79 @@ export function BoardPage() {
   const team = board?.team.flatMap((group) => group.tasks) ?? [];
 
   return (
-    <SidebarInset
-      {...workspaceAreaProps("board", 1)}
-      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+    <ConditorisPageShell
+      area="board"
+      title="Team"
+      tabs="team"
+      actions={signedIn ? <FeedNote now={now} /> : null}
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-        <WorkspacePageHeader electron={isElectron} className="relative bg-background">
-          <WorkspaceBreadcrumb ariaLabel="Board breadcrumb">
-            <WorkspaceBreadcrumbItem current>
-              <h1 className="truncate">Board</h1>
-            </WorkspaceBreadcrumbItem>
-          </WorkspaceBreadcrumb>
-          {signedIn ? <FeedNote now={now} /> : null}
-        </WorkspacePageHeader>
-        {!signedIn ? (
-          <SignedOutBoard />
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-            <ScrollArea className="min-h-0 flex-1">
-              <div className="flex flex-col gap-6 px-5 pt-5 pb-10 sm:px-7">
-                <div className="flex flex-col gap-1">
-                  <h2 className="text-xl font-semibold">What everyone's agents are doing</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Each task is one piece of work, started from a chat. Things waiting on you come
-                    first, then your tasks, then the team's.
-                  </p>
-                </div>
-                {loadError !== null ? (
-                  <Alert variant="warning">
-                    <AlertTitle>
-                      {board === null ? "Can't load the Board" : "The Board may be out of date"}
-                    </AlertTitle>
-                    <AlertDescription>{loadError}</AlertDescription>
-                    <AlertAction>
-                      <Button size="compact" variant="outline" onClick={() => void load()}>
-                        Try again
-                      </Button>
-                    </AlertAction>
-                  </Alert>
-                ) : null}
-                {board === null ? (
-                  loadError === null ? (
-                    <LoadingRows />
-                  ) : null
-                ) : (
-                  <>
-                    <NeedsYou waiting={board.waiting} now={now} onOpenTask={select} />
-                    <TaskGroup
-                      title="Your tasks"
-                      rows={board.mine}
-                      empty="No tasks yet. Start a chat and its first prompt becomes a task here."
-                      selectedId={selectedId}
-                      viewerId={viewerId}
-                      now={now}
-                      onSelect={select}
-                    />
-                    <TaskGroup
-                      title="The rest of the team"
-                      rows={team}
-                      empty="Nobody else has a task open right now."
-                      selectedId={selectedId}
-                      viewerId={viewerId}
-                      now={now}
-                      onSelect={select}
-                    />
-                  </>
-                )}
-              </div>
-            </ScrollArea>
-            <aside
-              aria-label="Selected task"
-              className="min-h-0 border-t bg-card lg:w-[380px] lg:shrink-0 lg:border-t-0 lg:border-l xl:w-[420px]"
-            >
-              <ScrollArea className="h-full">
-                <TaskDetail taskId={selectedId} viewerId={viewerId} now={now} />
-              </ScrollArea>
-            </aside>
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="flex flex-col gap-6 px-5 pt-5 pb-10 sm:px-7">
+            {loadError !== null ? (
+              <Alert variant="warning">
+                <AlertTitle>
+                  {board === null
+                    ? "Can't load the team's tasks"
+                    : "These tasks may be out of date"}
+                </AlertTitle>
+                <AlertDescription>{loadError}</AlertDescription>
+                <AlertAction>
+                  <Button size="compact" variant="outline" onClick={() => void load()}>
+                    Try again
+                  </Button>
+                </AlertAction>
+              </Alert>
+            ) : null}
+            {board === null ? (
+              loadError === null ? (
+                <LoadingRows />
+              ) : null
+            ) : (
+              <>
+                <NeedsYou waiting={board.waiting} now={now} onOpenTask={select} />
+                <TaskGroup
+                  title="Your tasks"
+                  rows={board.mine}
+                  empty="No tasks yet. Start a chat and its first prompt becomes a task here."
+                  selectedId={selectedId}
+                  viewerId={viewerId}
+                  now={now}
+                  onSelect={select}
+                />
+                <TaskGroup
+                  title="The rest of the team"
+                  rows={team}
+                  empty="Nobody else has a task open right now."
+                  selectedId={selectedId}
+                  viewerId={viewerId}
+                  now={now}
+                  onSelect={select}
+                />
+              </>
+            )}
           </div>
+        </ScrollArea>
+        {selectedId === null ? null : (
+          <aside
+            aria-label="Selected task"
+            className="relative min-h-0 border-t bg-card max-lg:flex-1 lg:w-[380px] lg:shrink-0 lg:border-t-0 lg:border-l xl:w-[420px]"
+          >
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label="Close"
+              className="absolute top-3 right-3 z-10"
+              onClick={() => select(null)}
+            >
+              <XIcon />
+            </Button>
+            <ScrollArea className="h-full">
+              <TaskDetail taskId={selectedId} viewerId={viewerId} now={now} />
+            </ScrollArea>
+          </aside>
         )}
       </div>
-    </SidebarInset>
+    </ConditorisPageShell>
   );
 }

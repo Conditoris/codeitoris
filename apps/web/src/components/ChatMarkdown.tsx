@@ -154,6 +154,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
+import { useOpenChatFile } from "../conditoris/ide/useOpenChatFile";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 import { useOpenIssueLink } from "../lib/openIssueLink";
 import {
@@ -767,6 +768,7 @@ function useChatMarkdownState(
         ? revealInFileExplorerLabelForKind(revealInFileManager, messages)
         : revealInFileExplorerLabelForOs(revealInFileManager, messages);
   const projects = useProjects();
+  const openChatFile = useOpenChatFile();
   const issueProjects = projects.filter((project) => project.environmentId === environmentId);
   // Only text naming a standalone tracker asks for its bindings, whose read probes the tracker.
   const issueTrackers =
@@ -999,15 +1001,15 @@ function useChatMarkdownState(
         (project) => project.environmentId === environmentId && project.id === shell?.projectId,
       )?.workspaceRoot;
     const openAt = (path: string) =>
-      useRightPanelStore
-        .getState()
-        .openFile(
-          threadRef,
+      void openChatFile({
+        threadRef,
+        folder: panelRoot,
+        path:
           cwd && panelRoot !== undefined && cwd !== panelRoot
             ? resolveWorkspaceFilePath(path, cwd)
             : path,
-          fileLinkMeta.line,
-        );
+        line: fileLinkMeta.line,
+      });
     if (
       fileLinkMeta.workspaceLookupPath === null ||
       !cwd ||

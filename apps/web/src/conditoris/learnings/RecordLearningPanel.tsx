@@ -1,12 +1,10 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { RecordedView } from "@conditoris/client/memory";
-import { XIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { ScrollArea } from "~/components/ui/scroll-area";
 import {
   Select,
   SelectItem,
@@ -99,7 +97,7 @@ function Outcome({
     result.secondLook === "waiting" ? " Another member gives it a second look." : "";
   return (
     <div className="flex flex-col gap-3">
-      <h2 className="font-semibold text-base">
+      <h2 className="font-semibold text-lg">
         {recorded ? "Recorded" : "A live learning already says this"}
       </h2>
       <p className="text-sm">{result.text}</p>
@@ -188,135 +186,121 @@ export function RecordLearningPanel({
     send(previewed === null);
   };
 
+  if (result !== null) {
+    return (
+      <Outcome
+        result={result}
+        onOpen={onOpen}
+        onAnother={() => {
+          setResult(null);
+          setPreview(null);
+          setDraft(blank);
+        }}
+      />
+    );
+  }
+
   return (
-    <aside
-      aria-label="Record a learning"
-      className="flex min-h-0 w-full shrink-0 flex-col border-t bg-card lg:w-96 lg:border-t-0 lg:border-l"
-    >
-      <div className="flex justify-end px-3 pt-3">
-        <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={onClose}>
-          <XIcon />
+    <form className="flex flex-col gap-5" onSubmit={submit}>
+      <div className="flex flex-col gap-1">
+        <h2 className="font-semibold text-lg">Record a learning</h2>
+        <p className="text-muted-foreground text-sm">
+          One idea agents should know next time. You see it as stored before it is saved.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="record-text" className="font-semibold text-sm">
+          The learning
+        </label>
+        <Textarea
+          id="record-text"
+          value={draft.text}
+          maxLength={2000}
+          onChange={(event) => change({ text: event.target.value })}
+        />
+        <span className="text-muted-foreground text-xs">At most 600 characters once stored.</span>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="record-rationale" className="font-semibold text-sm">
+          Why, if it is not obvious
+        </label>
+        <Input
+          id="record-rationale"
+          value={draft.rationale}
+          maxLength={2000}
+          onChange={(event) => change({ rationale: event.target.value })}
+        />
+      </div>
+      <ScopeFields
+        idPrefix="record"
+        choices={choices}
+        draft={draft.scope}
+        onChange={(scope) => change({ scope })}
+      />
+      <div className="flex flex-col gap-1.5">
+        <span id="record-kind" className="font-semibold text-sm">
+          Kind
+        </span>
+        <Select value={draft.kind} onValueChange={(kind) => kind !== null && change({ kind })}>
+          <SelectTrigger aria-labelledby="record-kind" size="sm">
+            <SelectValue>{KIND_LABEL[draft.kind]}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {KINDS.map((kind) => (
+              <SelectItem key={kind} value={kind}>
+                {KIND_LABEL[kind]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="record-triggers" className="font-semibold text-sm">
+          Triggers
+        </label>
+        <Input
+          id="record-triggers"
+          placeholder="deploy, staging, smoke test"
+          value={draft.triggers}
+          onChange={(event) => change({ triggers: event.target.value })}
+        />
+        <span className="text-muted-foreground text-xs">
+          Words that load it into a session, separated by commas.
+        </span>
+      </div>
+
+      {previewed === null ? null : (
+        <section aria-labelledby="record-preview" className="flex flex-col gap-1.5">
+          <h3 id="record-preview" className="font-semibold text-sm">
+            Stored as
+          </h3>
+          <p className="rounded-md border bg-card p-3 text-sm">{previewed.text}</p>
+          <span className="text-muted-foreground text-xs">{previewed.scope}</span>
+          {previewed.masked ? (
+            <Alert variant="info">
+              <AlertTitle>Part of it was masked</AlertTitle>
+              <AlertDescription>
+                Codeitoris masked part of what you wrote before storing it. The masked part cannot
+                be restored, so reword it if the meaning got lost.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </section>
+      )}
+
+      <ProblemNotice problem={problem} />
+      {"reason" in built && draft.text.trim() !== "" ? (
+        <span className="text-muted-foreground text-xs">{built.reason}</span>
+      ) : null}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={pending !== null || key === null}>
+          {pending === null ? null : <Spinner />}
+          {previewed === null ? "Preview" : "Record it"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+          Cancel
         </Button>
       </div>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="px-6 pb-8">
-          {result !== null ? (
-            <Outcome
-              result={result}
-              onOpen={onOpen}
-              onAnother={() => {
-                setResult(null);
-                setPreview(null);
-                setDraft(blank);
-              }}
-            />
-          ) : (
-            <form className="flex flex-col gap-4" onSubmit={submit}>
-              <div className="flex flex-col gap-1">
-                <h2 className="font-semibold text-base">Record a learning</h2>
-                <p className="text-muted-foreground text-sm">
-                  One idea agents should know next time. You see it as stored before it is saved.
-                </p>
-              </div>
-              <ScopeFields
-                idPrefix="record"
-                choices={choices}
-                draft={draft.scope}
-                onChange={(scope) => change({ scope })}
-              />
-              <div className="flex flex-col gap-1.5">
-                <span id="record-kind" className="font-semibold text-sm">
-                  Kind
-                </span>
-                <Select
-                  value={draft.kind}
-                  onValueChange={(kind) => kind !== null && change({ kind })}
-                >
-                  <SelectTrigger aria-labelledby="record-kind" size="sm">
-                    <SelectValue>{KIND_LABEL[draft.kind]}</SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup>
-                    {KINDS.map((kind) => (
-                      <SelectItem key={kind} value={kind}>
-                        {KIND_LABEL[kind]}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="record-text" className="font-semibold text-sm">
-                  The learning
-                </label>
-                <Textarea
-                  id="record-text"
-                  value={draft.text}
-                  maxLength={2000}
-                  onChange={(event) => change({ text: event.target.value })}
-                />
-                <span className="text-muted-foreground text-xs">
-                  At most 600 characters once stored.
-                </span>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="record-rationale" className="font-semibold text-sm">
-                  Why, if it is not obvious
-                </label>
-                <Input
-                  id="record-rationale"
-                  value={draft.rationale}
-                  maxLength={2000}
-                  onChange={(event) => change({ rationale: event.target.value })}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="record-triggers" className="font-semibold text-sm">
-                  Triggers
-                </label>
-                <Input
-                  id="record-triggers"
-                  placeholder="deploy, staging, smoke test"
-                  value={draft.triggers}
-                  onChange={(event) => change({ triggers: event.target.value })}
-                />
-                <span className="text-muted-foreground text-xs">
-                  Words that load it into a session, separated by commas.
-                </span>
-              </div>
-
-              {previewed === null ? null : (
-                <section aria-labelledby="record-preview" className="flex flex-col gap-1.5">
-                  <h3 id="record-preview" className="font-semibold text-sm">
-                    Stored as
-                  </h3>
-                  <p className="rounded-md border bg-background p-3 text-sm">{previewed.text}</p>
-                  <span className="text-muted-foreground text-xs">{previewed.scope}</span>
-                  {previewed.masked ? (
-                    <Alert variant="info">
-                      <AlertTitle>Part of it was masked</AlertTitle>
-                      <AlertDescription>
-                        Codeitoris masked part of what you wrote before storing it. The masked part
-                        cannot be restored, so reword it if the meaning got lost.
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
-                </section>
-              )}
-
-              <ProblemNotice problem={problem} />
-              {"reason" in built && draft.text.trim() !== "" ? (
-                <span className="text-muted-foreground text-xs">{built.reason}</span>
-              ) : null}
-              <div className="flex gap-2">
-                <Button type="submit" size="sm" disabled={pending !== null || key === null}>
-                  {pending === null ? null : <Spinner />}
-                  {previewed === null ? "Preview" : "Record it"}
-                </Button>
-              </div>
-            </form>
-          )}
-        </div>
-      </ScrollArea>
-    </aside>
+    </form>
   );
 }

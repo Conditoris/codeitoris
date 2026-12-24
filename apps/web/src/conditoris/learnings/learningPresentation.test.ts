@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   authorLabel,
   chainVerb,
+  groupByScope,
   matchesSearch,
   priorityChoices,
   suggestionsOffLine,
@@ -59,6 +60,26 @@ describe("matchesSearch", () => {
     expect(matchesSearch(learning(), "SHOP rosa")).toBe(true);
     expect(matchesSearch(learning(), "shop.yml north")).toBe(true);
     expect(matchesSearch(learning(), "shop folia")).toBe(false);
+  });
+});
+
+describe("groupByScope", () => {
+  it("puts the widest scope first and keeps the order inside each", () => {
+    const at = (id: string, level: string, label: string) =>
+      learning({ id, scope: { level, label } });
+    const groups = groupByScope([
+      at("1", "repo", "acme/claims"),
+      at("2", "network", "North"),
+      at("3", "global", "All networks"),
+      at("4", "network", "East"),
+      at("5", "network", "North"),
+    ]);
+    expect(groups.map(({ label, learnings }) => [label, learnings.map(({ id }) => id)])).toEqual([
+      ["All networks", ["3"]],
+      ["East", ["4"]],
+      ["North", ["2", "5"]],
+      ["acme/claims", ["1"]],
+    ]);
   });
 });
 

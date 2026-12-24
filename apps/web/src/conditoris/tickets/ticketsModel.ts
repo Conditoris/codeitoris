@@ -81,6 +81,10 @@ export const priorityLabel = (priority: number | null | undefined) =>
 export const isClosed = (ticket: TicketView) =>
   ticket.stateType === "completed" || ticket.stateType === "canceled";
 
+/** How many of the tickets are in Todo, whatever the team calls that state. */
+export const todoCount = (tickets: ReadonlyArray<TicketView>) =>
+  tickets.filter((ticket) => ticket.stateType === "unstarted").length;
+
 export function matchesSearch(ticket: TicketView, query: string) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;

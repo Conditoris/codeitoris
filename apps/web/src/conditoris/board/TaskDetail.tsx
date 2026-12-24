@@ -187,11 +187,11 @@ export function TaskDetail({
   viewerId,
   now,
 }: {
-  readonly taskId: string | null;
+  readonly taskId: string;
   readonly viewerId: string | null;
   readonly now: number;
 }) {
-  const changes = useBoardStore((state) => (taskId === null ? 0 : (state.changes[taskId] ?? 0)));
+  const changes = useBoardStore((state) => state.changes[taskId] ?? 0);
   const [state, setState] = useState<DetailState>({ kind: "loading" });
   const [renaming, setRenaming] = useState(false);
   const [ownSessions, setOwnSessions] = useState<ReadonlyArray<AgentSessionView>>([]);
@@ -207,7 +207,6 @@ export function TaskDetail({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the task, its messages and the viewer's sessions when it is selected and each time the board stream says it changed.
   useEffect(() => {
-    if (taskId === null) return;
     let active = true;
     boardApi.sessions().then(
       (sessions) => active && setOwnSessions(sessions.filter((session) => session.mine)),
@@ -232,13 +231,6 @@ export function TaskDetail({
     };
   }, [taskId, changes]);
 
-  if (taskId === null) {
-    return (
-      <p className="px-6 py-6 text-sm text-muted-foreground">
-        Pick a task to see who is on it, what they decided and which files they are changing.
-      </p>
-    );
-  }
   const shownTaskId =
     state.kind === "loaded" ? state.detail.task.id : state.kind === "failed" ? state.taskId : null;
   if (state.kind === "loading" || shownTaskId !== taskId) {
@@ -279,7 +271,7 @@ export function TaskDetail({
   return (
     <div className="flex flex-col gap-5 px-6 py-6">
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted-foreground">{whereLine(task)}</span>
+        <span className="pe-8 text-xs text-muted-foreground">{whereLine(task)}</span>
         {renaming ? (
           <InlineEdit
             label="Task title"

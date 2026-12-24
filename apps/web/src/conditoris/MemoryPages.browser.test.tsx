@@ -169,13 +169,19 @@ async function fillLearning() {
   await userEvent.click(page.getByRole("button", { name: "Preview" }));
 }
 
-function renderAs(
+const showView = (name: string) =>
+  userEvent.click(
+    page.getByRole("group", { name: "Show" }).getByRole("button", { name: new RegExp(`^${name}`) }),
+  );
+
+async function renderAs(
   capability: "view" | "develop",
   element: ReactNode,
   personal: LearningView[] = [],
   path = "/",
   suggestions: SuggestionsState | null = null,
 ) {
+  await page.viewport(1280, 800);
   state.capability = capability;
   state.personal = personal;
   state.record.mockReset();
@@ -194,7 +200,29 @@ describe("LearningsPage", () => {
     await expect.element(page.getByRole("button", { name: "Veto" })).toBeVisible();
     await expect.element(page.getByText("Only when an agent searches")).toBeVisible();
     expect(page.getByRole("combobox").query()).toBeNull();
+    await showView("To review");
     await expect.element(page.getByText(/Tidy-up suggestions are off/)).toBeVisible();
+  });
+
+  it("groups learnings by where they apply and links the other tab", async () => {
+    await using _screen = await renderAs("view", <LearningsPage />, [], "/learnings");
+    await expect.element(page.getByRole("heading", { name: /^North/ })).toBeVisible();
+    const tabs = page.getByRole("navigation", { name: "Knowledge", exact: true });
+    await expect
+      .element(tabs.getByRole("link", { name: "Learnings" }))
+      .toHaveAttribute("aria-current", "page");
+    await expect
+      .element(tabs.getByRole("link", { name: "Skills" }))
+      .toHaveAttribute("href", "/skills");
+  });
+
+  it("shows the list or the learning, not both, in a narrow window", async () => {
+    await using _screen = await renderAs("view", <LearningsPage />);
+    await page.viewport(600, 800);
+    await userEvent.click(page.getByRole("button", { name: /The spawn shop reloads/ }));
+    await expect.element(page.getByLabelText("Search learnings")).not.toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Back to the list" }));
+    await expect.element(page.getByLabelText("Search learnings")).toBeVisible();
   });
 
   it("offers a developer every priority", async () => {
@@ -255,6 +283,7 @@ describe("Recording a learning", () => {
     };
     await using _screen = await renderAs("develop", <LearningsPage />, [mine]);
     state.move.mockRejectedValue(new Error("Someone moved it first."));
+    await showView("Yours");
     await userEvent.click(page.getByRole("button", { name: /I like small commits/ }));
     await userEvent.click(page.getByRole("button", { name: "Move to team" }));
     await userEvent.click(page.getByRole("button", { name: "Move", exact: true }));
@@ -271,6 +300,7 @@ describe("Recording a learning", () => {
       mine: true,
     };
     await using _screen = await renderAs("view", <LearningsPage />, [mine]);
+    await showView("Yours");
     await userEvent.click(page.getByRole("button", { name: /I like small commits/ }));
     await expect.element(page.getByRole("button", { name: "Edit" })).toBeVisible();
     expect(page.getByRole("button", { name: "Move to team" }).query()).toBeNull();
@@ -280,6 +310,7 @@ describe("Recording a learning", () => {
 describe("SkillsPage", () => {
   it("shows a view-only member the proposal with no vote or propose buttons", async () => {
     await using _screen = await renderAs("view", <SkillsPage />);
+    await showView("Proposals");
     await expect.element(page.getByRole("heading", { name: "lang-sync" })).toBeVisible();
     await expect.element(page.getByText(/Voting needs develop access/)).toBeVisible();
     expect(page.getByRole("button", { name: "Up-vote" }).query()).toBeNull();
@@ -290,7 +321,7 @@ describe("SkillsPage", () => {
     state.vote.mockRejectedValue(new Error("This proposal was revised meanwhile."));
     await using _screen = await renderAs("develop", <SkillsPage />);
     await expect.element(page.getByText(/Waiting for your vote/)).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Up-vote" }));
+    await userEvent.click(page.getByRole("button", { name: "Up-vote", exact: true }));
     expect(state.vote).toHaveBeenCalledWith("p1", { up: true, revision: 1 });
     await expect.element(page.getByText("This proposal was revised meanwhile.")).toBeVisible();
   });
@@ -335,8 +366,8 @@ describe("Tidy-up suggestions", () => {
       "/",
       suggestionsWith({}),
     );
-    await expect.element(page.getByText("Both say how to reload shop prices.")).toBeVisible();
-    await expect.element(page.getByRole("link", { name: "1 tidy-up suggestion" })).toBeVisible();
+    await showView("To review");
+    await userEvent.click(page.getByRole("button", { name: /Both say how to reload/ }));
     await userEvent.fill(
       page.getByLabelText("Merged learning"),
       "Reload prices with /shop reload.",
@@ -356,6 +387,8 @@ describe("Tidy-up suggestions", () => {
 
   it("tells a view-only member that merging needs develop", async () => {
     await using _screen = await renderAs("view", <LearningsPage />, [], "/", suggestionsWith({}));
+    await showView("To review");
+    await userEvent.click(page.getByRole("button", { name: /Both say how to reload/ }));
     await expect.element(page.getByText(/Merging needs develop access/)).toBeVisible();
     expect(page.getByRole("button", { name: "Merge" }).query()).toBeNull();
     expect(page.getByRole("button", { name: "Look now" }).query()).toBeNull();
@@ -369,6 +402,7 @@ describe("Tidy-up suggestions", () => {
       "/",
       suggestionsWith({ state: "cap-reached", suggestions: [] }),
     );
+    await showView("To review");
     await expect.element(page.getByText(/spend cap is used up/)).toBeVisible();
     await expect.element(page.getByText("Nothing to tidy right now.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Look now" })).toBeDisabled();
