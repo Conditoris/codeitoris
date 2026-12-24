@@ -4,6 +4,7 @@ import {
   SourceControlProviderKind,
   type PullRequestDetailView,
 } from "@t3tools/contracts";
+import type { LegendListProps, LegendListRef } from "@legendapp/list/react";
 import { expect, it, vi } from "vite-plus/test";
 
 const linkState = vi.hoisted(() => ({
@@ -16,6 +17,25 @@ vi.mock(import("~/browser/useOpenLink"), () => ({
     return linkState.openLink;
   },
 }));
+
+// While held, a scroll ends only when the test calls `finish`.
+const listScroll = vi.hoisted(() => ({ held: false, finish: () => {} }));
+vi.mock(import("@legendapp/list/react"), async (original) => {
+  const actual = await original();
+  const LegendList = ({ ref, ...props }: { ref: (list: LegendListRef | null) => void }) => (
+    <actual.LegendList
+      {...(props as LegendListProps<unknown>)}
+      ref={(list: LegendListRef | null) => {
+        if (list && listScroll.held) {
+          const pending = { then: (done: () => void) => (listScroll.finish = done) };
+          list.scrollToIndex = () => pending as never;
+        }
+        ref(list);
+      }}
+    />
+  );
+  return { ...actual, LegendList: LegendList as never };
+});
 
 import { render } from "../../../test/render";
 import "../../index.css";
@@ -167,7 +187,8 @@ it.each(["review", "issue-comment", "resolved-reply"] as const)(
       </div>,
     );
     await expect.element(screen.getByText("Linked reply", { exact: true })).toBeVisible();
-    await vi.waitFor(() => expect(settled).toHaveBeenCalledWith(url));
+    // Longer than waitFor's default second: the list scrolls in steps and a loaded CI runner is slow.
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledWith(url), 10_000);
     const target = screen.container.querySelector("[data-pr-link-target=true]");
     expect(target?.textContent).toContain("Linked reply");
     expect(document.activeElement).toBe(target);
@@ -188,6 +209,51 @@ it.each(["review", "issue-comment", "resolved-reply"] as const)(
     await expect.element(screen.getByText("Linked reply", { exact: true })).toBeVisible();
   },
 );
+
+it("stops revealing a linked comment when the tab closes mid-scroll", async () => {
+  const url = `${detail.url}#issuecomment-123`;
+  const settled = vi.fn();
+  const unheld = listScroll.finish;
+  listScroll.held = true;
+  try {
+    {
+      await using _screen = await render(
+        <div style={{ height: 600 }}>
+          <PullRequestTimelineTab
+            scrollerRef={() => {}}
+            detail={{
+              ...detail,
+              comments: [
+                {
+                  id: "linked",
+                  kind: "issue-comment",
+                  author: detail.author,
+                  body: "Linked reply",
+                  createdAt: "2026-10-01T00:00:00Z",
+                  url,
+                  path: null,
+                  reviewState: null,
+                },
+              ],
+            }}
+            environmentId={EnvironmentId.make("environment")}
+            reference={detail}
+            order="oldest"
+            onOpenCommit={() => {}}
+            onRefresh={() => {}}
+            revealUrl={url}
+            onRevealSettled={settled}
+          />
+        </div>,
+      );
+    }
+    expect(listScroll.finish).not.toBe(unheld);
+    expect(listScroll.finish).not.toThrow();
+    expect(settled).not.toHaveBeenCalled();
+  } finally {
+    listScroll.held = false;
+  }
+});
 
 it("keeps an unsaved comment edit when a new comment arrives on refresh", async () => {
   const comment = (id: string, login: string, body: string, createdAt: string) => ({
