@@ -19,7 +19,8 @@ Fork-owned code lives in:
 - `apps/web/src/conditoris/`, `apps/server/src/conditoris/`, `apps/desktop/src/conditoris/`,
   `packages/shared/src/conditoris/`, `scripts/lib/conditoris/`: the code each patch below calls
   into.
-- `.github/workflows/conditoris-*.yml`: the fork's CI and release workflows.
+- `.github/workflows/conditoris-*.yml` and `.github/actions/conditoris-*/`: the fork's CI and
+  release workflows.
 
 ## Name, icons and identity
 
@@ -544,6 +545,17 @@ thread pop-outs use and draws into it, so `apps/desktop` is not patched and no I
 | File                                | Why                                                                            | Patch                                                                                                    |
 | ----------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | `apps/web/src/threadPopoutStore.ts` | The live view's pop-out draws into an empty window the way thread pop-outs do. | Exports `mirrorDocumentStyles`, `makeNodesWithThisDocument`, `createPopoutContainer` and `stylesLoaded`. |
+
+## Unreliable tests
+
+These tests failed at random in CI. Take upstream's version on a sync conflict in the first two.
+
+| File                                                                          | Why                                                                             | Patch                                                                                             |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx`        | The Mermaid test gave a lazily loaded library one second.                       | Upstream's own later fix, copied: waits up to 10 seconds for the first diagram.                   |
+| `apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx`       | Drawing every default shortcut used up the test's 15 seconds.                   | Upstream's own later fix, copied: mocks `buildKeybindingRows` to the four commands the tests use. |
+| `apps/web/src/components/pullRequest/PullRequestTimelineTab.tsx`              | Closing the tab while it scrolled to a linked comment threw an unhandled error. | Stops after the scroll when `listRef.current` is gone.                                            |
+| `apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx` | The linked review test gave that scroll one second.                             | Waits up to 10 seconds, and tests closing the tab while it scrolls.                               |
 
 ## Workspace
 
