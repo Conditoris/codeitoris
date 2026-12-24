@@ -556,6 +556,25 @@ thread pop-outs use and draws into it, so `apps/desktop` is not patched and no I
 | ----------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | `apps/web/src/threadPopoutStore.ts` | The live view's pop-out draws into an empty window the way thread pop-outs do. | Exports `mirrorDocumentStyles`, `makeNodesWithThisDocument`, `createPopoutContainer` and `stylesLoaded`. |
 
+## Session setup speed
+
+Starting a process on Windows can take a second or more while many agents run, and making one
+worktree took 24 git commands. On Windows only, `apps/server/src/conditoris/gitFromDisk.ts` answers
+the ones that ask where a repository is, what is checked out, whether a branch exists, or how a
+branch or remote is configured, by reading git's own files. It stands in for git only in a
+repository, and for a form of question, where git has already given the same answer, and leaves
+anything unusual to git. CI runs on Linux, where git always answers, so run
+`GitVcsDriverCore.test.ts`, `GitVcsDriver.test.ts` and `TaskFolders.test.ts` on Windows after a sync.
+
+A worktree is locked while it is made. `creationLocks.ts` removes such a lock once its creation is
+over, since git neither removes nor recreates a locked worktree.
+
+| File                                      | Why                                                                               | Patch                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/vcs/GitVcsDriverCore.ts` | Every git command of a setup goes through `execute`, and creation makes the lock. | `execute` wraps upstream's, now `executeProcess`, in `throughDisk`. `createBranchAt` returns early for a start point that is a commit ID. `releaseWorktreeRegistration` deletes the lock file instead of running `git worktree unlock`. `createWorktree` asks for `worktree add -h` once per server, runs `releaseAbandonedLocks` with its first reads and wraps the checkout in `whileCreating`. |
+| `apps/server/src/vcs/GitVcsDriver.ts`     | `probeWorkTree` was the most frequent git command of all.                         | Wraps its `gitCommand` in `throughDisk`.                                                                                                                                                                                                                                                                                                                                                          |
+| `apps/server/src/vcs/worktreeRemoval.ts`  | Removal refuses a locked worktree.                                                | Calls `releaseAbandonedLock` before it looks for the lock.                                                                                                                                                                                                                                                                                                                                        |
+
 ## Unreliable tests
 
 These tests failed at random in CI. Take upstream's version on a sync conflict in the first two.

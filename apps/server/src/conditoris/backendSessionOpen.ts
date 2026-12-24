@@ -4,12 +4,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { placeHeaders, type SessionPlace } from "./codeitorisMcpServer.ts";
+import { makeDiskAnswers } from "./gitFromDisk.ts";
 
 export interface SessionRepo {
   readonly name: string;
@@ -91,21 +91,32 @@ export const git = Effect.fn("Codeitoris.git")(function* (
   raw = false,
 ) {
   const runner = yield* ProcessRunner.ProcessRunner;
-  const env = unsetInheritedRepositoryEnv(
-    yield* HostProcess.Environment,
-    yield* HostProcess.Platform,
+  const platform = yield* HostProcess.Platform;
+  const env = unsetInheritedRepositoryEnv(yield* HostProcess.Environment, platform);
+  const result = yield* makeDiskAnswers(platform)(
+    { cwd: directory, args },
+    {
+      fromDisk: ({ exitCode, stdout }) => ({ exitCode, stdout }),
+      outcome: (outcome) => outcome,
+    },
+    runner
+      .run({
+        command: "git",
+        args: ["-C", directory, ...args],
+        env,
+        timeout: GIT_TIMEOUT,
+        timeoutBehavior: "timedOutResult",
+      })
+      .pipe(
+        Effect.map(({ code, stdout, timedOut }) => ({
+          exitCode: timedOut ? -1 : Number(code),
+          stdout,
+        })),
+        Effect.orElseSucceed(() => ({ exitCode: -1, stdout: "" })),
+      ),
   );
-  const result = yield* runner
-    .run({
-      command: "git",
-      args: ["-C", directory, ...args],
-      env,
-      timeout: GIT_TIMEOUT,
-      timeoutBehavior: "timedOutResult",
-    })
-    .pipe(Effect.option);
-  if (Option.isNone(result) || result.value.timedOut || result.value.code !== 0) return null;
-  const output = raw ? result.value.stdout : result.value.stdout.trim();
+  if (result.exitCode !== 0) return null;
+  const output = raw ? result.stdout : result.stdout.trim();
   return output.trim() === "" ? null : output;
 });
 

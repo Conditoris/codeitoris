@@ -7,7 +7,7 @@ import {
   createEnvironmentRpcCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { type EnvironmentId, SourceControlProviderKind, WS_METHODS } from "@t3tools/contracts";
+import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { m } from "~/i18n/messages";
@@ -28,7 +28,6 @@ const cloneRepository = createEnvironmentRpcCommand(connectionAtomRuntime, {
 });
 
 const loadRoot = () => codeitorisApi.serverProjectsRoot();
-const GITHUB = SourceControlProviderKind.make("github");
 // Discovery runs on the server after the update; the store hears of it on the shell stream.
 const RESCAN_WAIT_MS = 15_000;
 
@@ -116,7 +115,9 @@ export function useServerProjectSetup() {
       unwrap(
         await clone({
           environmentId,
-          input: { provider: GITHUB, repository, destinationPath },
+          // The address itself, so the server neither asks GitHub for it nor tries SSH first. It
+          // still falls back to SSH when HTTPS has no sign-in.
+          input: { remoteUrl: `https://github.com/${repository}.git`, destinationPath },
         }),
         `${repository} could not be cloned.`,
       );

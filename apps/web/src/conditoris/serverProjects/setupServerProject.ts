@@ -30,20 +30,71 @@ export interface SetupOps<P extends LocalProject> {
   ) => Promise<void>;
 }
 
+const CLONES_AT_ONCE = 3;
+
+async function cloneAll(
+  entries: ReadonlyArray<{ readonly repo: string; readonly path: string }>,
+  clone: SetupOps<LocalProject>["clone"],
+  onStep: (step: string) => void,
+) {
+  const results = new Map<string, string | null>();
+  const active = new Set<string>();
+  const waiting = [...entries];
+  const report = () => {
+    if (active.size === 0) return;
+    onStep(`Cloning ${[...active].join(", ")} (${results.size} of ${entries.length} done)`);
+  };
+  const worker = async () => {
+    for (let entry = waiting.shift(); entry !== undefined; entry = waiting.shift()) {
+      const { repo, path } = entry;
+      active.add(shortRepoName(repo));
+      report();
+      const failure = await clone(repo, path).then(
+        () => null,
+        (cause: unknown) =>
+          `${repo} into ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+      active.delete(shortRepoName(repo));
+      results.set(path, failure);
+      report();
+    }
+  };
+  await Promise.all(Array.from({ length: CLONES_AT_ONCE }, worker));
+  return {
+    cloned: entries.map((entry) => entry.path).filter((path) => results.get(path) === null),
+    failures: entries.flatMap((entry) => results.get(entry.path) ?? []),
+  };
+}
+
+interface SetupInput {
+  readonly server: ProjectView;
+  readonly repos: ReadonlyArray<string>;
+  readonly root: string;
+}
+
+const lastSetup = new Map<string, Promise<unknown>>();
+
 /**
- * Makes `server` a project under `root` holding `repos`: reuses its project and folder when they
- * exist, tracks checkouts already under `root`, stops tracking folders outside it, and clones only
- * what is missing. Resolves with the project. A clone that fails leaves the others in place and
- * fails the setup with its reason.
+ * Makes `server` a project under `root` holding `repos`, reusing what is there and cloning only what
+ * is missing. A clone that fails leaves the others in place and fails the setup with its reason.
+ * Setups of one server run one after another, so a second one finds the first one's clones.
  */
-export async function setUpServerProject<P extends LocalProject>(
-  input: {
-    readonly server: ProjectView;
-    readonly repos: ReadonlyArray<string>;
-    readonly root: string;
-  },
+export function setUpServerProject<P extends LocalProject>(
+  input: SetupInput,
   ops: SetupOps<P>,
   onStep: (step: string) => void = () => undefined,
+): Promise<P> {
+  const key = `${input.root}\0${input.server.slug}`;
+  const run = () => runSetup(input, ops, onStep);
+  const setup = (lastSetup.get(key) ?? Promise.resolve()).then(run, run);
+  lastSetup.set(key, setup);
+  return setup;
+}
+
+async function runSetup<P extends LocalProject>(
+  input: SetupInput,
+  ops: SetupOps<P>,
+  onStep: (step: string) => void,
 ): Promise<P> {
   let project = serverProjectFor(input.server, ops.projects(), input.root);
   if (project === null) {
@@ -61,17 +112,7 @@ export async function setUpServerProject<P extends LocalProject>(
     onStep(`Adding ${tracked.map((entry) => entry.name).join(", ")}`);
     await ops.track(project, tracked);
   }
-  const failures: string[] = [];
-  const cloned: string[] = [];
-  for (const [index, entry] of plan.clone.entries()) {
-    onStep(`Cloning ${shortRepoName(entry.repo)} (${index + 1} of ${plan.clone.length})`);
-    await ops.clone(entry.repo, entry.path).then(
-      () => cloned.push(entry.path),
-      (cause: unknown) => {
-        failures.push(`${entry.repo}: ${cause instanceof Error ? cause.message : String(cause)}`);
-      },
-    );
-  }
+  const { cloned, failures } = await cloneAll(plan.clone, ops.clone, onStep);
   const fresh = [...plan.found, ...cloned];
   if (fresh.length > 0 || plan.untrack.length > 0) {
     const untrack = new Set(plan.untrack);

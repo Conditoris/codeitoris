@@ -44,6 +44,7 @@ import {
 import { isMissingExecutable } from "@t3tools/source-control-core/server/discovery";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
+import { makeDiskAnswers } from "../conditoris/gitFromDisk.ts";
 import {
   makeGitVcsDriverCore,
   PATCH_RENDER_PREFIX_ARGS,
@@ -763,6 +764,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
   const vcsProcess = yield* VcsProcess.VcsProcess;
   const random = yield* SecureRandom.SecureRandom;
   const hostPlatform = yield* HostProcess.Platform;
+  const throughDisk = makeDiskAnswers(hostPlatform);
   // Returns stdout, or null when there is no work tree. A non-repository exits 128 like a broken
   // one, so only Git's message (pinned to the C locale) or a missing cwd tells them apart.
   const probeWorkTree = Effect.fn("GitVcsDriver.probeWorkTree")(function* (
@@ -771,12 +773,25 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     args: ReadonlyArray<string>,
     maxOutputBytes: number,
   ) {
-    const result = yield* gitCommand(vcsProcess, operation, cwd, args, {
-      env: { LC_ALL: "C" },
-      allowNonZeroExit: true,
-      timeoutMs: 5_000,
-      maxOutputBytes,
-    }).pipe(Effect.catchIf(isMissingExecutable, () => Effect.succeed(null)));
+    const result = yield* throughDisk(
+      { cwd, args },
+      {
+        fromDisk: ({ exitCode, stdout, stderr }) => ({
+          exitCode: ChildProcessSpawner.ExitCode(exitCode),
+          stdout,
+          stderr,
+          stdoutTruncated: false,
+          stderrTruncated: false,
+        }),
+        outcome: (output) => output,
+      },
+      gitCommand(vcsProcess, operation, cwd, args, {
+        env: { LC_ALL: "C" },
+        allowNonZeroExit: true,
+        timeoutMs: 5_000,
+        maxOutputBytes,
+      }),
+    ).pipe(Effect.catchIf(isMissingExecutable, () => Effect.succeed(null)));
     if (result === null) return null;
     if (result.exitCode === 0) return result.stdout;
     // Git before 2.38 answers "false" for a bare repo, then fails on --show-toplevel.

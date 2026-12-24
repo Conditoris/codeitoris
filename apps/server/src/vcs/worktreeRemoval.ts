@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+import { releaseAbandonedLock } from "../conditoris/creationLocks.ts";
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
 
 const INDEX_LIST_MAX_BYTES = 64 * 1024 * 1024;
@@ -193,6 +194,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   // Git counts the file's existence as a lock. T3 passes at most one
   // `--force`, which never removes a locked worktree. Anything but a
   // confirmed absence refuses.
+  yield* releaseAbandonedLock(adminDir);
   const lockFile = path.join(adminDir, "locked");
   const locked = yield* fileSystem.stat(lockFile).pipe(
     Effect.as(true),

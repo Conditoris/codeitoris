@@ -1,5 +1,5 @@
 import type { ProjectView } from "@conditoris/client/memory";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { setUpServerProject, type SetupOps } from "./setupServerProject";
 import {
@@ -208,7 +208,7 @@ describe("setUpServerProject", () => {
       "clone acme/claims /p/Global/claims",
       "rescan /p/Global/claims",
     ]);
-    expect(steps).toEqual(["Adding Global", "Adding core", "Cloning claims (1 of 1)"]);
+    expect(steps).toEqual(["Adding Global", "Adding core", "Cloning claims (0 of 1 done)"]);
   });
 
   it("leaves the person's own project and checkouts alone and sets up under the root", async () => {
@@ -281,7 +281,47 @@ describe("setUpServerProject", () => {
         { server: GLOBAL, repos: ["acme/broken", "acme/claims"], root: "/p" },
         ops,
       ),
-    ).rejects.toThrow("Couldn't clone acme/broken: access denied");
+    ).rejects.toThrow("Couldn't clone acme/broken into /p/Global/broken: access denied");
     expect(log).toContain("rescan /p/Global/claims");
+  });
+
+  it("clones up to three repositories at once", async () => {
+    const { ops } = fakeOps([], []);
+    const finish: Array<() => void> = [];
+    const started: string[] = [];
+    const steps: string[] = [];
+    const setup = setUpServerProject(
+      { server: GLOBAL, repos: ["acme/a", "acme/b", "acme/c", "acme/d"], root: "/p" },
+      {
+        ...ops,
+        clone: (repo) => {
+          started.push(repo);
+          return new Promise((resolve) => finish.push(resolve));
+        },
+      },
+      (step) => steps.push(step),
+    );
+    await vi.waitFor(() => expect(started).toEqual(["acme/a", "acme/b", "acme/c"]));
+    finish[1]!();
+    await vi.waitFor(() => expect(started).toHaveLength(4));
+    expect(steps.at(-1)).toBe("Cloning a, c, d (1 of 4 done)");
+    for (const done of finish) done();
+    await setup;
+  });
+
+  it("finds the first setup's clones when the same server is set up twice at once", async () => {
+    const onDisk: Array<{ folder: string; name: string }> = [];
+    const { ops, log } = fakeOps([], onDisk);
+    const cloning: SetupOps<Project> = {
+      ...ops,
+      clone: async (repo, path) => {
+        await ops.clone(repo, path);
+        onDisk.push({ folder: path, name: repo });
+      },
+    };
+    const input = { server: GLOBAL, repos: ["acme/claims"], root: "/p" };
+    await Promise.all([setUpServerProject(input, cloning), setUpServerProject(input, cloning)]);
+    expect(log.filter((entry) => entry.startsWith("clone"))).toHaveLength(1);
+    expect(log.filter((entry) => entry.startsWith("create"))).toHaveLength(1);
   });
 });
