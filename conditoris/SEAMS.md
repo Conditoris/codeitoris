@@ -552,6 +552,10 @@ The environment server's bridge (`apps/server/src/conditoris/testpilot/`) answer
 steps and each client's video under `/api/conditoris/testpilot`. The drawer's TestPilot tab and
 its pop-out live in `apps/web/src/conditoris/testpilot/`.
 
+When there is no launcher in `TESTPILOT_LAUNCHER` or on `PATH`, the setup page installs one into
+`%LOCALAPPDATA%\TestPilot\launcher`. It runs `gh release download` for `testpilot-launcher.zip` in
+`Conditoris/testpilot`, which that repository's `release.yml` publishes for each `v*` tag.
+
 The desktop app opens a pop-out only for an `about:blank` page whose name the page registered
 first through `allowThreadPopout`. A plain `window.open` of a Codeitoris route is refused and
 lands in the system browser. The live view therefore opens the same registered empty window that

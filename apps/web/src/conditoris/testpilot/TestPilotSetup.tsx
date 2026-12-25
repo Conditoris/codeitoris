@@ -29,6 +29,8 @@ const PILL: Record<
 };
 
 const ACTIONS: Record<SetupActionId, () => Promise<TestPilotStatus>> = {
+  "install-launcher": testPilotApi.installLauncher,
+  "cancel-launcher": testPilotApi.cancelLauncherInstall,
   check: testPilotApi.checkPrism,
   install: testPilotApi.installPrism,
   "cancel-install": testPilotApi.cancelInstall,

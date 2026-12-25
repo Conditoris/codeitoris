@@ -6,6 +6,7 @@ import { isBusy, isSetUp, setupSteps } from "./setupModel";
 const status = (change: Partial<TestPilotStatus> = {}): TestPilotStatus => ({
   platformSupported: true,
   launcherFound: true,
+  launcherInstall: { state: "idle" },
   prism: { state: "found", path: "C:/Tools/prismlauncher.exe" },
   signIn: { state: "idle" },
   accounts: {
@@ -23,10 +24,29 @@ const summary = (value: TestPilotStatus) =>
 describe("setupSteps", () => {
   it("waits on each step until the one before it is done", () => {
     expect(summary(status({ launcherFound: false }))).toEqual([
-      ["launcher", "todo", "check"],
+      ["launcher", "todo", "install-launcher"],
       ["prism", "next", null],
       ["sign-in", "next", null],
     ]);
+  });
+
+  it("follows the launcher download, and offers a retry after a failure", () => {
+    const missing = { launcherFound: false, prism: { state: "unknown" as const } };
+    const launcher = (launcherInstall: TestPilotStatus["launcherInstall"]) =>
+      setupSteps(status({ ...missing, launcherInstall }))[0];
+    expect(launcher({ state: "installing" })).toMatchObject({
+      status: "working",
+      action: { id: "cancel-launcher" },
+    });
+    expect(launcher({ state: "failed", message: "signed out" })).toMatchObject({
+      status: "failed",
+      detail: "signed out",
+      action: { id: "install-launcher" },
+    });
+  });
+
+  it("lets the person look for Prism when nothing has looked yet", () => {
+    expect(summary(status({ prism: { state: "unknown" } }))[1]).toEqual(["prism", "todo", "check"]);
   });
 
   it("offers the install, shows its progress and a retry after a failure", () => {

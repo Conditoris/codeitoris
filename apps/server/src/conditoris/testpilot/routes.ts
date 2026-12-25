@@ -55,7 +55,11 @@ const directOnly = Effect.fn("Codeitoris.TestPilot.directOnly")(function* <E, R>
 });
 
 /** Stops a running step. The page follows the result through `/status`. */
-const cancelStep = (bridge: TestPilotBridge, path: string, step: "install" | "sign-in") =>
+const cancelStep = (
+  bridge: TestPilotBridge,
+  path: string,
+  step: Parameters<TestPilotBridge["setup"]["cancel"]>[0],
+) =>
   route(
     "POST",
     `${PREFIX}${path}`,
@@ -191,6 +195,8 @@ export const routes = Layer.unwrap(
     const connection = yield* CodeitorisConnection;
     return Layer.mergeAll(
       statusRoute(bridge),
+      startStep(bridge, "/launcher/install", () => bridge.setup.installLauncher()),
+      cancelStep(bridge, "/launcher/install/cancel", "launcher"),
       startStep(bridge, "/prism/check", () => bridge.setup.checkPrism()),
       startStep(bridge, "/prism/install", () => bridge.setup.installPrism()),
       cancelStep(bridge, "/prism/install/cancel", "install"),

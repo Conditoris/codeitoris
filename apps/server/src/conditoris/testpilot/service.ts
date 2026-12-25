@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import { CodeitorisConnection } from "../CodeitorisConnection.ts";
 import { TestPilotBridge } from "./bridge.ts";
 import { type LauncherCommand, locateLauncher, runLauncher } from "./launcher.ts";
+import { installLauncher } from "./launcherInstall.ts";
 import type { RunLauncher } from "./setup.ts";
 
 export class TestPilotService extends Context.Service<
@@ -49,6 +50,7 @@ export const layer = Layer.effect(
       session: () => runPromise(connection.activeSession),
       fetch: globalThis.fetch,
       runLauncher: run,
+      installLauncher: (signal) => installLauncher(env, signal),
       platformSupported: platform === "win32",
       launcherFound: () => launcher() !== null,
       logError: (message, cause) => void runFork(Effect.logWarning(message, { cause })),

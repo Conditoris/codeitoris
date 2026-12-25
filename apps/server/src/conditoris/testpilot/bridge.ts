@@ -11,7 +11,7 @@ import { callBackend, refusalOf, type SessionSource } from "./backend.ts";
 import { routeRefusal } from "./instanceApi.ts";
 import { parseRunOutput, LocalInstances, type InstanceOptions } from "./instances.ts";
 import { launcherFailure, type LauncherResult } from "./launcher.ts";
-import { type RunLauncher, TestPilotSetup } from "./setup.ts";
+import { type InstallLauncher, type RunLauncher, TestPilotSetup } from "./setup.ts";
 
 const decodeCall = Schema.decodeUnknownOption(Schema.fromJsonString(BridgeCallView));
 
@@ -70,6 +70,7 @@ export interface BridgeOptions {
   readonly session: SessionSource;
   readonly fetch: typeof fetch;
   readonly runLauncher: RunLauncher;
+  readonly installLauncher: InstallLauncher;
   readonly platformSupported: boolean;
   readonly launcherFound: () => boolean;
   readonly logError: (message: string, cause: unknown) => void;
@@ -90,8 +91,10 @@ export class TestPilotBridge {
 
   constructor(options: BridgeOptions) {
     this.options = options;
-    this.setup = new TestPilotSetup(options.runLauncher, (accounts) =>
-      this.reportAccounts(accounts),
+    this.setup = new TestPilotSetup(
+      options.runLauncher,
+      (accounts) => this.reportAccounts(accounts),
+      options.installLauncher,
     );
     this.instances = new LocalInstances({
       fetch: options.fetch,
@@ -106,6 +109,7 @@ export class TestPilotBridge {
     return {
       platformSupported: this.options.platformSupported,
       launcherFound: this.options.launcherFound(),
+      launcherInstall: this.setup.launcherInstall,
       prism: this.setup.prism,
       signIn: this.setup.signIn,
       accounts: this.setup.accounts,
