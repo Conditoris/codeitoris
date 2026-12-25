@@ -3,6 +3,8 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { managedLauncherPath } from "./launcherInstall.ts";
+
 /** How to start the `testpilot` command: an executable, and arguments that go before the command's own. */
 export interface LauncherCommand {
   readonly file: string;
@@ -39,7 +41,7 @@ function isFile(path: string) {
 
 /**
  * The `testpilot` launcher: `TESTPILOT_LAUNCHER` when it names a file, else the first `testpilot`
- * on `PATH`. Null when there is none.
+ * on `PATH`, else the one Codeitoris installed. Null when there is none.
  */
 export function locateLauncher(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null {
   const configured = env.TESTPILOT_LAUNCHER?.trim();
@@ -54,7 +56,8 @@ export function locateLauncher(env: NodeJS.ProcessEnv, platform: NodeJS.Platform
       if (isFile(candidate)) return candidate;
     }
   }
-  return null;
+  const managed = platform === "win32" ? managedLauncherPath(env) : null;
+  return managed !== null && isFile(managed) ? managed : null;
 }
 
 function spawnLauncher(

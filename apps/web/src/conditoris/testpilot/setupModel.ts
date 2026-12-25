@@ -2,6 +2,8 @@
 import type { TestPilotStatus } from "@conditoris/client/testpilot";
 
 export type SetupActionId =
+  | "install-launcher"
+  | "cancel-launcher"
   | "check"
   | "install"
   | "cancel-install"
@@ -23,15 +25,37 @@ export interface SetupStep {
 }
 
 function launcherStep(status: TestPilotStatus): SetupStep {
-  return {
-    id: "launcher",
+  const base = {
+    id: "launcher" as const,
     title: "TestPilot launcher",
     explanation:
-      "Codeitoris starts games with the testpilot command. Put its bin folder on PATH, or set TESTPILOT_LAUNCHER to its path.",
-    status: status.launcherFound ? "done" : "todo",
+      "Starts the game for agents. Codeitoris downloads it with your GitHub CLI sign-in, then installs Prism Launcher if you don't have it.",
     detail: null,
     progress: null,
-    action: status.launcherFound ? null : { id: "check", label: "Check again" },
+    action: null,
+  };
+  const install = status.launcherInstall;
+  if (install.state === "installing") {
+    return {
+      ...base,
+      status: "working",
+      detail: "Downloading TestPilot.",
+      action: { id: "cancel-launcher", label: "Stop the download" },
+    };
+  }
+  if (status.launcherFound) return { ...base, status: "done" };
+  if (install.state === "failed") {
+    return {
+      ...base,
+      status: "failed",
+      detail: install.message,
+      action: { id: "install-launcher", label: "Try again" },
+    };
+  }
+  return {
+    ...base,
+    status: "todo",
+    action: { id: "install-launcher", label: "Install TestPilot" },
   };
 }
 
@@ -51,6 +75,11 @@ function prismStep(status: TestPilotStatus, ready: boolean): SetupStep {
     case "found":
       return { ...base, status: "done", detail: prism.path };
     case "unknown":
+      return {
+        ...base,
+        status: "todo",
+        action: { id: "check", label: "Look for Prism" },
+      };
     case "checking":
       return { ...base, status: "working", detail: "Looking for Prism Launcher." };
     case "missing":
@@ -166,6 +195,7 @@ export function isSetUp(status: TestPilotStatus): boolean {
 /** Whether something is running that the page should follow closely. */
 export function isBusy(status: TestPilotStatus): boolean {
   return (
+    status.launcherInstall.state === "installing" ||
     status.prism.state === "checking" ||
     status.prism.state === "installing" ||
     status.signIn.state === "open" ||

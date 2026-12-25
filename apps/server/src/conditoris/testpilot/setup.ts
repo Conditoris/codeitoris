@@ -1,5 +1,6 @@
 import type {
   AccountsStep,
+  LauncherInstallStep,
   LocalAccount,
   PrismStep,
   SignInStep,
@@ -16,6 +17,11 @@ export type RunLauncher = (
     readonly signal?: AbortSignal;
   },
 ) => Promise<LauncherResult | null>;
+
+/** Installs the launcher. Answers why it failed, or null. */
+export type InstallLauncher = (signal: AbortSignal) => Promise<string | null>;
+
+type CancellableStep = "launcher" | "install" | "sign-in";
 
 const QUICK_COMMAND_MS = 60_000;
 // Prism is about 50 MB. A sign-in waits on the person, so it gets as long.
@@ -77,26 +83,30 @@ function parseAccounts(stdout: string): ReadonlyArray<LocalAccount> | null {
 }
 
 /**
- * The first-run steps: find or install Prism Launcher, sign in to Microsoft in Prism's own window,
- * and read the accounts Prism knows. Each step runs once at a time; asking again while it runs
- * waits for the same run.
+ * The first-run steps: install the launcher, find or install Prism Launcher, sign in to Microsoft in
+ * Prism's own window, and read the accounts Prism knows. Each step runs once at a time; asking
+ * again while it runs waits for the same run.
  */
 export class TestPilotSetup {
+  launcherInstall: LauncherInstallStep = { state: "idle" };
   prism: PrismStep = { state: "unknown" };
   signIn: SignInStep = { state: "idle" };
   accounts: AccountsStep = { state: "unknown" };
   private readonly running = new Map<string, Promise<void>>();
-  private readonly cancels = new Map<"install" | "sign-in", AbortController>();
+  private readonly cancels = new Map<CancellableStep, AbortController>();
 
   private readonly run: RunLauncher;
   private readonly report: (accounts: ReadonlyArray<LocalAccount>) => Promise<string | null>;
+  private readonly install: InstallLauncher;
 
   constructor(
     run: RunLauncher,
     report: (accounts: ReadonlyArray<LocalAccount>) => Promise<string | null>,
+    install: InstallLauncher,
   ) {
     this.run = run;
     this.report = report;
+    this.install = install;
   }
 
   /** The accounts read last, for the bridge to find an account's UUID. */
@@ -140,11 +150,38 @@ export class TestPilotSetup {
     }
   }
 
-  /** Stops a running Prism download or sign-in. False when neither runs. */
-  cancel(key: "install" | "sign-in"): boolean {
+  /** Stops a running download or sign-in. False when that step is not running. */
+  cancel(key: CancellableStep): boolean {
     const controller = this.cancels.get(key);
     controller?.abort(CANCELLED);
     return controller !== undefined;
+  }
+
+  /** Installs the launcher, then Prism when it is missing, so one click leaves only the sign-in. */
+  installLauncher(): Promise<void> {
+    return this.once("launcher", async () => {
+      this.launcherInstall = { state: "installing" };
+      const controller = new AbortController();
+      this.cancels.set("launcher", controller);
+      const timeout = AbortSignal.timeout(LONG_COMMAND_MS);
+      const failure = await this.install(AbortSignal.any([controller.signal, timeout])).finally(
+        () => this.cancels.delete("launcher"),
+      );
+      if (failure !== null) {
+        this.launcherInstall = {
+          state: "failed",
+          message: controller.signal.aborted
+            ? "You stopped the download."
+            : timeout.aborted
+              ? "The download took over 15 minutes, so Codeitoris stopped it."
+              : failure,
+        };
+        return;
+      }
+      this.launcherInstall = { state: "idle" };
+      await this.checkPrism();
+      if (this.prism.state === "missing") await this.installPrism();
+    });
   }
 
   /** Looks for Prism without installing it, and reads the accounts once it is found. */

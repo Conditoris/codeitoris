@@ -43,6 +43,8 @@ function fetchJpeg(path: string, query: Record<string, string>, signal: AbortSig
 
 export const testPilotApi = {
   status: () => send("GET", local("/status")).then(decodeStatus),
+  installLauncher: () => send("POST", local("/launcher/install")).then(decodeStatus),
+  cancelLauncherInstall: () => send("POST", local("/launcher/install/cancel")).then(decodeStatus),
   checkPrism: () => send("POST", local("/prism/check")).then(decodeStatus),
   installPrism: () => send("POST", local("/prism/install")).then(decodeStatus),
   cancelInstall: () => send("POST", local("/prism/install/cancel")).then(decodeStatus),

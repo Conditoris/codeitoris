@@ -15,8 +15,9 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import { CodeitorisConnection } from "../CodeitorisConnection.ts";
 import { TestPilotBridge } from "./bridge.ts";
-import { runLauncher } from "./launcher.ts";
-import type { RunLauncher } from "./setup.ts";
+import { locateLauncher, runLauncher } from "./launcher.ts";
+import { installLauncher } from "./launcherInstall.ts";
+import type { InstallLauncher, RunLauncher } from "./setup.ts";
 import { routes } from "./routes.ts";
 import { TestPilotService } from "./service.ts";
 
@@ -253,6 +254,7 @@ async function fakeBackend() {
 async function fixture(
   initial: Partial<FakeState> = {},
   wrapRun: (run: RunLauncher) => RunLauncher = (run) => run,
+  install: InstallLauncher = async () => null,
 ) {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "testpilot-bridge-"));
   cleanups.push(() => NodeFS.rmSync(folder, { recursive: true, force: true }));
@@ -289,6 +291,7 @@ async function fixture(
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       }),
     ),
+    installLauncher: install,
     platformSupported: true,
     launcherFound: () => true,
     logError: () => undefined,
@@ -578,6 +581,49 @@ describe("TestPilot first run", () => {
     });
     expect(JSON.stringify(backend.received)).not.toContain("secret-token");
     expect(JSON.stringify(bridge.status())).not.toContain("secret-token");
+  });
+
+  it("installs the launcher and then a missing Prism from one click, and can retry", async () => {
+    const outcomes = ["The GitHub CLI is signed out.", null];
+    const { bridge } = await fixture({ prism: false }, undefined, async () => outcomes.shift()!);
+    await bridge.setup.installLauncher();
+    expect(bridge.status()).toMatchObject({
+      launcherInstall: { state: "failed", message: "The GitHub CLI is signed out." },
+      prism: { state: "unknown" },
+    });
+
+    await bridge.setup.installLauncher();
+    expect(bridge.status()).toMatchObject({
+      launcherInstall: { state: "idle" },
+      prism: { state: "found" },
+    });
+  });
+
+  it("keeps the installed launcher when a new download fails, and replaces it when it works", async () => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "testpilot-home-"));
+    cleanups.push(() => NodeFS.rmSync(home, { recursive: true, force: true }));
+    const env = { TESTPILOT_HOME: home, SystemRoot: "C:\\Windows" };
+    const launcher = NodePath.join(home, "launcher", "bin", "testpilot.bat");
+    NodeFS.mkdirSync(NodePath.dirname(launcher), { recursive: true });
+    NodeFS.writeFileSync(launcher, "old");
+    const { signal } = new AbortController();
+
+    const refused = await installLauncher(env, signal, () =>
+      Promise.reject(Object.assign(new Error("exit 1"), { stderr: "release not found" })),
+    );
+    expect(refused).toContain("found no TestPilot release");
+    expect(NodeFS.readFileSync(launcher, "utf8")).toBe("old");
+
+    const installed = await installLauncher(env, signal, async (file, args) => {
+      if (file === "gh") return;
+      const bin = NodePath.join(args.at(-1)!, "testpilot", "bin");
+      NodeFS.mkdirSync(bin, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(bin, "testpilot.bat"), "new");
+    });
+    expect(installed).toBeNull();
+    expect(NodeFS.readFileSync(launcher, "utf8")).toBe("new");
+    expect(NodeFS.readdirSync(home)).toEqual(["launcher"]);
+    expect(locateLauncher(env, "win32")).toBe(launcher);
   });
 
   it("tells a finished sign-in from a cancelled one", async () => {

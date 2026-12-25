@@ -86,6 +86,14 @@ export const LiveStateView = Schema.Struct({
 });
 export type LiveStateView = typeof LiveStateView.Type;
 
+/** Where installing the `testpilot` launcher stands. `launcherFound` says whether there is one. */
+export const LauncherInstallStep = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("idle") }),
+  Schema.Struct({ state: Schema.Literal("installing") }),
+  Schema.Struct({ state: Schema.Literal("failed"), message: Schema.String }),
+]);
+export type LauncherInstallStep = typeof LauncherInstallStep.Type;
+
 /** Where finding or installing Prism Launcher stands. */
 export const PrismStep = Schema.Union([
   Schema.Struct({ state: Schema.Literal("unknown") }),
@@ -152,6 +160,7 @@ export const TestPilotStatus = Schema.Struct({
   /** TestPilot runs on Windows only for now. */
   platformSupported: Schema.Boolean,
   launcherFound: Schema.Boolean,
+  launcherInstall: LauncherInstallStep,
   prism: PrismStep,
   signIn: SignInStep,
   accounts: AccountsStep,
