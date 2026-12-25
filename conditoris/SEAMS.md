@@ -236,7 +236,11 @@ eleven catalogs on every sync.
 
 ## Board and wake-ups
 
-The Board page (`apps/web/src/conditoris/board/`, route `apps/web/src/routes/_chat.board.tsx`)
+The sidebar has one Team entry for the board and the summaries, and one Knowledge entry for
+learnings and skills. Each tab keeps its own route (`apps/web/src/conditoris/pagePaths.ts`), so
+older links still open.
+
+The Team page's Tasks tab (`apps/web/src/conditoris/board/`, route `apps/web/src/routes/_chat.board.tsx`)
 shows `GET /v1/board` and follows `/v1/board/events` through the proxy. `routeTree.gen.ts` lists
 the route because the router generates it from the route files. The server follows the same
 stream as the machine (`apps/server/src/conditoris/taskWakes.ts`): a `wake` event starts a turn
@@ -343,11 +347,12 @@ Sessions open on the IDE page by default, wherever they are opened from: the sid
 notification, the command palette, a link. Every one of those navigates to upstream's chat thread
 route, so that route sends the thread on. A setting on the Codeitoris page keeps sessions in the
 chat view instead, and the IDE header's "Chat view" button opens one there with history state
-that the route leaves alone.
+that the route leaves alone. `OpenInIdeButton` in a chat's header goes the other way.
 
-| File                                                     | Why                                                                     | Patch                                                                                                                                                                                                                                               |
-| -------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/routes/_chat.$environmentId.$threadId.tsx` | Upstream opens a session from dozens of places, all through this route. | Adds `beforeLoad: openThreadInIde` (`apps/web/src/conditoris/ide/sessionView.ts`), which redirects to the IDE page unless the person chose the chat view, asked for it, is on a phone-sized screen, or just sent the draft that became this thread. |
+| File                                                     | Why                                                                                                                        | Patch                                                                                                                                                                                                                                               |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/routes/_chat.$environmentId.$threadId.tsx` | Upstream opens a session from dozens of places, all through this route.                                                    | Adds `beforeLoad: openThreadInIde` (`apps/web/src/conditoris/ide/sessionView.ts`), which redirects to the IDE page unless the person chose the chat view, asked for it, is on a phone-sized screen, or just sent the draft that became this thread. |
+| `apps/web/src/components/ChatMarkdown.tsx`               | A file linked in a chat opened in the chat view's panel, which the IDE page doesn't have, so a click there showed nothing. | `openFileInPanel` opens the file through `useOpenChatFile` (`apps/web/src/conditoris/ide/useOpenChatFile.ts`), which picks the IDE page or upstream's panel.                                                                                        |
 
 The IDE lists the open session's agents above its files, from the overview upstream's subagents
 panel reads. A subagent's thread opens under the session that started it, with the subagent's

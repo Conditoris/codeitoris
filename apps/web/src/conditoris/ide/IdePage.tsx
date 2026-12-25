@@ -50,7 +50,6 @@ import { ContextHeader, type HeaderPick } from "./ContextHeader";
 import { DraftWorkspace } from "../corrections/DraftWorkspace";
 import { draftsElsewhere, OtherMachineDrafts } from "../corrections/OtherMachineDrafts";
 import { useCorrections } from "../corrections/useCorrections";
-import type { Reveal } from "./FilePane";
 import { FileViewer } from "./FileViewer";
 import { GoToFileDialog } from "./GoToFileDialog";
 import { TestPilotPopoutHost } from "../testpilot/TestPilotTab";
@@ -191,9 +190,9 @@ function SessionWorkspace({
   const changes = changesByPath(worktree);
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const sessionRef = scopeThreadRef(row.thread.environmentId, row.thread.id);
-  const [{ tabs, active }, setOpenTabs] = useOpenTabs(scopedThreadKey(threadRef));
+  const threadKey = scopedThreadKey(threadRef);
+  const [{ tabs, active, reveal = null }, setOpenTabs] = useOpenTabs(threadKey);
   const [finder, setFinder] = useState<"goToFile" | "recentFiles" | null>(null);
-  const [reveal, setReveal] = useState<Reveal | null>(null);
   const corrections = useCorrections({
     // Notes go to the session's agent, so a subagent's checkout takes none.
     sessionId: isSession ? (row.backend?.id ?? null) : null,
@@ -219,10 +218,7 @@ function SessionWorkspace({
   };
   const open = (path: string) => {
     if (work !== null) showFiles();
-    setOpenTabs((current) => ({
-      tabs: current.tabs.includes(path) ? current.tabs : [...current.tabs, path],
-      active: path,
-    }));
+    openFileIn(threadKey, path);
   };
   const close = (path: string) =>
     setOpenTabs((current) => {
@@ -309,8 +305,8 @@ function SessionWorkspace({
   const drawerHeight = `${Math.round(layout.drawerShare * 100)}%`;
   const pull = row.thread.pullRequests.find((link) => link.snapshot?.state === "open");
   const openAt = (path: string, line: number) => {
-    open(path);
-    setReveal({ path, line, nonce: Date.now() });
+    if (work !== null) showFiles();
+    openFileIn(threadKey, path, line);
   };
 
   return (

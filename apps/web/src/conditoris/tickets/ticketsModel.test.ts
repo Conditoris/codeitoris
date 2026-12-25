@@ -12,6 +12,7 @@ import {
   startListNotice,
   startTarget,
   suggestedBranch,
+  todoCount,
 } from "./ticketsModel";
 
 const ticket = (overrides: Partial<TicketView> = {}): TicketView => ({
@@ -28,6 +29,15 @@ const list = (overrides: Partial<StartListView>): StartListView => ({
   state: "ready",
   tickets: [],
   ...overrides,
+});
+
+describe("todoCount", () => {
+  it("counts Todo tickets, not triage or backlog, whatever the state is named", () => {
+    const tickets = ["unstarted", "triage", "backlog", "unstarted"].map((stateType) =>
+      ticket({ stateType, state: "Up next" }),
+    );
+    expect(todoCount(tickets)).toBe(2);
+  });
 });
 
 describe("startListNotice", () => {

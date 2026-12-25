@@ -131,7 +131,7 @@ export function SummaryPage({ summaryId }: { readonly summaryId: string }) {
   useVisibleInterval(() => void reload(), LIVE_MS);
 
   return (
-    <ConditorisPageShell area="summaries" title="Summary">
+    <ConditorisPageShell area="summaries" title="Team" tabs="team">
       <ScrollArea className="min-h-0 flex-1">
         {state.kind === "loading" ? (
           <WorkspacePageContainer>

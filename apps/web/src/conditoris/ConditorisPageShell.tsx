@@ -12,17 +12,21 @@ import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
+import type { TabbedPage } from "./pagePaths";
+import { PageTabs } from "./PageTabs";
 import type { BackendData } from "./useBackendData";
 
 /** The frame of a page that shows the team's data from the backend. */
 export function ConditorisPageShell({
   area,
   title,
+  tabs,
   actions,
   children,
 }: {
   readonly area: string;
   readonly title: string;
+  readonly tabs?: TabbedPage;
   readonly actions?: ReactNode;
   readonly children: ReactNode;
 }) {
@@ -38,6 +42,7 @@ export function ConditorisPageShell({
               <h1 className="truncate">{title}</h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
+          {tabs === undefined ? null : <PageTabs page={tabs} />}
           {actions}
         </WorkspacePageHeader>
         <SignedInGate>{children}</SignedInGate>

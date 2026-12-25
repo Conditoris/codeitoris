@@ -1,12 +1,10 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { LearningDetailView, LearningView } from "@conditoris/client/memory";
-import { XIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { ScrollArea } from "~/components/ui/scroll-area";
 import {
   Select,
   SelectItem,
@@ -19,6 +17,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 
+import { LoadProblem } from "../ConditorisPageShell";
 import { describeAge } from "../connectionPresentation";
 import { holds, learningProject, type MemberAccess } from "../memberAccess";
 import { useAction } from "../useAction";
@@ -401,7 +400,7 @@ function DetailBody({
           {learning.scope.label} · {learning.kind} · {usesLabel(learning.useCount)} ·{" "}
           {learning.tokens} tokens each
         </span>
-        <h2 className="font-semibold text-base leading-snug">{learning.text}</h2>
+        <h2 className="font-semibold text-lg leading-snug">{learning.text}</h2>
         {learning.rationale == null ? null : (
           <p className="text-muted-foreground text-sm">{learning.rationale}</p>
         )}
@@ -516,7 +515,7 @@ function DetailBody({
   );
 }
 
-/** The panel beside the list for one learning: its chain, priority, veto and provenance. */
+/** One learning beside the list: its chain, priority, veto and provenance. */
 export function LearningDetail({
   id,
   access,
@@ -533,49 +532,27 @@ export function LearningDetail({
   readonly onClose: () => void;
 }) {
   const { state, reload } = useBackendData(id, learningsApi.detail);
-  return (
-    <aside
-      aria-label="Selected learning"
-      className="flex min-h-0 w-full shrink-0 flex-col border-t bg-card lg:w-96 lg:border-t-0 lg:border-l"
-    >
-      <div className="flex justify-end px-3 pt-3">
-        <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={onClose}>
-          <XIcon />
-        </Button>
+  if (state.kind === "loading") {
+    return (
+      <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-8 w-full" />
       </div>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="px-6 pb-8">
-          {state.kind === "loading" ? (
-            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading">
-              <Skeleton className="h-4 w-40" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-          ) : state.kind === "failed" ? (
-            <div className="flex flex-col gap-2">
-              <ErrorLine message={state.message} />
-              <Button
-                size="sm"
-                variant="outline"
-                className="self-start"
-                onClick={() => void reload()}
-              >
-                Try again
-              </Button>
-            </div>
-          ) : (
-            <DetailBody
-              detail={state.data}
-              access={access}
-              moveChoices={moveChoices}
-              onChanged={onChanged}
-              onOpen={onOpen}
-              onReplaced={() => void reload()}
-              onDeleted={onClose}
-            />
-          )}
-        </div>
-      </ScrollArea>
-    </aside>
+    );
+  }
+  if (state.kind === "failed") {
+    return <LoadProblem state={state} what="this learning" onRetry={() => void reload()} />;
+  }
+  return (
+    <DetailBody
+      detail={state.data}
+      access={access}
+      moveChoices={moveChoices}
+      onChanged={onChanged}
+      onOpen={onOpen}
+      onReplaced={() => void reload()}
+      onDeleted={onClose}
+    />
   );
 }

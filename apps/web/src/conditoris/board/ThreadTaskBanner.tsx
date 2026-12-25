@@ -113,9 +113,8 @@ function useThreadTask(
 }
 
 /**
- * Above a chat: the task its first prompt became, as the team sees it on the Board, with rename
- * for the owner and a link to the task on the Board. Every task is on the Board; there is no
- * private chat.
+ * Above a chat: the task its first prompt became, with rename for the owner and a link to the task
+ * on the Team page. Every task is there; there is no private chat.
  */
 export function ThreadTaskBanner({
   environmentId,
@@ -172,7 +171,7 @@ export function ThreadTaskBanner({
                   This chat is a task: <strong className="font-semibold">{task.title}</strong>
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {whereLine(task)} · your team sees it on the Board
+                  {whereLine(task)} · everyone sees it on the Team page
                 </span>
                 <TaskPullRequests refs={task.pullRequests ?? []} />
               </div>
@@ -189,7 +188,7 @@ export function ThreadTaskBanner({
               variant="link"
               onClick={() => void navigate({ to: "/board", search: { task: task.id } })}
             >
-              Open on the Board
+              Open on the Team page
             </Button>
             <Button
               size="icon-xs"

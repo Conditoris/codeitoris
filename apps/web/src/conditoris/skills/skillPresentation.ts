@@ -6,6 +6,8 @@ import type {
   TallyView,
 } from "@conditoris/client/memory";
 
+import { skillScopeLabel } from "../memberAccess";
+
 export type DiffLine =
   | { readonly kind: "hunk"; readonly text: string }
   | {
@@ -94,6 +96,18 @@ export function canRewrite(
   if (summary.state !== "open") return false;
   if (summary.seed) return canDevelop;
   return memberId !== null && summary.authorId != null && summary.authorId === memberId;
+}
+
+/** Whether every word of the query is in the name, description or scope. */
+export function matchesSearch(
+  item: { readonly name: string; readonly description: string; readonly scope: string },
+  query: string,
+): boolean {
+  const text = `${item.name} ${item.description} ${skillScopeLabel(item.scope)}`.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
 }
 
 export interface SkillGroups {

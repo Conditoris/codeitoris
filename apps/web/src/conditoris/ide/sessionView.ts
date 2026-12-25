@@ -70,8 +70,7 @@ export function useSessionViewRouting() {
     if (decided) return;
     decided = true;
     const current = router.state.location.pathname;
-    // A router on memory history, as in browser tests, doesn't follow the window's address.
-    if (current !== openedOn(window.location, isElectron)) return;
+    if (!followsWindow(current)) return;
     if (shouldStartOnIde(startPath, setting, current)) {
       void navigate({ to: IDE_PATH, replace: true });
     }
@@ -108,6 +107,15 @@ export function opensInIde(entry: ThreadRouteEntry): boolean {
   );
 }
 
+const isNarrow = () => window.matchMedia("(max-width: 767px)").matches;
+
+// A router on memory history, as in browser tests, doesn't follow the window's address.
+const followsWindow = (pathname: string) => openedOn(window.location, isElectron) === pathname;
+
+/** Whether a file clicked in a chat shown at `pathname` opens on the IDE page. */
+export const chatFilesOpenInIde = (pathname: string) =>
+  readSessionView() === "ide" && !isNarrow() && followsWindow(pathname);
+
 function isSentDraft(previous: string | null, environmentId: string, threadId: string) {
   const draftId = previous?.match(/^\/draft\/([^/]+)$/)?.[1];
   if (draftId === undefined) return false;
@@ -134,8 +142,8 @@ export function openThreadInIde({
     keepsChat: location.state.codeitorisChatView === true,
     previousPathname,
     sentDraft: isSentDraft(previousPathname, params.environmentId, params.threadId),
-    followsWindow: openedOn(window.location, isElectron) === location.pathname,
-    narrow: window.matchMedia("(max-width: 767px)").matches,
+    followsWindow: followsWindow(location.pathname),
+    narrow: isNarrow(),
   };
   if (!opensInIde(entry)) return;
   throw redirect({

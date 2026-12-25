@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { LearningView, SuggestionView } from "@conditoris/client/memory";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -8,12 +8,11 @@ import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 
-import { holds, holdsAnywhere, learningProject, type MemberAccess } from "../memberAccess";
+import { holds, learningProject, type MemberAccess } from "../memberAccess";
 import { useAction } from "../useAction";
-import { learningsApi, type SuggestionDecision, type SuggestionsState } from "./learningsApi";
-import { SUGGESTION_KIND_LABEL, suggestionsStatusLine, usesLabel } from "./learningPresentation";
+import { learningsApi, type SuggestionDecision } from "./learningsApi";
+import { SUGGESTION_KIND_BADGE, SUGGESTION_KIND_LABEL, usesLabel } from "./learningPresentation";
 
-const POLL_MS = 5000;
 const MAX_TEXT = 600;
 
 type SuggestionAction = "accept" | "dismiss";
@@ -135,7 +134,8 @@ function MergeReview({
   );
 }
 
-function SuggestionRow({
+/** One tidy-up suggestion: the learnings it concerns, and the choice the member makes. */
+export function SuggestionPanel({
   suggestion,
   access,
   onOpen,
@@ -168,15 +168,13 @@ function SuggestionRow({
   const fieldId = `suggestion-${suggestion.id}`;
 
   return (
-    <li className="flex flex-col gap-2.5 border-t py-3.5">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-center gap-2">
-            <Badge variant={suggestion.kind === "contradiction" ? "warning" : "info"}>
-              {SUGGESTION_KIND_LABEL[suggestion.kind]}
-            </Badge>
-          </span>
-          <span className="text-sm">{suggestion.reason}</span>
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
+          <Badge variant={SUGGESTION_KIND_BADGE[suggestion.kind]}>
+            {SUGGESTION_KIND_LABEL[suggestion.kind]}
+          </Badge>
+          <h2 className="font-semibold text-lg leading-snug">{suggestion.reason}</h2>
         </div>
         <Button size="sm" variant="ghost-muted" disabled={busy} onClick={dismiss}>
           {action.pending === "dismiss" ? <Spinner /> : null}
@@ -270,119 +268,6 @@ function SuggestionRow({
         </div>
       )}
       <ErrorLine message={action.errorFor("accept") ?? action.errorFor("dismiss")} />
-    </li>
-  );
-}
-
-/**
- * The model's tidy-up suggestions on the Learnings page: merges, contradictions and stale learnings,
- * each decided by a person. Says so plainly when they are off or held by the daily spend cap.
- */
-export function SuggestionsSection({
-  suggestions,
-  access,
-  onOpen,
-  onChanged,
-}: {
-  readonly suggestions: SuggestionsState | null;
-  readonly access: MemberAccess;
-  readonly onOpen: (id: string) => void;
-  readonly onChanged: () => void;
-}) {
-  const look = useAction<"look">();
-  const view = suggestions?.on === true ? suggestions.view : null;
-  const running = view?.running === true;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reloads while a run is looking, so its suggestions appear without a manual refresh.
-  useEffect(() => {
-    if (!running) return;
-    const timer = setTimeout(onChanged, POLL_MS);
-    return () => clearTimeout(timer);
-  }, [running, onChanged]);
-
-  const heading = (
-    <h3 id="tidy-up" className="flex items-center gap-2 font-semibold text-base">
-      Tidy-up suggestions
-      {view === null || view.suggestions.length === 0 ? null : (
-        <Badge variant="info">{view.suggestions.length}</Badge>
-      )}
-    </h3>
-  );
-
-  if (suggestions === null) {
-    return (
-      <section aria-labelledby="tidy-up" className="flex flex-col gap-1">
-        {heading}
-        <p className="text-muted-foreground text-sm">
-          Suggestions could not be loaded. Reload the page to try again.
-        </p>
-      </section>
-    );
-  }
-
-  if (!suggestions.on) {
-    return (
-      <section aria-labelledby="tidy-up" className="flex flex-col gap-1">
-        {heading}
-        <p className="text-muted-foreground text-sm">{suggestions.reason}</p>
-      </section>
-    );
-  }
-
-  const current = suggestions.view;
-  const canLook = holdsAnywhere(access, "develop") && current.state === "on" && !running;
-  const lookNow = () =>
-    void look
-      .run("look", () => learningsApi.findSuggestions())
-      .then((result) => {
-        if (result !== null) onChanged();
-      });
-
-  return (
-    <section aria-labelledby="tidy-up" className="flex flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {heading}
-        {holdsAnywhere(access, "develop") ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!canLook || look.pending !== null}
-            onClick={lookNow}
-          >
-            {running || look.pending !== null ? <Spinner /> : null}
-            Look now
-          </Button>
-        ) : null}
-      </div>
-      <p className="mb-1.5 text-muted-foreground text-sm">
-        The model reads team learnings and points out ones that say the same thing, disagree, or
-        look stale. Nothing changes until someone here accepts.
-      </p>
-      <p
-        className={
-          current.state === "cap-reached"
-            ? "mb-1.5 text-warning-foreground text-xs"
-            : "mb-1.5 text-muted-foreground text-xs"
-        }
-      >
-        {suggestionsStatusLine(current)}
-      </p>
-      <ErrorLine message={look.errorFor("look")} />
-      {current.suggestions.length === 0 ? (
-        <p className="border-t pt-3 text-muted-foreground text-sm">Nothing to tidy right now.</p>
-      ) : (
-        <ul className="border-b">
-          {current.suggestions.map((suggestion) => (
-            <SuggestionRow
-              key={suggestion.id}
-              suggestion={suggestion}
-              access={access}
-              onOpen={onOpen}
-              onDecided={onChanged}
-            />
-          ))}
-        </ul>
-      )}
-    </section>
+    </div>
   );
 }

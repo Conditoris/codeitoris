@@ -13,12 +13,11 @@ import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 
 import { AskDialog } from "./ask/AskDialog";
 import { useBoardFeed } from "./board/boardFeed";
-import { BoardNavItem } from "./board/BoardNavItem";
+import { TeamNavItem } from "./board/TeamNavItem";
 import { codeitorisApi } from "./codeitorisApi";
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
 import { CodeitorisMark } from "./CodeitorisMark";
 import { connectionPresentation, isSigningIn } from "./connectionPresentation";
-import { IdeNavItem } from "./ide/IdeNavItem";
 import { useSessionViewRouting } from "./ide/sessionView";
 import { ReviewsNavItem } from "./review/ReviewsNavItem";
 import { latestNoticeTime, noticeToasts, sessionEndedNow } from "./signInNotices";
@@ -140,10 +139,9 @@ export function ConditorisNav() {
   return (
     <SidebarGroup>
       <SidebarMenu>
-        <IdeNavItem />
         {status?.account.state === "signed-in" ? (
           <>
-            <BoardNavItem />
+            <TeamNavItem />
             <StateNavItem />
             <ReviewsNavItem />
           </>
