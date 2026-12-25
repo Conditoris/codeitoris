@@ -49,15 +49,35 @@ export function createVcsStatusRevalidationAtomFamily<
       if (subscribeWake === undefined) return;
       const registry = get.registry;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let running = false;
+      let rerun = false;
+      // A slow checkout can outlast many wakes. The last one still needs its own read, since the
+      // running refresh may have read the checkout before the edit that wake is for.
+      const refreshCoalesced = async () => {
+        if (running) {
+          rerun = true;
+          return;
+        }
+        running = true;
+        try {
+          do {
+            rerun = false;
+            await refresh(registry);
+          } while (rerun);
+        } finally {
+          running = false;
+        }
+      };
       const unsubscribe = subscribeWake(() => {
         if (timer !== undefined) clearTimeout(timer);
         timer = setTimeout(() => {
           timer = undefined;
-          void refresh(registry);
+          void refreshCoalesced();
         }, input.wakeDebounceMs ?? 0);
       });
       get.addFinalizer(() => {
         if (timer !== undefined) clearTimeout(timer);
+        rerun = false;
         unsubscribe();
       });
     }).pipe(Atom.withLabel(`vcs-status-revalidation:wake:${key}`));

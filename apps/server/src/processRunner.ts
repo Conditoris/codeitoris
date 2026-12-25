@@ -9,6 +9,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   collectUint8StreamText,
@@ -33,6 +34,8 @@ export interface ProcessRunInput {
   readonly truncatedMarker?: string | undefined;
   /** Timed-out results discard partial stdout/stderr. */
   readonly timeoutBehavior?: "error" | "timedOutResult" | undefined;
+  /** Set only for commands that start no children: Windows then ends them without `taskkill`. */
+  readonly childless?: boolean | undefined;
 }
 
 export interface ProcessRunOutput {
@@ -265,6 +268,21 @@ function finalizeRunProcess<R>(
 
 const commandName = (command: string) => command.replace(/^.*[\\/]/, "");
 
+// The spawner's own kill launches `taskkill`, and launches run one at a time on Windows. When they
+// are slow enough to time commands out, that queues another launch behind each timeout. The spawner
+// skips its kill once the child has exited, and still runs it if this one fails.
+const endChildless = Effect.fnUntraced(
+  function* (child: ChildProcessSpawner.ChildProcessHandle) {
+    if (!(yield* child.isRunning)) return;
+    yield* Effect.try({
+      try: () => process.kill(child.pid, "SIGKILL"),
+      catch: () => "kill-failed" as const,
+    });
+    yield* child.exitCode.pipe(Effect.interruptible, Effect.timeoutOption(FORCE_KILL_AFTER));
+  },
+  (ending) => Effect.ignore(ending),
+);
+
 const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   input: ProcessRunInput,
@@ -317,6 +335,9 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
         Effect.tap(() => Effect.sync(() => input.onSpawn?.())),
         Effect.uninterruptible,
       );
+  if (input.childless && (yield* HostProcess.Platform) === "win32") {
+    yield* Effect.addFinalizer(() => endChildless(child));
+  }
 
   const stdin = input.stdin;
   const onStdoutChunk = input.onStdoutChunk;

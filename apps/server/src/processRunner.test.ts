@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
+import * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
@@ -21,6 +22,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
+import * as SpawnWorker from "./process/SpawnWorker.ts";
 import * as ProcessRunner from "./processRunner.ts";
 
 type ChildProcessCommand = {
@@ -215,6 +217,49 @@ const expectHelperPid = (stdout: string) => {
   expect(pid, "the command's parent process is the server process itself").not.toBe(process.pid);
   return pid;
 };
+
+describe("ending a command on Windows", () => {
+  for (const [childless, taskkills] of [
+    [true, 0],
+    [false, 1],
+  ] as const) {
+    it.live.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+      `ends it with ${taskkills} taskkill launches when childless is ${childless}`,
+      () =>
+        Effect.gen(function* () {
+          const post = vi.spyOn(NodeWorkerThreads.Worker.prototype, "postMessage");
+          yield* Effect.addFinalizer(() => Effect.sync(() => post.mockRestore()));
+          const runner = yield* ProcessRunner.ProcessRunner;
+          const started = yield* Deferred.make<number>();
+          const run = yield* runner
+            .run({
+              command: process.execPath,
+              args: ["-e", "console.log(process.pid); setInterval(() => {}, 1000)"],
+              childless,
+              onStdoutChunk: (chunk) =>
+                Deferred.doneUnsafe(started, Exit.succeed(Number(new TextDecoder().decode(chunk)))),
+            })
+            .pipe(Effect.forkChild);
+          const pid = yield* Deferred.await(started);
+          yield* Fiber.interrupt(run);
+
+          expect(() => process.kill(pid, 0)).toThrow("ESRCH");
+          const launched = post.mock.calls.filter(([message]) =>
+            /taskkill/i.test((message as { readonly command?: string }).command ?? ""),
+          );
+          expect(launched).toHaveLength(taskkills);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            ProcessRunner.layer.pipe(
+              Layer.provide(SpawnWorker.layer),
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        ),
+    );
+  }
+});
 
 describe("ProcessRunner.layer", () => {
   // Forking the server for every git call stalls its event loop in proportion to its RSS.

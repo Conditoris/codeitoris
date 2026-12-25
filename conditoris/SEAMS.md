@@ -565,6 +565,13 @@ thread pop-outs use and draws into it, so `apps/desktop` is not patched and no I
 | ----------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | `apps/web/src/threadPopoutStore.ts` | The live view's pop-out draws into an empty window the way thread pop-outs do. | Exports `mirrorDocumentStyles`, `makeNodesWithThisDocument`, `createPopoutContainer` and `stylesLoaded`. |
 
+## Slow Git refreshes on Windows
+
+| File                                                                           | Why                                                                                     | Patch                                                                                            |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `packages/client-runtime/src/state/vcsStatusRevalidation.ts`                   | Every return to the window queued another refresh behind a slow one.                    | `refreshCoalesced` runs one refresh at a time and one more for all wakes that arrived during it. |
+| `apps/server/src/processRunner.ts`, `vcs/VcsProcess.ts`, `vcs/GitVcsDriver.ts` | Ending a timed-out process launched `taskkill`, and Windows launches run one at a time. | The `childless` option ends the process directly. Only the read-only `rev-parse` probe sets it.  |
+
 ## Unreliable tests
 
 These tests failed at random in CI. Take upstream's version on a sync conflict in the first two.
