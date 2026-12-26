@@ -1,7 +1,8 @@
 import type { TaskRowView } from "@conditoris/client/board";
 import type { CodeitorisStatus } from "@conditoris/client/localApi";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { WS_METHODS } from "@t3tools/contracts";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { ThreadId, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -18,6 +19,7 @@ import { getRouter } from "~/router";
 
 import {
   answerRpc,
+  ENVIRONMENT_ID,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
@@ -83,7 +85,17 @@ vi.mock(import("../board/boardApi"), async (original) => {
   };
 });
 
+const waiting = vi.hoisted(() => ({ children: [] as EnvironmentThreadShell[] }));
+
+vi.mock(import("~/state/entities"), async (original) => ({
+  ...(await original()),
+  useChildThreadInputs: () => waiting.children,
+}));
+
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+import { clickedSurface } from "./usePanelOnIdePage";
 
 const signedIn = {
   backendUrl: "https://backend.example.com",
@@ -133,6 +145,57 @@ it("opens a file linked in the chat, in the IDE's own tabs", async () => {
     .element(page.getByRole("tab", { name: /Pet\.kt/ }))
     .toHaveAttribute("aria-selected", "true");
   expect(router.state.location.pathname).toBe("/ide");
+});
+
+it("opens a subagent's question on the IDE page, every time", async () => {
+  const child = threadWithHistory("thread-asking", 1);
+  using _environment = installFakeEnvironment([thread, child]);
+  waiting.children = [
+    {
+      id: ThreadId.make("thread-asking"),
+      environmentId: ENVIRONMENT_ID,
+      title: "Asking",
+      hasPendingApprovals: false,
+      lineage: { sideChat: false },
+    } as EnvironmentThreadShell,
+  ];
+  using _waiting = { [Symbol.dispose]: () => void (waiting.children = []) };
+  const router = await openIde();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const drawer = page.getByRole("region", { name: "Session drawer" });
+
+  for (let round = 0; round < 2; round += 1) {
+    await page.getByText(thread.title, { exact: true }).first().click();
+    await vi.waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ thread: "thread-task-drawer" }),
+    );
+    await drawer.getByRole("button", { name: "Open question" }).click();
+    await vi.waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ thread: "thread-asking" }),
+    );
+    expect(router.state.location.pathname).toBe("/ide");
+  }
+});
+
+it("shows what a chat button opens in the panel in the chat view, but not what an agent opens", async () => {
+  using _environment = installFakeEnvironment([thread]);
+  const router = await openIde();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await page.getByText(thread.title, { exact: true }).first().click();
+  const drawer = page.getByRole("region", { name: "Session drawer" });
+  await expect
+    .element(drawer.getByText(/so the layout no longer jumps/).last())
+    .toBeInTheDocument();
+  const ref = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("thread-task-drawer"));
+  const before = useRightPanelStore.getState();
+
+  before.openDevice(ref, { hostId: "host", deviceId: "device" } as never, true);
+  expect(clickedSurface(useRightPanelStore.getState(), before, scopedThreadKey(ref))).toBeNull();
+
+  before.open(ref, "diff");
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/thread-task-drawer`),
+  );
 });
 
 it("shows a task thread's messages in the IDE drawer", async () => {

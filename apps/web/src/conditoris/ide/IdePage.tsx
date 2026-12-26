@@ -75,6 +75,7 @@ import { Splitter } from "./Splitter";
 import { SubagentWork } from "./SubagentWork";
 import { useIdeAgents } from "./useIdeAgents";
 import { useIdeKeymap } from "./useIdeKeymap";
+import { usePanelOnIdePage } from "./usePanelOnIdePage";
 import type { LiveAgent } from "./useLiveActivity";
 import { openThreadSession } from "./openSession";
 import { useWorktree } from "./useWorktree";
@@ -191,6 +192,12 @@ function SessionWorkspace({
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const sessionRef = scopeThreadRef(row.thread.environmentId, row.thread.id);
   const threadKey = scopedThreadKey(threadRef);
+  usePanelOnIdePage(
+    threadRef,
+    (ref) =>
+      void navigate({ to: IDE_PATH, search: { env: ref.environmentId, thread: ref.threadId } }),
+    openInChatView,
+  );
   const [{ tabs, active, reveal = null }, setOpenTabs] = useOpenTabs(threadKey);
   const [finder, setFinder] = useState<"goToFile" | "recentFiles" | null>(null);
   const corrections = useCorrections({

@@ -576,6 +576,13 @@ thread pop-outs use and draws into it, so `apps/desktop` is not patched and no I
 | `apps/server/src/vcs/GitVcsDriver.ts`                             | The `rev-parse` probe is read-only and starts no other process.                         | `probeWorkTree` sets `childless`.                                                                |
 | `packages/client-runtime/src/state/vcsStatusRevalidation.test.ts` | Covers `refreshCoalesced`.                                                              | One test.                                                                                        |
 
+## Send now on a busy machine
+
+| File                                                    | Why                                                                                                             | Patch                                                                                                                                                                                                |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/orchestration-v2/Orchestrator.ts`      | "Send now" silently waited for the last turn's Git checkpoint, which took up to 42 minutes on an overloaded PC. | `queued-run.start` waits 5 seconds for the checkpoint, then cancels it. `reactAfterFailedCapture` treats a cancelled checkpoint like a failed one, so the finished turn still reports to its parent. |
+| `apps/server/src/orchestration-v2/runtimeLayer.test.ts` | The upstream test expects the wait.                                                                             | The "Send now" test covers a checkpoint that settles and one that is slow.                                                                                                                           |
+
 ## Unreliable tests
 
 These tests failed at random in CI. Take upstream's version on a sync conflict in the first two.
