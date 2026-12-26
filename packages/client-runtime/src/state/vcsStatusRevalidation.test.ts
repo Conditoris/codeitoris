@@ -75,6 +75,38 @@ describe("createVcsStatusRevalidationAtomFamily", () => {
       vi.useRealTimers();
     }
   });
+
+  it("runs one more refresh for all the wakes that arrive during a slow one", async () => {
+    vi.useFakeTimers();
+    try {
+      const { registry, family, run, wake } = setup({ wake: true });
+      const finish: Array<() => void> = [];
+      run.mockImplementation(() =>
+        Effect.callback<null>((resume) => {
+          finish.push(() => resume(Effect.succeed(null)));
+        }),
+      );
+      const unmount = registry.mount(family({ environmentId, cwd: "/repo" }));
+
+      for (let i = 0; i < 4; i++) {
+        wake();
+        await vi.advanceTimersByTimeAsync(250);
+      }
+      expect(run).toHaveBeenCalledTimes(1);
+
+      finish[0]?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(run).toHaveBeenCalledTimes(2);
+
+      finish[1]?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(run).toHaveBeenCalledTimes(2);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("forwards custom refresh inputs built by makeInput", () => {
     const connectedAtom = Atom.make(true);
     const run = vi.fn(() => Effect.succeed(null));

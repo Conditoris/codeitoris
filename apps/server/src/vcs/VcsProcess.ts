@@ -43,6 +43,7 @@ export interface VcsProcessInput {
   readonly classifyFailure?: SourceControlProcessInput["classifyFailure"];
   readonly notFoundDetail?: string;
   readonly concurrency?: SourceControlProcessInput["concurrency"];
+  readonly childless?: boolean;
 }
 
 export interface VcsProcessOutput {
@@ -281,6 +282,7 @@ export const make = Effect.gen(function* () {
         outputMode: input.outputMode ?? "truncate",
         truncatedMarker: input.appendTruncationMarker ? OUTPUT_TRUNCATED_MARKER : "",
         timeoutBehavior: "error",
+        ...(input.childless !== undefined ? { childless: input.childless } : {}),
       })
       .pipe(
         Effect.tap((result) => {

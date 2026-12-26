@@ -722,6 +722,7 @@ const gitCommand = Effect.fn("GitVcsDriver.gitCommand")(
       readonly maxOutputBytes?: number;
       readonly outputMode?: VcsProcess.VcsProcessInput["outputMode"];
       readonly appendTruncationMarker?: boolean;
+      readonly childless?: boolean;
     },
   ) =>
     process.run({
@@ -742,6 +743,7 @@ const gitCommand = Effect.fn("GitVcsDriver.gitCommand")(
       ...(options?.appendTruncationMarker !== undefined
         ? { appendTruncationMarker: options.appendTruncationMarker }
         : {}),
+      ...(options?.childless !== undefined ? { childless: options.childless } : {}),
     }),
 );
 
@@ -776,6 +778,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       allowNonZeroExit: true,
       timeoutMs: 5_000,
       maxOutputBytes,
+      childless: true,
     }).pipe(Effect.catchIf(isMissingExecutable, () => Effect.succeed(null)));
     if (result === null) return null;
     if (result.exitCode === 0) return result.stdout;
