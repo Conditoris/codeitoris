@@ -567,10 +567,14 @@ thread pop-outs use and draws into it, so `apps/desktop` is not patched and no I
 
 ## Slow Git refreshes on Windows
 
-| File                                                                           | Why                                                                                     | Patch                                                                                            |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `packages/client-runtime/src/state/vcsStatusRevalidation.ts`                   | Every return to the window queued another refresh behind a slow one.                    | `refreshCoalesced` runs one refresh at a time and one more for all wakes that arrived during it. |
-| `apps/server/src/processRunner.ts`, `vcs/VcsProcess.ts`, `vcs/GitVcsDriver.ts` | Ending a timed-out process launched `taskkill`, and Windows launches run one at a time. | The `childless` option ends the process directly. Only the read-only `rev-parse` probe sets it.  |
+| File                                                              | Why                                                                                     | Patch                                                                                            |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `packages/client-runtime/src/state/vcsStatusRevalidation.ts`      | Every return to the window queued another refresh behind a slow one.                    | `refreshCoalesced` runs one refresh at a time and one more for all wakes that arrived during it. |
+| `apps/server/src/processRunner.ts`                                | Ending a timed-out process launched `taskkill`, and Windows launches run one at a time. | The `childless` option ends the process directly.                                                |
+| `apps/server/src/processRunner.test.ts`                           | Covers `childless` on Windows.                                                          | One Windows-only test.                                                                           |
+| `apps/server/src/vcs/VcsProcess.ts`                               | Git commands go through it to the process runner.                                       | Passes `childless` on.                                                                           |
+| `apps/server/src/vcs/GitVcsDriver.ts`                             | The `rev-parse` probe is read-only and starts no other process.                         | `probeWorkTree` sets `childless`.                                                                |
+| `packages/client-runtime/src/state/vcsStatusRevalidation.test.ts` | Covers `refreshCoalesced`.                                                              | One test.                                                                                        |
 
 ## Unreliable tests
 
