@@ -1061,6 +1061,8 @@ function legacyPullRequestLink(
   );
 }
 
+const SEND_NOW_CAPTURE_WAIT = Duration.seconds(5);
+
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 
 function delegatedCompletionWakeDetail(
@@ -17730,8 +17732,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: "Retry worktree setup or choose a workspace before resuming the queue.",
           });
         }
+        // The person asked for this message now, which outranks the last turn's checkpoint.
+        if (selectedRun !== undefined) {
+          cancelUnsettledEffects = {
+            effectTypes: ["checkpoint.capture"],
+            reason: "A queued message was sent before the checkpoint was saved.",
+          };
+        }
         const now = yield* DateTime.now;
-        // A turn-end capture can defer the start; the selected message stays next in line.
         const messageOrder =
           selectedRun === undefined
             ? []
@@ -18244,6 +18252,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       yield* awaitLatestRunCapture(command.sourceThreadId);
     }
+    // Past this wait the dispatch drops the capture: on a busy machine one can take many minutes.
+    if (command.type === "queued-run.start") {
+      yield* awaitLatestRunCapture(command.threadId).pipe(
+        Effect.timeoutOption(SEND_NOW_CAPTURE_WAIT),
+      );
+    }
     if (
       command.type === "message.dispatch" &&
       (command.dispatchMode.type === "start_immediately" ||
@@ -18519,8 +18533,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // not hold up another thread's.
   const threadReactions = yield* KeyedLock.makeRunner<ThreadId>();
 
-  // A failed capture writes no run update, so react again once it gives up; a successful one
-  // repeats the update itself.
+  // A failed or dropped capture writes no run update, so react again once it gives up; a
+  // successful one repeats the update itself.
   const failedCaptureWaits = yield* FiberMap.make<RunId>();
   const reactAfterFailedCapture = (stored: OrchestrationV2StoredEvent): Effect.Effect<void> => {
     if (stored.event.type !== "run.updated") return Effect.void;
@@ -18529,7 +18543,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return effectOutbox.awaitSettled(captureId).pipe(
       Effect.andThen(effectOutbox.get(captureId)),
       Effect.flatMap((capture) =>
-        Option.exists(capture, (effect) => effect.status === "failed")
+        Option.exists(capture, ({ status }) => status === "failed" || status === "cancelled")
           ? threadReactions.run(threadId, handleRunUpdate(stored, true))
           : Effect.void,
       ),
