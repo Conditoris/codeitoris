@@ -76,7 +76,8 @@ export function useAskForm(active: boolean) {
   const loaded = catalogue.state.kind === "loaded" ? catalogue.state : null;
   const projects = loaded?.data ?? [];
   const repoProjects = memberAccess([], projects).repoProjects;
-  const { question, setQuestion, pickedProject, pickProject, result, ask } = useAskStore();
+  const { question, setQuestion, pickedProject, pickProject, result, ask, searchCode } =
+    useAskStore();
   const [continueError, setContinueError] = useState<string | null>(null);
   const answer = result.kind === "answered" ? result.answer : null;
   const chat = useContinueInChat(answer, repoProjects);
@@ -104,6 +105,11 @@ export function useAskForm(active: boolean) {
     askAll: () => {
       pickProject(ALL_PROJECTS);
       askAbout(ALL_PROJECTS);
+    },
+    searchCode: () => searchCode(project),
+    searchCodeIn: (slug: string) => {
+      pickProject(slug);
+      searchCode(slug);
     },
     continueError,
     continueIn: chat.target,

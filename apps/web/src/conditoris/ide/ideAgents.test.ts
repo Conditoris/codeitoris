@@ -11,9 +11,9 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { agentPicks, ideAgents, MAIN_AGENT_KEY, shownAgent, shownThread } from "./ideAgents";
+import { ideAgents, MAIN_AGENT_KEY, shownAgent, shownThread } from "./ideAgents";
 import { liveScope } from "./liveActivity";
 import type { SessionRow } from "./sessionModel";
 
@@ -35,7 +35,6 @@ const session = {
   thread: sessionThread,
   title: sessionThread.title,
   backend: null,
-  states: [],
   ticket: null,
   pullRequest: null,
 } satisfies SessionRow;
@@ -99,7 +98,6 @@ describe("IDE agents", () => {
     expect(agents.map((agent) => [agent.key, agent.title, agent.state])).toEqual([
       [MAIN_AGENT_KEY, "Main agent", "working"],
     ]);
-    expect(agentPicks(agents, () => undefined)).toEqual([]);
   });
 
   it("lists subagents with a thread, without one, and on a linked environment", () => {
@@ -240,17 +238,5 @@ describe("shown agent", () => {
     const rolledBack = { ...sessionThread, id: ThreadId.make("a9") };
     expect(shownThread({ row: session, thread: subagentThread }, agents).id).toBe("a1");
     expect(shownThread({ row: session, thread: rolledBack }, agents).id).toBe("t1");
-  });
-
-  it("offers every agent in the header's picker, with its state", () => {
-    const open = vi.fn();
-    const picks = agentPicks(agents, open);
-    expect(picks.map((pick) => [pick.label, pick.detail])).toEqual([
-      ["Main agent", "Working"],
-      ["Find every caller of login()", "Done"],
-      ["Agent a1", "Done"],
-    ]);
-    picks[1]!.onPick();
-    expect(open).toHaveBeenCalledWith(native);
   });
 });

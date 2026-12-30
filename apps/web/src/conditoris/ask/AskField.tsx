@@ -67,7 +67,7 @@ export function AskField() {
 
   return (
     // The chat header opens the thread's menu on a right-click, and events in the popover reach it.
-    <div className="@container min-w-44 max-w-md flex-1" onContextMenu={(e) => e.stopPropagation()}>
+    <div className="@container w-full max-w-md min-w-44" onContextMenu={(e) => e.stopPropagation()}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -130,10 +130,10 @@ export function AskField() {
         <PopoverPopup
           ref={popupRef}
           anchor={fieldRef}
-          align="end"
+          align="center"
           initialFocus={false}
           aria-label="Ask about your projects"
-          className="w-[min(28rem,calc(100vw-2rem))]"
+          className="w-[min(32rem,calc(100vw-2rem))]"
           onKeyDown={tabBackToField}
         >
           <div className="flex flex-col gap-4">

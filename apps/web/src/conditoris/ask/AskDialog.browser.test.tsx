@@ -40,15 +40,13 @@ vi.mock(import("~/hooks/useHandleNewThread"), async (original) => ({
     }) as never,
 }));
 
-vi.mock(import("../inbox/InboxButton"), () => ({
-  InboxButton: () => <button type="button">Inbox</button>,
-}));
+vi.mock(import("./useCodeSearch"), () => ({ useCodeSearch: () => undefined }));
 
 import { CodeitorisApiError } from "../codeitorisApi";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { HeaderActions } from "../HeaderActions";
 import { AskDialog } from "./AskDialog";
-import { useAskStore } from "./askStore";
+import { type CodeSearchRun, registerCodeSearch, useAskStore } from "./askStore";
 
 const signedIn: CodeitorisStatus = {
   backendUrl: "https://backend.example.com",
@@ -129,14 +127,53 @@ describe("AskDialog", () => {
     await expect.element(page.getByText("Codeitoris could not open a new chat.")).toBeVisible();
   });
 
-  it("says the ask bar is off without offering a retry", async () => {
+  it("looks in the code when the notes don't have it, and in the project the person picks", async () => {
     resetAsk();
-    state.ask.mockRejectedValue(
-      new CodeitorisApiError({ status: 503, code: "ask.off", detail: "Off." }),
+    state.ask.mockResolvedValue({ ...answer, answered: false });
+    const search = vi.fn<CodeSearchRun>(async (_question, project, report) =>
+      report(
+        project === null
+          ? { kind: "pick-project", projects: [{ slug: "north", displayName: "North" }] }
+          : { kind: "failed", message: "North isn't set up on this machine." },
+      ),
     );
-    await using _screen = await openAndAsk();
-    await expect.element(page.getByText("The ask bar is off")).toBeVisible();
-    expect(page.getByRole("button", { name: "Try again" }).query()).toBeNull();
+    const unregister = registerCodeSearch(search);
+    try {
+      await using _screen = await openAndAsk("Where are borders drawn?");
+      await userEvent.click(page.getByRole("button", { name: "North", exact: true }));
+      await expect.element(page.getByText("North isn't set up on this machine.")).toBeVisible();
+      expect(search.mock.calls.map(([question, project]) => [question, project])).toEqual([
+        ["Where are borders drawn?", null],
+        ["Where are borders drawn?", "north"],
+      ]);
+      expect(state.ask).toHaveBeenCalledTimes(1);
+      await userEvent.click(page.getByRole("button", { name: "Try again" }));
+      expect(search).toHaveBeenCalledTimes(3);
+    } finally {
+      unregister();
+    }
+  });
+
+  it("looks in the code while the backend can't answer, but never with a secret", async () => {
+    resetAsk();
+    const search = vi.fn<CodeSearchRun>(async () => undefined);
+    const unregister = registerCodeSearch(search);
+    try {
+      state.ask.mockRejectedValueOnce(
+        new CodeitorisApiError({ status: 503, code: "ask.off", detail: "Off." }),
+      );
+      await using _screen = await openAndAsk();
+      await vi.waitFor(() => expect(search).toHaveBeenCalledOnce());
+      state.ask.mockRejectedValueOnce(
+        new CodeitorisApiError({ status: 400, code: "ask.secret", detail: "Secret." }),
+      );
+      await userEvent.fill(page.getByRole("textbox", { name: "Question" }), "Is abc valid?");
+      await userEvent.click(page.getByRole("button", { name: "Ask", exact: true }));
+      await expect.element(page.getByText(/looks like it holds a secret/)).toBeVisible();
+      expect(search).toHaveBeenCalledOnce();
+    } finally {
+      unregister();
+    }
   });
 });
 
@@ -146,14 +183,48 @@ const popover = () => page.getByRole("dialog", { name: "Ask about your projects"
 const header = (width: number) => (
   <>
     <header className="drag-region flex items-center gap-3" style={{ width }}>
-      <h1 className="min-w-0 truncate">Tickets</h1>
-      <HeaderActions />
+      <HeaderActions>
+        <h1 className="min-w-0 truncate">Tickets</h1>
+        <button type="button">New ticket</button>
+      </HeaderActions>
     </header>
     <AskDialog />
   </>
 );
 
 describe("the ask field in a header", () => {
+  it("sits in the middle, whatever the page puts beside it", async () => {
+    resetAsk();
+    await using screen = await render(header(900));
+    await expect.element(questionField()).toBeVisible();
+    const middle = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return box.left + box.width / 2;
+    };
+    const field = questionField().element().closest("form")!;
+    const bar = screen.container.querySelector("header")!;
+    expect(Math.abs(middle(field) - middle(bar))).toBeLessThan(2);
+  });
+
+  it("gives way to a page's own controls instead of covering them", async () => {
+    resetAsk();
+    await using _screen = await render(
+      <header className="flex items-center gap-3" style={{ width: 660 }}>
+        <HeaderActions>
+          <button type="button" className="w-80 shrink-0">
+            Start review
+          </button>
+        </HeaderActions>
+      </header>,
+    );
+    await expect.element(questionField()).toBeVisible();
+    const control = page.getByRole("button", { name: "Start review" }).element();
+    const field = questionField().element().closest("form")!;
+    expect(field.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      control.getBoundingClientRect().right,
+    );
+  });
+
   it("asks on Enter and keeps the question and answer through Escape", async () => {
     resetAsk();
     state.ask.mockResolvedValue(answer);
@@ -214,7 +285,7 @@ describe("the ask field in a header", () => {
     await expect.element(questionField()).toHaveFocus();
     await expect.element(popover()).toBeVisible();
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-    await expect.element(page.getByRole("button", { name: "Inbox" })).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "New ticket" })).toHaveFocus();
     await expect.element(popover()).not.toBeInTheDocument();
   });
 
@@ -243,7 +314,7 @@ describe("the ask field in a header", () => {
     await using _screen = await render(header(900));
     await userEvent.click(questionField());
     await userEvent.keyboard("First{Enter}");
-    await expect.element(page.getByText("Looking it up")).toBeVisible();
+    await expect.element(page.getByText("Checking the team's notes")).toBeVisible();
     await userEvent.keyboard(" and second{Enter}");
     await expect.element(page.getByText("The second answer.")).toBeVisible();
     first.resolve(answer);

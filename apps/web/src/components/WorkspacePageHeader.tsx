@@ -25,8 +25,7 @@ export function WorkspacePageHeader({
       )}
       {...props}
     >
-      {children}
-      <HeaderActions />
+      <HeaderActions reserveNativeControls={reserveNativeControls}>{children}</HeaderActions>
     </header>
   );
 }

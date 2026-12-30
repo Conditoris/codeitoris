@@ -6,6 +6,7 @@ import {
   askProblem,
   catalogueProjectOf,
   followUpProject,
+  notesUnavailable,
   sourceLabel,
   sourceTarget,
 } from "./askModel";
@@ -17,37 +18,41 @@ const identity = (canonicalKey: string, extra: Partial<RepositoryIdentity> = {})
   ({ canonicalKey, locator: { kind: "remote" }, ...extra }) as unknown as RepositoryIdentity;
 
 describe("askProblem", () => {
-  it("offers no button while the ask bar is off, capped or rate limited", () => {
-    expect(askProblem(apiError(503, "ask.off"), "north").next).toBe("wait");
-    expect(askProblem(apiError(503, "ask.spend-cap"), "north").next).toBe("wait");
-    expect(askProblem(apiError(429), "north").next).toBe("wait");
-  });
-
   it("asks for a rephrase when the question holds a secret", () => {
-    expect(askProblem(apiError(400, "ask.secret"), "north")).toMatchObject({
+    expect(askProblem(apiError(400, "ask.secret"))).toMatchObject({
       next: "rephrase",
       title: "That question looks like it holds a secret",
     });
   });
 
-  it("retries a failed model call and an unreachable backend", () => {
-    expect(askProblem(apiError(503, "ask.model-failed"), "north").next).toBe("retry");
-    expect(askProblem(apiError(0), "north")).toMatchObject({
+  it("retries an unreachable backend", () => {
+    expect(askProblem(apiError(0))).toMatchObject({
       next: "retry",
       title: "The backend is unreachable",
     });
   });
 
-  it("says the backend is too old when the route itself is missing", () => {
-    expect(askProblem(apiError(404), null)).toMatchObject({
-      next: "wait",
-      title: "This backend has no ask bar yet",
-    });
+  it("offers every project when the chosen one is hidden or missing", () => {
+    expect(askProblem(apiError(403)).next).toBe("all-projects");
+    expect(askProblem(apiError(404)).next).toBe("all-projects");
+  });
+});
+
+describe("notesUnavailable", () => {
+  it("lets the code answer what the backend turned down for its own reasons", () => {
+    for (const code of ["ask.off", "ask.spend-cap", "ask.model-failed"]) {
+      expect(notesUnavailable(apiError(503, code), "north")).toBe(true);
+    }
+    expect(notesUnavailable(apiError(400, "ask.too-long"), "north")).toBe(true);
+    expect(notesUnavailable(apiError(429), "north")).toBe(true);
+    expect(notesUnavailable(apiError(404), null)).toBe(true);
   });
 
-  it("offers every project when the chosen one is hidden or missing", () => {
-    expect(askProblem(apiError(403), "north").next).toBe("all-projects");
-    expect(askProblem(apiError(404), "north").next).toBe("all-projects");
+  it("never sends a secret, a hidden project or an unreachable backend on to an agent", () => {
+    expect(notesUnavailable(apiError(400, "ask.secret"), null)).toBe(false);
+    expect(notesUnavailable(apiError(403), "north")).toBe(false);
+    expect(notesUnavailable(apiError(404), "north")).toBe(false);
+    expect(notesUnavailable(apiError(0), null)).toBe(false);
   });
 });
 

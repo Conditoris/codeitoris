@@ -17,11 +17,12 @@ import { Spinner } from "~/components/ui/spinner";
 
 import { type AskProblem, sourceLabel, sourceTarget } from "./askModel";
 import { ALL_PROJECTS } from "./askStore";
+import { CodeSearchOutcome } from "./CodeSearchOutcome";
 import type { AskForm } from "./useAskForm";
 
 export const ASK_PLACEHOLDER = "Ask anything about your projects";
 export const ASK_EXPLAINED =
-  "Answers come from learnings, the catalogue and the state briefs. No session is started.";
+  "Checks the team's learnings, skills and state briefs first. If they don't have it, an agent looks in the code, and makes the change if you asked for one.";
 
 const projectLabel = (projects: ReadonlyArray<ProjectView>, slug: string | null) =>
   slug === null || slug === ALL_PROJECTS
@@ -81,11 +82,7 @@ function Answer({
     <section aria-label="Answer" aria-live="polite" className="flex flex-col gap-3">
       {/* Raw HTML stays escaped: the answer quotes learnings that any member can write. */}
       <ChatMarkdown text={answer.answer} cwd={undefined} isStreaming={false} parseRawHtml={false} />
-      {answer.sources.length === 0 ? (
-        <p className="text-muted-foreground text-xs">
-          Nothing Codeitoris knows answered this, so there are no sources.
-        </p>
-      ) : (
+      {answer.sources.length === 0 ? null : (
         <div className="flex flex-col gap-1">
           <span className="text-muted-foreground text-xs">From</span>
           <ul className="flex flex-col items-start gap-1">
@@ -173,11 +170,13 @@ export function AskOutcome({
       return (
         <div role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
           <Spinner />
-          Looking it up
+          Checking the team's notes
         </div>
       );
     case "failed":
       return <Problem problem={form.result.problem} onRetry={form.ask} onAskAll={form.askAll} />;
+    case "code":
+      return <CodeSearchOutcome form={form} search={form.result.search} onClose={onClose} />;
     case "answered":
       return <Answer answer={form.result.answer} onClose={onClose} />;
   }
@@ -201,9 +200,14 @@ export function FollowUp({
             ? `No project on this machine belongs to ${projectLabel(form.projects, answer.followUp.project ?? null)}, so a chat about it has nowhere to start.`
             : null)}
       </p>
-      {form.continueIn === null ? null : (
-        <Button onClick={() => form.continueInChat(onClose)}>Continue in a new chat</Button>
-      )}
+      <div className="flex shrink-0 items-center gap-2">
+        <Button variant="outline" onClick={form.searchCode}>
+          Look in the code
+        </Button>
+        {form.continueIn === null ? null : (
+          <Button onClick={() => form.continueInChat(onClose)}>Continue in a new chat</Button>
+        )}
+      </div>
     </>
   );
 }

@@ -4,6 +4,7 @@ import {
   ASK_OFF,
   ASK_SECRET,
   ASK_SPEND_CAP,
+  ASK_TOO_LONG,
   type AskSourceView,
 } from "@conditoris/client/ask";
 import type { RepositoryIdentity } from "@t3tools/contracts";
@@ -14,7 +15,7 @@ import { CodeitorisApiError } from "../codeitorisApi";
 const isApiError = Schema.is(CodeitorisApiError);
 
 /** What the person can do about a refused question. */
-type AskNext = "retry" | "all-projects" | "rephrase" | "wait";
+type AskNext = "retry" | "all-projects" | "rephrase";
 
 export interface AskProblem {
   readonly tone: "info" | "warning" | "error";
@@ -24,41 +25,29 @@ export interface AskProblem {
 }
 
 /**
- * Turns a failed `POST /v1/ask` into what the dialog shows, and the one way forward it offers.
- * `project` is the project the question named, or null for all of them.
+ * Whether the backend turned the question down for reasons of its own, such as no key or a used-up
+ * budget. The code can still answer it. `project` is the project the question named.
  */
-export function askProblem(error: unknown, project: string | null): AskProblem {
+export function notesUnavailable(error: unknown, project: string | null): boolean {
+  if (!isApiError(error)) return false;
+  return (
+    error.code === ASK_OFF ||
+    error.code === ASK_SPEND_CAP ||
+    error.code === ASK_MODEL_FAILED ||
+    error.code === ASK_TOO_LONG ||
+    error.status === 429 ||
+    // A backend from before the ask bar.
+    (error.status === 404 && project === null)
+  );
+}
+
+/** Turns a refused question into what the bar shows, and the one way forward it offers. */
+export function askProblem(error: unknown): AskProblem {
   if (!isApiError(error)) {
     return {
       tone: "error",
       title: "Could not ask",
       description: error instanceof Error ? error.message : "The request failed.",
-      next: "retry",
-    };
-  }
-  if (error.code === ASK_OFF) {
-    return {
-      tone: "info",
-      title: "The ask bar is off",
-      description:
-        "The backend has no Claude API key, so it can't answer questions. An admin turns it on by setting one. Start a chat in the meantime.",
-      next: "wait",
-    };
-  }
-  if (error.code === ASK_SPEND_CAP) {
-    return {
-      tone: "warning",
-      title: "Today's spending cap is reached",
-      description:
-        "The ask bar answers again tomorrow, once the daily cap resets. Start a chat if it can't wait.",
-      next: "wait",
-    };
-  }
-  if (error.code === ASK_MODEL_FAILED) {
-    return {
-      tone: "error",
-      title: "The model did not answer",
-      description: "The call to Claude failed. Try again in a moment.",
       next: "retry",
     };
   }
@@ -76,22 +65,6 @@ export function askProblem(error: unknown, project: string | null): AskProblem {
       title: "The backend turned the question down",
       description: error.detail,
       next: "rephrase",
-    };
-  }
-  if (error.status === 429) {
-    return {
-      tone: "warning",
-      title: "You've asked a lot this hour",
-      description: "Each member has an hourly limit on questions. Ask again later this hour.",
-      next: "wait",
-    };
-  }
-  if (error.status === 404 && project === null) {
-    return {
-      tone: "info",
-      title: "This backend has no ask bar yet",
-      description: "The ask bar needs a newer version of the Conditoris backend.",
-      next: "wait",
     };
   }
   if (error.status === 403 || error.status === 404) {
