@@ -112,6 +112,11 @@ export const RouteView = Schema.Struct({
   action: RouteAction,
   /** The task `join-own` or `join-teammate` refers to. Always `tasks[0].id` then. */
   taskId: optional(Schema.String),
+  /**
+   * False when the work touches no repository's files, such as creating a repository or changing who
+   * can access one. `repos` is then empty. Older backends leave it out, which reads as true.
+   */
+  needsCode: optional(Schema.Boolean),
   ranking: RouteRanking,
   /** Why the model was not used or its answer was dropped, or with `no-access` what the caller lacks. For a person to read. */
   note: optional(Schema.String),

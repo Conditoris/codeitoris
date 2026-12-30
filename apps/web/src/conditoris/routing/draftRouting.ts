@@ -13,6 +13,7 @@ import { readProject, readProjects, readThreadShells } from "~/state/entities";
 import { boardApi } from "../board/boardApi";
 import { CodeitorisApiError, codeitorisApi } from "../codeitorisApi";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
+import { serverProjectFor } from "../serverProjects/serverProjectsModel";
 import { messageOf } from "../useBackendData";
 import { routeApi } from "./routeApi";
 import {
@@ -109,29 +110,72 @@ async function placeHere(to: Destination, context: RoutingContext) {
   });
 }
 
+type DraftWorkspace = Parameters<
+  ReturnType<typeof useComposerDraftStore.getState>["setDraftThreadContext"]
+>[1];
+
+/**
+ * Moves the draft into `project`, or leaves it in its own when null, and gives it `workspace`. False
+ * once the wait has ended, because the draft was sent already or could not be moved.
+ */
+function moveDraft(
+  draftId: DraftId,
+  project: EnvironmentProject | null,
+  workspace: DraftWorkspace,
+): boolean {
+  const session = useComposerDraftStore.getState().getDraftSession(draftId);
+  if (session === null || session.promotedTo != null) {
+    settle(draftId, false);
+    return false;
+  }
+  const stays =
+    project === null ||
+    (session.environmentId === project.environmentId && session.projectId === project.id);
+  // Committed now, so the send that resumes reads the new project and workspace.
+  const moved = flushSync(() => {
+    if (project !== null && !moveDraftToProject(draftId, project) && !stays) return false;
+    useComposerDraftStore.getState().setDraftThreadContext(draftId, workspace);
+    return true;
+  });
+  if (!moved) fail(draftId, `Codeitoris couldn't move this draft to ${project?.title}.`);
+  return moved;
+}
+
+function release(draftId: DraftId) {
+  useRoutingStore.getState().setPhase(draftId, null);
+  placed.add(draftId);
+  settle(draftId, true);
+}
+
+/** Sends work that touches no files from the project's own folder, cloning and preparing nothing. */
+function applyWithoutCode(draftId: DraftId, to: Destination, context: RoutingContext) {
+  const server = context.servers.find((candidate) => candidate.slug === to.project.slug);
+  const project =
+    server === undefined
+      ? null
+      : serverProjectFor(server, readProjects(), context.serverProjectsRoot);
+  const moved = moveDraft(draftId, project, {
+    envMode: "local",
+    workspaceExplicit: true,
+    worktreePath: null,
+    worktreeRepositories: null,
+  });
+  if (moved) release(draftId);
+}
+
 /** Moves the draft where routing placed it, then lets its waiting send go. */
 async function apply(
   draftId: DraftId,
   placement: Extract<Placement<EnvironmentProject>, { kind: "ready" }>,
 ) {
-  const drafts = useComposerDraftStore.getState();
-  const session = drafts.getDraftSession(draftId);
-  if (session === null || session.promotedTo != null) return settle(draftId, false);
-  const { project } = placement;
-  const inProject =
-    session.environmentId === project.environmentId && session.projectId === project.id;
-  // Committed now, so the send that resumes reads the new project and workspace.
-  const moved = flushSync(() => {
-    if (!moveDraftToProject(draftId, project) && !inProject) return false;
-    useComposerDraftStore.getState().setDraftThreadContext(draftId, {
-      envMode: "worktree",
-      workspaceExplicit: true,
-      worktreePath: placement.worktreePath,
-      worktreeRepositories: placement.repositories,
-    });
-    return true;
+  const session = useComposerDraftStore.getState().getDraftSession(draftId);
+  const moved = moveDraft(draftId, placement.project, {
+    envMode: "worktree",
+    workspaceExplicit: true,
+    worktreePath: placement.worktreePath,
+    worktreeRepositories: placement.repositories,
   });
-  if (!moved) return fail(draftId, `Codeitoris couldn't move this draft to ${project.title}.`);
+  if (!moved || session === null) return;
   if (placement.taskId !== null) {
     const joined = await routeApi.joinOnOpen(session.threadId, placement.taskId).then(
       () => true,
@@ -144,9 +188,7 @@ async function apply(
       );
     }
   }
-  useRoutingStore.getState().setPhase(draftId, null);
-  placed.add(draftId);
-  settle(draftId, true);
+  release(draftId);
 }
 
 /**
@@ -176,6 +218,7 @@ async function setUpThenGo(draftId: DraftId, server: ProjectView, to: Destinatio
 async function go(draftId: DraftId, to: Destination, afterSetup = false): Promise<void> {
   const context = contexts.get(draftId)?.();
   if (context === undefined) return settle(draftId, false);
+  if (to.withoutCode === true) return applyWithoutCode(draftId, to, context);
   useRoutingStore.getState().setPhase(draftId, { kind: "routing" });
   const placement = await placeHere(to, context);
   switch (placement.kind) {
@@ -195,7 +238,7 @@ async function go(draftId: DraftId, to: Destination, afterSetup = false): Promis
           error: `Setup finished, but ${placement.server.displayName} doesn't list every repository this needs yet. Try again in a moment.`,
         });
       }
-      return setUpThenGo(draftId, placement.server, to);
+      return setUpThenGo(draftId, placement.server, { ...to, repos: placement.repos });
     case "unknown":
       return fail(draftId, `Your account can't work in ${placement.name}.`);
   }

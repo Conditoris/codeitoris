@@ -93,6 +93,13 @@ describe("routeStep", () => {
     });
   });
 
+  it("needs no repositories for work that touches no code", () => {
+    expect(routeStep(view({ needsCode: false }))).toEqual({
+      kind: "go",
+      to: { project: GLOBAL, repos: [], taskId: null, withoutCode: true },
+    });
+  });
+
   it("asks between the top two when the backend is not confident", () => {
     const choices = [routed("global", "Global"), routed("alpha", "Alpha")];
     expect(
@@ -164,7 +171,7 @@ describe("placeOnMachine", () => {
     {
       slug: "global",
       displayName: "Global",
-      repos: [{ name: "Acme/Claims" }, { name: "acme/core" }],
+      repos: [{ name: "Acme/Claims" }, { name: "acme/core" }, { name: "acme/shops" }],
     },
     { slug: "alpha", displayName: "Alpha", repos: [{ name: "acme/alpha-core" }] },
   ];
@@ -224,6 +231,30 @@ describe("placeOnMachine", () => {
     expect(
       placeOnMachine({ project: GLOBAL, repos: ["acme/claims"], taskId: "task-9" }, local),
     ).toMatchObject({ kind: "ready", worktreePath: null, taskId: "task-9" });
+  });
+
+  it("reads a task's repository under the wrong owner as the catalogue's, already on disk", () => {
+    expect(
+      placeOnMachine(
+        { project: GLOBAL, repos: ["other-org/claims", "acme/claims"], taskId: "task-9" },
+        local,
+      ),
+    ).toMatchObject({ kind: "ready", repositories: ["/projects/Global/claims"] });
+  });
+
+  it("never sets up a repository the catalogue does not know", () => {
+    expect(
+      placeOnMachine(
+        { project: GLOBAL, repos: ["acme/claims", "acme/made-up"], taskId: "task-9" },
+        local,
+      ),
+    ).toMatchObject({ kind: "ready", repositories: ["/projects/Global/claims"] });
+    expect(
+      placeOnMachine(
+        { project: ALPHA, repos: ["acme/made-up", "other-org/alpha-core"], taskId: "task-9" },
+        local,
+      ),
+    ).toMatchObject({ kind: "needs-setup", repos: ["acme/alpha-core"] });
   });
 
   it("needs setup for a server that is not on this machine", () => {
