@@ -21,7 +21,6 @@ import type {
 } from "@t3tools/contracts";
 
 import type { ConnectionGlyph, ConnectionTone } from "../connectionPresentation";
-import type { HeaderPick } from "./ContextHeader";
 import type { SessionRow } from "./sessionModel";
 
 type AgentState = "working" | "starting" | "needsYou" | "done" | "failed" | "stopped" | "idle";
@@ -271,18 +270,4 @@ export function shownThread(
     );
   });
   return listed ? opened.thread : opened.row.thread;
-}
-
-/** The header's agent picker: every agent with its state. Empty for a session without subagents. */
-export function agentPicks(
-  agents: ReadonlyArray<IdeAgent>,
-  open: (agent: IdeAgent) => void,
-): ReadonlyArray<HeaderPick> {
-  if (agents.length < 2) return [];
-  return agents.map((agent) => ({
-    key: agent.key,
-    label: agent.title,
-    detail: STATE_PRESENTATION[agent.state].label,
-    onPick: () => open(agent),
-  }));
 }

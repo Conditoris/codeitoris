@@ -4,6 +4,7 @@ import { BookOpenIcon, ServerIcon } from "lucide-react";
 import { SidebarGroup, SidebarMenu } from "~/components/ui/sidebar";
 
 import { useCodeitorisStatusStore } from "./codeitorisStatusStore";
+import { InboxNavItem } from "./inbox/InboxNavItem";
 import { PageNavItem } from "./PageNavItem";
 import { tabPaths } from "./pagePaths";
 import { TicketsNavItem } from "./tickets/TicketsNavItem";
@@ -16,6 +17,7 @@ export function ConditorisPagesNav() {
   return (
     <SidebarGroup>
       <SidebarMenu>
+        <InboxNavItem />
         <TicketsNavItem />
         <PageNavItem
           to="/learnings"

@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type { AgentSessionView, TaskRowView } from "@conditoris/client/board";
+import type { AgentSessionView } from "@conditoris/client/board";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -46,7 +46,6 @@ import { boardApi } from "../board/boardApi";
 import { useBoardStore } from "../board/boardStore";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { messageOf, useBackendData } from "../useBackendData";
-import { ContextHeader, type HeaderPick } from "./ContextHeader";
 import { DraftWorkspace } from "../corrections/DraftWorkspace";
 import { draftsElsewhere, OtherMachineDrafts } from "../corrections/OtherMachineDrafts";
 import { useCorrections } from "../corrections/useCorrections";
@@ -54,22 +53,14 @@ import { FileViewer } from "./FileViewer";
 import { GoToFileDialog } from "./GoToFileDialog";
 import { TestPilotPopoutHost } from "../testpilot/TestPilotTab";
 import { IdeAgentList } from "./IdeAgentList";
-import { agentPicks, type IdeAgent, shownAgent, shownThread, targetThread } from "./ideAgents";
+import { type IdeAgent, shownAgent, shownThread, targetThread } from "./ideAgents";
 import { IdeDrawer } from "./IdeDrawer";
 import { DRAWER_SHARE, TREE_WIDTH, useIdeLayout } from "./ideLayout";
 import { IDE_PATH, type IdeSearch, useIdeSearch } from "./ideThread";
 import { liveScope } from "./liveActivity";
 import { LiveFiles } from "./LiveFiles";
 import { openFileIn, useOpenTabs } from "./openTabs";
-import {
-  findTaskIn,
-  groupSessions,
-  openedSession,
-  type SessionGroup,
-  type SessionRow,
-  sessionRows,
-  sessionsByThread,
-} from "./sessionModel";
+import { openedSession, type SessionRow, sessionRows, sessionsByThread } from "./sessionModel";
 import { CHAT_VIEW_STATE } from "./sessionView";
 import { Splitter } from "./Splitter";
 import { SubagentWork } from "./SubagentWork";
@@ -80,7 +71,7 @@ import type { LiveAgent } from "./useLiveActivity";
 import { openThreadSession } from "./openSession";
 import { useWorktree } from "./useWorktree";
 import { WorktreeTree } from "./WorktreeTree";
-import { branchChangesByPath, changesByPath, diffBaseOf, repoOf } from "./worktreeModel";
+import { branchChangesByPath, changesByPath, diffBaseOf } from "./worktreeModel";
 
 const NO_SESSIONS: ReadonlyArray<AgentSessionView> = [];
 const NO_FAMILY_ATOM = Atom.make(
@@ -89,45 +80,6 @@ const NO_FAMILY_ATOM = Atom.make(
 
 const loadSessions = (key: string) =>
   key === "" ? Promise.resolve(NO_SESSIONS) : boardApi.sessions();
-
-function picksFrom(
-  groups: ReadonlyArray<SessionGroup>,
-  onSelect: (row: SessionRow) => void,
-): {
-  readonly networks: ReadonlyArray<HeaderPick>;
-  readonly tasks: ReadonlyArray<HeaderPick>;
-  readonly sessions: ReadonlyArray<HeaderPick>;
-} {
-  const blocks = groups.flatMap((group) => group.blocks);
-  return {
-    networks: groups.map((group) => ({
-      key: group.key,
-      label: group.label,
-      detail: String(group.blocks.reduce((sum, block) => sum + block.rows.length, 0)),
-      onPick: () => onSelect(group.blocks[0]!.rows[0]!),
-    })),
-    tasks: blocks.flatMap((block) =>
-      block.task === null
-        ? []
-        : [
-            {
-              key: block.task.id,
-              label: block.task.title,
-              detail: String(block.rows.length),
-              onPick: () => onSelect(block.rows[0]!),
-            },
-          ],
-    ),
-    sessions: blocks
-      .flatMap((block) => block.rows)
-      .map((row) => ({
-        key: row.key,
-        label: row.title,
-        detail: row.states[0]?.label,
-        onPick: () => onSelect(row),
-      })),
-  };
-}
 
 /** Opens a thread in upstream's chat view, which the thread route then leaves alone. */
 function useOpenInChatView() {
@@ -145,9 +97,6 @@ interface WorkspaceProps {
   /** The session's own thread, or one of its subagents' threads. */
   readonly thread: EnvironmentThreadShell;
   readonly folder: string;
-  readonly task: TaskRowView | null;
-  readonly network: string;
-  readonly picks: ReturnType<typeof picksFrom>;
   readonly agents: ReadonlyArray<IdeAgent>;
   readonly shown: IdeAgent;
   /** The shown agent and its subagents, for Live mode. */
@@ -168,9 +117,6 @@ function SessionWorkspace({
   row,
   thread,
   folder,
-  task,
-  network,
-  picks,
   agents,
   shown,
   liveAgents,
@@ -212,7 +158,6 @@ function SessionWorkspace({
         ? () => onOpenSession(row.thread.id, folder)
         : null,
   });
-  const headerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
   const work = shown.target.kind === "work" ? shown.target.work : null;
@@ -291,9 +236,6 @@ function SessionWorkspace({
       case "focusEditor":
         focusViewer();
         return true;
-      case "focusNavigationBar":
-        headerRef.current?.querySelector<HTMLElement>("button")?.focus();
-        return true;
     }
   });
 
@@ -319,51 +261,26 @@ function SessionWorkspace({
   return (
     <>
       <WorkspacePageHeader electron={isElectron} className="relative gap-1 border-b bg-background">
-        <ContextHeader
-          ref={headerRef}
-          network={network}
-          task={task}
-          session={row}
-          repo={repoOf(worktree, active)}
-          file={work === null ? active : null}
-          networkPicks={picks.networks}
-          taskPicks={picks.tasks}
-          sessionPicks={picks.sessions}
-          agent={shown.depth === 0 ? null : shown.title}
-          agentPicks={agentPicks(agents, onOpenAgent)}
-          filePicks={tabs.map((path) => ({
-            key: path,
-            label: path,
-            onPick: () => setActive(path),
-          }))}
-          onRevealRepo={() => update({ treeOpen: true })}
-          extra={
-            <>
-              <LoadNote note={loadNote} />
-              {row.ticket === null ? null : (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  render={<Link to="/tickets" search={{ ticket: row.ticket }} />}
-                >
-                  {row.ticket}
-                </Button>
-              )}
-              {pull === undefined || row.pullRequest === null ? null : (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  render={<a href={pull.url} target="_blank" rel="noreferrer" />}
-                >
-                  {row.pullRequest}
-                </Button>
-              )}
-              <Button size="xs" variant="ghost" onClick={() => openInChatView(threadRef)}>
-                Chat view
-              </Button>
-            </>
-          }
-        />
+        <h1 className="sr-only">{row.title}</h1>
+        {row.ticket === null ? null : (
+          <Button
+            size="xs"
+            variant="ghost"
+            render={<Link to="/tickets" search={{ ticket: row.ticket }} />}
+          >
+            {row.ticket}
+          </Button>
+        )}
+        {pull === undefined || row.pullRequest === null ? null : (
+          <Button
+            size="xs"
+            variant="ghost"
+            render={<a href={pull.url} target="_blank" rel="noreferrer" />}
+          >
+            {row.pullRequest}
+          </Button>
+        )}
+        <LoadNote note={loadNote} />
       </WorkspacePageHeader>
       <div className="flex min-h-0 flex-1">
         {drafts}
@@ -643,9 +560,6 @@ function IdeContent() {
     );
   const backendSessions = sessionsState.kind === "loaded" ? sessionsState.data : NO_SESSIONS;
 
-  const projectTitles = new Map(
-    projects.map((project) => [`${project.environmentId}:${project.id}`, project.title]),
-  );
   const projectRoots = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project.workspaceRoot]),
   );
@@ -655,21 +569,12 @@ function IdeContent() {
     threads,
     threadKey: (thread: EnvironmentThreadShell) =>
       scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-    projectTitle: (thread: EnvironmentThreadShell) =>
-      projectTitles.get(projectKey(thread)) ?? "Other",
     sessions: sessionsByThread(backendSessions),
     board,
   };
   const rows = sessionRows(inputs);
-  const byNetwork = groupSessions(rows, inputs);
   const opened = openedSession(inputs, rows, search.env, search.thread);
   const agents = useIdeAgents(opened?.row ?? null);
-
-  const select = (row: SessionRow) =>
-    void navigate({
-      to: IDE_PATH,
-      search: { env: row.thread.environmentId, thread: row.thread.id },
-    });
 
   const openAgent = (agent: IdeAgent) => {
     if (opened === null) return;
@@ -774,9 +679,6 @@ function IdeContent() {
       folder: shell === undefined ? null : folderOf(shell),
     };
   });
-  const networkGroup = byNetwork.find((group) =>
-    group.blocks.some((block) => block.rows.some((candidate) => candidate.key === row.key)),
-  );
 
   return (
     <SessionWorkspace
@@ -784,9 +686,6 @@ function IdeContent() {
       row={row}
       thread={thread}
       folder={folder}
-      task={findTaskIn(board, row.backend?.taskId)}
-      network={networkGroup?.label ?? inputs.projectTitle(row.thread)}
-      picks={picksFrom(byNetwork, select)}
       agents={agents}
       shown={shown}
       liveAgents={liveAgents}

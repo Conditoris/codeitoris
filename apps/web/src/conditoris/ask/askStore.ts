@@ -1,9 +1,11 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
 import type { AskAnswerView } from "@conditoris/client/ask";
 import { create } from "zustand";
 
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { askApi } from "./askApi";
-import { type AskProblem, askProblem } from "./askModel";
+import { type AskProblem, askProblem, notesUnavailable } from "./askModel";
+import { type CodeSearch, notesAnswered } from "./codeSearchModel";
 
 /** The project choice that asks about every project the member can view. */
 export const ALL_PROJECTS = "all";
@@ -12,6 +14,7 @@ export type AskResult =
   | { readonly kind: "idle" }
   | { readonly kind: "asking" }
   | { readonly kind: "answered"; readonly answer: AskAnswerView }
+  | { readonly kind: "code"; readonly search: CodeSearch }
   | { readonly kind: "failed"; readonly problem: AskProblem };
 
 interface AskState {
@@ -24,8 +27,28 @@ interface AskState {
   readonly pickedProject: string | null;
   readonly pickProject: (project: string) => void;
   readonly result: AskResult;
+  /** Asks the team's notes, and looks in the code when they don't have the answer. */
   readonly ask: (project: string) => void;
+  readonly searchCode: (project: string) => void;
 }
+
+/** Looks for the answer in the code, reporting each step. It reports failures, never throws. */
+export type CodeSearchRun = (
+  question: string,
+  project: string | null,
+  report: (search: CodeSearch) => void,
+) => Promise<void>;
+
+let codeSearch: CodeSearchRun | null = null;
+
+export function registerCodeSearch(run: CodeSearchRun): () => void {
+  codeSearch = run;
+  return () => {
+    if (codeSearch === run) codeSearch = null;
+  };
+}
+
+const namedProject = (project: string) => (project === ALL_PROJECTS ? null : project);
 
 /**
  * The question and its answer. The header field and the dialog both show them, and they outlive
@@ -33,6 +56,24 @@ interface AskState {
  */
 export const useAskStore = create<AskState>()((set, get) => {
   let generation = 0;
+  const begin = (result: AskResult) => {
+    const current = ++generation;
+    set({ result });
+    return (next: AskResult) => {
+      if (current === generation) set({ result: next });
+    };
+  };
+  const searchCode = (project: string) => {
+    const question = get().question.trim();
+    if (question === "") return;
+    const settle = begin({ kind: "code", search: { kind: "starting", step: "Starting" } });
+    const report = (search: CodeSearch) => settle({ kind: "code", search });
+    if (codeSearch === null) {
+      report({ kind: "failed", message: "This window can't start an agent." });
+      return;
+    }
+    void codeSearch(question, namedProject(project), report);
+  };
   return {
     dialogOpen: false,
     setDialogOpen: (dialogOpen) => set({ dialogOpen }),
@@ -47,20 +88,22 @@ export const useAskStore = create<AskState>()((set, get) => {
     ask: (project) => {
       const question = get().question.trim();
       if (question === "" || get().result.kind === "asking") return;
-      const current = ++generation;
-      const settle = (result: AskResult) => {
-        if (current === generation) set({ result });
+      const settle = begin({ kind: "asking" });
+      const asked = generation;
+      const searchInstead = () => {
+        if (asked === generation) searchCode(project);
       };
-      set({ result: { kind: "asking" } });
-      askApi.ask(project === ALL_PROJECTS ? { question } : { question, project }).then(
-        (answer) => settle({ kind: "answered", answer }),
+      const named = namedProject(project);
+      askApi.ask(named === null ? { question } : { question, project: named }).then(
+        (answer) =>
+          notesAnswered(answer) ? settle({ kind: "answered", answer }) : searchInstead(),
         (error: unknown) =>
-          settle({
-            kind: "failed",
-            problem: askProblem(error, project === ALL_PROJECTS ? null : project),
-          }),
+          notesUnavailable(error, named)
+            ? searchInstead()
+            : settle({ kind: "failed", problem: askProblem(error) }),
       );
     },
+    searchCode,
   };
 });
 

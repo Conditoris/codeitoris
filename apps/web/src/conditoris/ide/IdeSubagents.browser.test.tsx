@@ -133,21 +133,20 @@ it("says why tasks are missing when the backend cannot list sessions", async () 
   }
 });
 
-it("opens a session's subagent in the IDE from the header's agent picker", async () => {
+it("opens a session's subagent in the IDE from the agent list", async () => {
   await using ide = await openIde([parent, subagent]);
   const { router } = ide;
 
   await page.getByText(parent.title, { exact: true }).first().click();
-  await page.getByRole("button", { name: "Agent: Main agent" }).click();
-  await page.getByRole("menuitem", { name: /Search the repo/ }).click();
+  const agents = page.getByRole("region", { name: "Agents" });
+  await agents.getByRole("button", { name: /Search the repo/ }).click();
 
   await vi.waitFor(() =>
     expect(router.state.location.search).toMatchObject({ thread: subagent.id }),
   );
   await expect
-    .element(page.getByRole("button", { name: `Session: ${parent.title}` }))
-    .toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Agent: Search the repo" })).toBeVisible();
+    .element(page.getByRole("heading", { name: parent.title, exact: true }))
+    .toBeInTheDocument();
   const drawer = page.getByRole("region", { name: "Session drawer" });
   await expect.element(drawer.getByText(/Answer 0 for ide-subagent/).last()).toBeInTheDocument();
 });

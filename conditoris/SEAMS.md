@@ -320,15 +320,20 @@ with the shortcut `mod+/`, because upstream binds `mod+k` to the command palette
 focuses the field, or opens the dialog where there is none. It is not one of upstream's keybinding
 commands, so the fork patches no keybinding files and Settings does not list it.
 
-Beside it, every page header shows the inbox: the questions and handoffs waiting on the person,
-from the board's `waiting` list, with questions answerable in place. While something waits, the
-trigger says what, so it is the page's banner too. Pending actions, lease extensions and
-second-confirmer waits join it once the backend has routes for them.
+The backend answers from the team's notes and says whether they held the answer. When they didn't,
+or the backend has no key or budget left, `useCodeSearch` starts an agent: `POST /v1/route` names the
+project and repositories, a missing server project is set up, and the agent runs in new worktrees
+as a chat of its own, on the settings a new chat there would have. The bar shows what that chat last
+said. A question that fits no single project asks for one. A question that looks like it holds a
+secret never reaches an agent.
 
-| File                                              | Why                                          | Patch                                                                                                                             |
-| ------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/components/WorkspacePageHeader.tsx` | Every page but a chat draws its header here. | Renders `<HeaderActions />` (`apps/web/src/conditoris/HeaderActions.tsx`: the inbox and the ask bar) after the header's children. |
-| `apps/web/src/components/chat/ChatHeader.tsx`     | A chat draws its own header.                 | Renders `<HeaderActions />` after the guest share indicator.                                                                      |
+The sidebar's Inbox lists the questions, handoffs, lease extensions and actions waiting on the
+person, answerable in place.
+
+| File                                              | Why                                          | Patch                                                                                                                      |
+| ------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/WorkspacePageHeader.tsx` | Every page but a chat draws its header here. | Wraps the header's children in `<HeaderActions>` (`apps/web/src/conditoris/HeaderActions.tsx`), which centres the ask bar. |
+| `apps/web/src/components/chat/ChatHeader.tsx`     | A chat draws its own header.                 | Wraps the thread's breadcrumb and guest share indicator in `<HeaderActions>`.                                              |
 
 ## Reviews
 
@@ -346,8 +351,9 @@ and `navigateToThread` opens a picked thread on the IDE page while that page is 
 Sessions open on the IDE page by default, wherever they are opened from: the sidebar, a
 notification, the command palette, a link. Every one of those navigates to upstream's chat thread
 route, so that route sends the thread on. A setting on the Codeitoris page keeps sessions in the
-chat view instead, and the IDE header's "Chat view" button opens one there with history state
-that the route leaves alone. `OpenInIdeButton` in a chat's header goes the other way.
+chat view instead. The IDE page has no button for it, and opens it only for what it can't show, such
+as a diff, with history state that the route leaves alone. `OpenInIdeButton` in a chat's header goes
+back.
 
 | File                                                     | Why                                                                                                                        | Patch                                                                                                                                                                                                                                               |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -394,7 +400,6 @@ never to keys typed into a field, the composer or a terminal. Where its keys col
 | Ctrl+E         | Recent Files             | The browser's address bar search                          | The page                                         |
 | Ctrl+F4        | Close Tab                | The browser closing its tab, which a page cannot block    | The page in the desktop app                      |
 | Alt+Left/Right | Select previous/next tab | The browser's back and forward                            | The page while two or more files are open        |
-| Alt+Home       | Jump to Navigation Bar   | The browser's home page                                   | The page                                         |
 | Escape         | Focus Editor             | Closing menus and dialogs                                 | Upstream, except in the tree                     |
 | Ctrl+B         | Go to Declaration        | Upstream's sidebar toggle                                 | The code view while it has focus, else upstream  |
 | Ctrl+N         | Go to Class              | Upstream's new chat                                       | Upstream until the symbol index exists           |
@@ -521,13 +526,13 @@ bundle never carries it.
 
 Files outside the state and deploy folders that this feature changes:
 
-| File                                            | Why                                                                                                   | Patch                                                                                                                                                                                                                        |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/routeTree.gen.ts`                 | TanStack Router lists the state and deploy routes.                                                    | Generated.                                                                                                                                                                                                                   |
-| `apps/web/src/conditoris/ConditorisNav.tsx`     | The sidebar needs the State entry.                                                                    | Renders `StateNavItem`, which counts the actions waiting for the member.                                                                                                                                                     |
-| `apps/web/src/conditoris/inbox/InboxButton.tsx` | Pending actions belong in the inbox and its banner.                                                   | Polls the pending actions store and renders `InboxActions` above the other items.                                                                                                                                            |
-| `apps/web/src/conditoris/inbox/inboxModel.ts`   | The banner line counts actions to confirm.                                                            | `waitingLine` takes an `actions` count and names it first.                                                                                                                                                                   |
-| `apps/web/src/components/ChatView.tsx`          | A message to the deploy agent is sent, not left in a new chat's composer, and only the chat can send. | Names upstream's idle check for the work-locally resend `draftSendIdle` and passes it to `useSendWhenOpened` (`apps/web/src/conditoris/chatStart/sendWhenOpened.ts`), which sends a draft that `sendWhenOpened` marked once. |
+| File                                             | Why                                                                                                   | Patch                                                                                                                                                                                                                        |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/routeTree.gen.ts`                  | TanStack Router lists the state and deploy routes.                                                    | Generated.                                                                                                                                                                                                                   |
+| `apps/web/src/conditoris/ConditorisNav.tsx`      | The sidebar needs the State entry.                                                                    | Renders `StateNavItem`, which counts the actions waiting for the member.                                                                                                                                                     |
+| `apps/web/src/conditoris/inbox/InboxNavItem.tsx` | Pending actions belong in the inbox and its banner.                                                   | Polls the pending actions store and renders `InboxActions` above the other items.                                                                                                                                            |
+| `apps/web/src/conditoris/inbox/inboxModel.ts`    | The banner line counts actions to confirm.                                                            | `waitingLine` takes an `actions` count and names it first.                                                                                                                                                                   |
+| `apps/web/src/components/ChatView.tsx`           | A message to the deploy agent is sent, not left in a new chat's composer, and only the chat can send. | Names upstream's idle check for the work-locally resend `draftSendIdle` and passes it to `useSendWhenOpened` (`apps/web/src/conditoris/chatStart/sendWhenOpened.ts`), which sends a draft that `sendWhenOpened` marked once. |
 
 ## Hotfix
 

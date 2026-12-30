@@ -7,9 +7,16 @@ import { render } from "../../../test/render";
 import { useBoardStore } from "../board/boardStore";
 import { useCodeitorisStatusStore } from "../codeitorisStatusStore";
 import { useMyLeasesStore } from "../devservers/myLeasesStore";
-import { InboxButton } from "./InboxButton";
+import { SidebarProvider } from "~/components/ui/sidebar";
+import { InboxNavItem } from "./InboxNavItem";
 
-describe("inbox button", () => {
+const inbox = (
+  <SidebarProvider>
+    <InboxNavItem />
+  </SidebarProvider>
+);
+
+describe("inbox entry", () => {
   it("names what waits and lists it", async () => {
     useCodeitorisStatusStore.setState({
       status: { account: { state: "signed-in" } } as unknown as CodeitorisStatus,
@@ -30,9 +37,9 @@ describe("inbox button", () => {
         team: [],
       },
     });
-    await using _screen = await render(<InboxButton />);
+    await using _screen = await render(inbox);
     const trigger = page.getByRole("button", { name: "Inbox: 1 question waiting on you" });
-    await expect.element(trigger).toBeVisible();
+    await expect.element(trigger).toHaveTextContent("Inbox1");
     await trigger.click();
     await expect.element(page.getByText("Which branch should I use?")).toBeVisible();
     await expect.element(page.getByRole("textbox", { name: "Answer Ada's agent" })).toBeVisible();
@@ -63,7 +70,7 @@ describe("inbox button with a lease near its cap", () => {
         queued: [],
       },
     });
-    await using _screen = await render(<InboxButton />);
+    await using _screen = await render(inbox);
     await page.getByRole("button", { name: "Inbox: 1 lease extension waiting on you" }).click();
     await expect
       .element(page.getByText(/Your lease on dev-3 reaches its 2-hour cap/))
@@ -88,7 +95,7 @@ describe("inbox button without a list", () => {
   it("says it is loading before the board arrives", async () => {
     signIn(true);
     useBoardStore.setState({ board: null, loadError: null });
-    await using _screen = await render(<InboxButton />);
+    await using _screen = await render(inbox);
     await page.getByRole("button", { name: "Inbox, nothing waiting" }).click();
     await expect.element(page.getByText("Loading what waits on you.")).toBeVisible();
     await expect.element(page.getByText(/Nothing right now/)).not.toBeInTheDocument();
@@ -97,7 +104,7 @@ describe("inbox button without a list", () => {
   it("says the backend is unreachable instead of claiming nothing waits", async () => {
     signIn(false);
     useBoardStore.setState({ board: null, loadError: null });
-    await using _screen = await render(<InboxButton />);
+    await using _screen = await render(inbox);
     await page.getByRole("button", { name: "Inbox, nothing waiting" }).click();
     await expect.element(page.getByText(/can't reach your team's backend/)).toBeVisible();
     await expect.element(page.getByText(/Nothing right now/)).not.toBeInTheDocument();
@@ -106,7 +113,7 @@ describe("inbox button without a list", () => {
   it("marks a list that may be out of date", async () => {
     signIn(false);
     useBoardStore.setState({ board: { waiting: [], mine: [], team: [] }, loadError: null });
-    await using _screen = await render(<InboxButton />);
+    await using _screen = await render(inbox);
     await page.getByRole("button", { name: "Inbox, nothing waiting" }).click();
     await expect.element(page.getByText(/may be out of date/)).toBeVisible();
   });

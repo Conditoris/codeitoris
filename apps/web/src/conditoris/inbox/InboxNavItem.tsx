@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/components/ui/popover";
+import { SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 
 import { useBoardStore } from "../board/boardStore";
 import { QuestionRow } from "../board/QuestionRow";
@@ -19,10 +20,10 @@ import { useMyLeasesPolling, useMyLeasesStore } from "../devservers/myLeasesStor
 import { inboxOrder, inboxState, waitingLine } from "./inboxModel";
 
 /**
- * The inbox in every page header: what waits on the person, answerable without leaving the page.
- * With something waiting, the trigger says what, so it works as the page's banner too.
+ * The inbox in the sidebar: what waits on the person, answerable without leaving the page. The
+ * count covers questions, handoffs, lease extensions and actions to confirm.
  */
-export function InboxButton() {
+export function InboxNavItem() {
   const navigate = useNavigate();
   const signedIn = useCodeitorisStatusStore((state) => state.status?.account.state === "signed-in");
   const board = useBoardStore((state) => state.board);
@@ -44,29 +45,24 @@ export function InboxButton() {
   const line = waitingLine(waiting, extensions.length, toConfirm.length);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="shrink-0"
-            aria-label={line === null ? "Inbox, nothing waiting" : `Inbox: ${line}`}
-          />
-        }
-      >
-        <InboxIcon aria-hidden />
-        {line === null ? (
-          <span className="max-md:sr-only">Inbox</span>
-        ) : (
-          <>
-            <span className="max-lg:hidden">{line}</span>
-            <Badge variant="warning" className="lg:hidden">
-              {waiting.length + extensions.length + toConfirm.length}
-            </Badge>
-          </>
-        )}
-      </PopoverTrigger>
-      <PopoverPopup align="end" className="w-[min(28rem,calc(100vw-2rem))]">
+      <SidebarMenuItem>
+        <PopoverTrigger
+          render={
+            <SidebarMenuButton
+              isActive={open}
+              aria-label={line === null ? "Inbox, nothing waiting" : `Inbox: ${line}`}
+              title={line ?? undefined}
+            />
+          }
+        >
+          <InboxIcon aria-hidden />
+          <span className="min-w-0 flex-1 truncate text-start">Inbox</span>
+          {line === null ? null : (
+            <Badge variant="warning">{waiting.length + extensions.length + toConfirm.length}</Badge>
+          )}
+        </PopoverTrigger>
+      </SidebarMenuItem>
+      <PopoverPopup side="right" align="start" className="w-[min(28rem,calc(100vw-2rem))]">
         <PopoverTitle>Waiting on you</PopoverTitle>
         <InboxActions
           waiting={toConfirm}

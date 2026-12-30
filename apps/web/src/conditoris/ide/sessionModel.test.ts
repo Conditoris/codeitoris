@@ -2,14 +2,7 @@ import type { AgentSessionView, BoardView, TaskRowView } from "@conditoris/clien
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  groupSessions,
-  openedSession,
-  type SessionInputs,
-  sessionRows,
-  sessionsByThread,
-  sessionStates,
-} from "./sessionModel";
+import { openedSession, type SessionInputs, sessionRows, sessionsByThread } from "./sessionModel";
 
 const thread = (id: string, extra: Partial<EnvironmentThreadShell> = {}) =>
   ({
@@ -69,39 +62,8 @@ const inputs = (
 ): SessionInputs => ({
   threads,
   threadKey: (shell) => `env:${shell.id}`,
-  projectTitle: () => "Local project",
   sessions: sessionsByThread(sessions),
   board,
-});
-
-describe("session states", () => {
-  it("puts waiting on you before a failing check and work", () => {
-    const shell = thread("t1", {
-      hasPendingUserInput: true,
-      runtime: { status: "running" } as never,
-      pullRequests: [
-        { repository: "acme/api", number: 7, snapshot: { checksState: "failing" } } as never,
-      ],
-    });
-    const states = sessionStates(shell, null, []);
-    expect(states.map((state) => state.kind)).toEqual(["waiting", "failing", "working"]);
-    expect(states[1]!.label).toBe("Check failing: api#7");
-  });
-
-  it("counts a handoff waiting on the member's session as waiting", () => {
-    const states = sessionStates(thread("t1"), session("s1", "t1"), [
-      {
-        kind: "handoff",
-        id: "h1",
-        taskId: "k1",
-        taskTitle: "K",
-        from: "Bo",
-        text: "",
-        sessionId: "s1",
-      },
-    ]);
-    expect(states.map((state) => state.kind)).toEqual(["waiting"]);
-  });
 });
 
 describe("session rows", () => {
@@ -127,16 +89,18 @@ describe("session rows", () => {
     expect(rows.map((row) => row.thread.id)).toEqual(["t1"]);
   });
 
-  it("groups sessions by network under their tasks", () => {
-    const board: BoardView = { waiting: [], mine: [task("k1")], team: [] };
+  it("takes a session's ticket from its task", () => {
+    const board: BoardView = {
+      waiting: [],
+      mine: [task("k1", { tickets: ["ABC-1"] as never })],
+      team: [],
+    };
     const shared = inputs(
       [thread("t1"), thread("t2")],
       [session("s1", "t1", { taskId: "k1" })],
       board,
     );
-    const groups = groupSessions(sessionRows(shared), shared);
-    expect(groups.map((group) => group.label)).toEqual(["Alpha", "Local project"]);
-    expect(groups[0]!.blocks[0]!.task?.id).toBe("k1");
+    expect(sessionRows(shared).map((row) => row.ticket)).toEqual(["ABC-1", null]);
   });
 });
 

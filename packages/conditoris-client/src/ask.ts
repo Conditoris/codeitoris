@@ -27,6 +27,8 @@ export type AskSourceView = typeof AskSourceView.Type;
 export const AskAnswerView = Schema.Struct({
   question: Schema.String,
   answer: Schema.String,
+  /** False when nothing the backend knows fully answers it. Missing from an older backend. */
+  answered: optional(Schema.Boolean),
   sources: Schema.Array(AskSourceView),
   project: optional(Schema.String),
   /** The first prompt for "Continue in a new chat", and the project it opens in. */
@@ -39,3 +41,4 @@ export const ASK_OFF = "ask.off";
 export const ASK_SPEND_CAP = "ask.spend-cap";
 export const ASK_MODEL_FAILED = "ask.model-failed";
 export const ASK_SECRET = "ask.secret";
+export const ASK_TOO_LONG = "ask.too-long";

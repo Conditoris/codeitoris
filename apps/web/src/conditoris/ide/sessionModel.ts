@@ -1,22 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork copy stays English so the fork never patches upstream's translation catalogs. */
-import type {
-  AgentSessionView,
-  BoardView,
-  TaskRowView,
-  WaitingView,
-} from "@conditoris/client/board";
+import type { AgentSessionView, BoardView } from "@conditoris/client/board";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { isListedThreadLineage } from "@t3tools/contracts";
-
-import { SHARED_CODE } from "../serverProjects/serverName";
-
-/** What a session can say about itself, most urgent first. */
-type SessionStateKind = "waiting" | "failing" | "testing" | "working";
-
-interface SessionState {
-  readonly kind: SessionStateKind;
-  readonly label: string;
-}
 
 export interface SessionRow {
   /** The thread's scoped key, which the page selects by. */
@@ -24,20 +9,8 @@ export interface SessionRow {
   readonly thread: EnvironmentThreadShell;
   readonly title: string;
   readonly backend: AgentSessionView | null;
-  readonly states: ReadonlyArray<SessionState>;
   readonly ticket: string | null;
   readonly pullRequest: string | null;
-}
-
-interface TaskBlock {
-  readonly task: TaskRowView | null;
-  readonly rows: ReadonlyArray<SessionRow>;
-}
-
-export interface SessionGroup {
-  readonly key: string;
-  readonly label: string;
-  readonly blocks: ReadonlyArray<TaskBlock>;
 }
 
 const MAX_UNTASKED = 30;
@@ -48,39 +21,6 @@ function threadPullRequest(thread: EnvironmentThreadShell) {
 
 const pullRequestName = (link: { readonly repository: string; readonly number: number }) =>
   `${link.repository.split("/").at(-1)}#${link.number}`;
-
-/** Every state that applies to the session, most urgent first. */
-export function sessionStates(
-  thread: EnvironmentThreadShell,
-  backend: AgentSessionView | null,
-  waiting: ReadonlyArray<WaitingView>,
-): ReadonlyArray<SessionState> {
-  const states: SessionState[] = [];
-  const handoff = backend !== null && waiting.some((item) => item.sessionId === backend.id);
-  if (
-    thread.hasPendingApprovals ||
-    thread.hasPendingUserInput ||
-    backend?.status === "waiting_on_user" ||
-    handoff
-  ) {
-    states.push({ kind: "waiting", label: "Waiting on you" });
-  }
-  const failing = thread.pullRequests.find((link) => link.snapshot?.checksState === "failing");
-  if (failing !== undefined) {
-    states.push({ kind: "failing", label: `Check failing: ${pullRequestName(failing)}` });
-  }
-  if (backend?.status === "testing") {
-    states.push({ kind: "testing", label: "Testing on a dev server" });
-  }
-  const running =
-    thread.runtime?.status === "running" ||
-    thread.runtime?.status === "starting" ||
-    thread.runtime?.status === "preparing";
-  if (running || backend?.status === "working") {
-    states.push({ kind: "working", label: "Working" });
-  }
-  return states;
-}
 
 /** The thread each of the viewer's backend sessions is, by thread id. */
 export function sessionsByThread(
@@ -93,7 +33,7 @@ export function sessionsByThread(
   );
 }
 
-export function findTaskIn(board: BoardView | null, taskId: string | null | undefined) {
+function findTaskIn(board: BoardView | null, taskId: string | null | undefined) {
   if (board === null || taskId == null) return null;
   return (
     board.mine.find((task) => task.id === taskId) ??
@@ -105,7 +45,6 @@ export function findTaskIn(board: BoardView | null, taskId: string | null | unde
 export interface SessionInputs {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly threadKey: (thread: EnvironmentThreadShell) => string;
-  readonly projectTitle: (thread: EnvironmentThreadShell) => string;
   readonly sessions: ReadonlyMap<string, AgentSessionView>;
   readonly board: BoardView | null;
 }
@@ -122,16 +61,12 @@ function sessionRow(thread: EnvironmentThreadShell, inputs: SessionInputs): Sess
     thread,
     title: thread.title.trim() === "" ? "Untitled session" : thread.title,
     backend,
-    states: sessionStates(thread, backend, inputs.board?.waiting ?? []),
     ticket: task?.tickets[0] ?? null,
     pullRequest: link === null ? null : pullRequestName(link),
   };
 }
 
-/**
- * The viewer's sessions for the header's pickers: every thread with a backend session, then the
- * most recent others.
- */
+/** The viewer's sessions: every thread with a backend session, then the most recent others. */
 export function sessionRows(inputs: SessionInputs): ReadonlyArray<SessionRow> {
   const live = inputs.threads.filter(
     (thread) => isLive(thread) && isListedThreadLineage(thread.lineage),
@@ -185,41 +120,4 @@ export function openedSession(
   if (!isLive(session) || !isListedThreadLineage(session.lineage)) return null;
   const key = inputs.threadKey(session);
   return { row: rows.find((row) => row.key === key) ?? sessionRow(session, inputs), thread };
-}
-
-function groupOf(
-  task: TaskRowView | null,
-  projectTitle: string,
-): { readonly key: string; readonly label: string } {
-  if (task?.project === "global") return { key: "global", label: SHARED_CODE };
-  if (task?.network != null) return { key: `network:${task.network}`, label: task.network };
-  return { key: `project:${projectTitle}`, label: projectTitle };
-}
-
-/** Rows grouped by network, and inside each network under their tasks. */
-export function groupSessions(
-  rows: ReadonlyArray<SessionRow>,
-  inputs: Pick<SessionInputs, "board" | "projectTitle">,
-): ReadonlyArray<SessionGroup> {
-  const groups = new Map<string, { label: string; blocks: Map<string, SessionRow[]> }>();
-  const tasks = new Map<string, TaskRowView | null>();
-  for (const row of rows) {
-    const task = findTaskIn(inputs.board, row.backend?.taskId);
-    const { key, label } = groupOf(task, inputs.projectTitle(row.thread));
-    const group = groups.get(key) ?? { label, blocks: new Map() };
-    groups.set(key, group);
-    const blockKey = task?.id ?? `~${row.key}`;
-    tasks.set(blockKey, task);
-    group.blocks.set(blockKey, [...(group.blocks.get(blockKey) ?? []), row]);
-  }
-  return [...groups.entries()]
-    .toSorted(([a], [b]) => a.localeCompare(b))
-    .map(([key, group]) => ({
-      key,
-      label: group.label,
-      blocks: [...group.blocks.entries()].map(([blockKey, blockRows]) => ({
-        task: tasks.get(blockKey) ?? null,
-        rows: blockRows,
-      })),
-    }));
 }

@@ -9,8 +9,7 @@ export type IdeAction =
   | "closeTab"
   | "previousTab"
   | "nextTab"
-  | "focusEditor"
-  | "focusNavigationBar";
+  | "focusEditor";
 
 /** Which side a shortcut goes to when IntelliJ's meaning and another one meet on the page. */
 export type Winner = "page" | "upstream" | "browser";
@@ -131,14 +130,6 @@ export const IDE_KEYMAP: ReadonlyArray<IdeBinding> = [
       with: "closing menus and dialogs; it moves focus only from the tree",
       winner: "upstream",
     },
-  },
-  {
-    action: "focusNavigationBar",
-    intellij: "Jump to Navigation Bar",
-    shortcut: "Alt+Home",
-    alt: true,
-    code: "Home",
-    collision: { with: "the browser's home page", winner: "page" },
   },
   {
     action: null,

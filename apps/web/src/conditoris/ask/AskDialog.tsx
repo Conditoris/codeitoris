@@ -26,6 +26,7 @@ import {
 import { useAskShortcut } from "./askShortcut";
 import { useAskStore } from "./askStore";
 import { useAskForm } from "./useAskForm";
+import { useCodeSearch } from "./useCodeSearch";
 
 function AskForm({
   inputRef,
@@ -105,12 +106,13 @@ function AskBody({
 }
 
 /**
- * The ask dialog: a quick question about any project the member can view, answered from memory,
- * the catalogue and the state briefs without starting a session. It stands in for the header's ask
- * field where there is no room for one. Mounted once, with the shortcut for both.
+ * The ask dialog: a quick question about any project the member can view, answered from the team's
+ * notes, or by an agent that looks in the code. It stands in for the header's ask field where there
+ * is no room for one. Mounted once, with the shortcut and the code search for both.
  */
 export function AskDialog() {
   useAskShortcut();
+  useCodeSearch();
   const open = useAskStore((state) => state.dialogOpen);
   const setOpen = useAskStore((state) => state.setDialogOpen);
   const inputRef = useRef<HTMLInputElement>(null);
