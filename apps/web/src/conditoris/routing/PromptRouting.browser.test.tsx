@@ -221,7 +221,7 @@ function Harness() {
 
 function reset() {
   state.servers = [
-    { ...GLOBAL, repos: [{ name: "acme/claims" }, { name: "acme/core" }] },
+    { ...GLOBAL, repos: [{ name: "acme/claims" }, { name: "acme/core" }, { name: "acme/shops" }] },
     { ...ALPHA, repos: [{ name: "acme/alpha-core" }] },
   ];
   state.projects = [globalProject];
@@ -370,6 +370,28 @@ describe("prompt routing on the start screen", () => {
       },
     ]);
     expect(state.joinOnOpen).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { where: "in the project's folder", projects: [globalProject], moved: ["Global"] },
+    { where: "where the draft is when the project isn't here", projects: [], moved: [] },
+  ])("sends work that needs no code $where, setting nothing up", async ({ projects, moved }) => {
+    reset();
+    state.projects = projects;
+    state.route.mockResolvedValue(answer("global", "Global", [], { needsCode: false }));
+    await using _screen = await show();
+    await send();
+    await vi.waitFor(() => expect(sentCount()).toBe(1));
+    expect(state.setUp).not.toHaveBeenCalled();
+    expect(state.moved).toEqual(moved);
+    expect(state.contexts).toEqual([
+      {
+        envMode: "local",
+        workspaceExplicit: true,
+        worktreePath: null,
+        worktreeRepositories: null,
+      },
+    ]);
   });
 
   it("asks between the top two projects, then sets up the one picked unasked and sends", async () => {

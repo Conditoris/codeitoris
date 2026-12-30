@@ -7,6 +7,7 @@ import {
   type LocalProject,
   repoFolders,
   serverProjectFor,
+  shortRepoName,
 } from "../serverProjects/serverProjectsModel";
 import { serverDisplayName } from "../serverProjects/serverName";
 
@@ -23,6 +24,8 @@ export interface Destination {
   readonly repos: ReadonlyArray<string>;
   /** The task the new thread's session joins, or null for a task of its own. */
   readonly taskId: string | null;
+  /** Set when the work touches no repository's files, so it needs no clone or worktree. */
+  readonly withoutCode?: true;
 }
 
 /** What the start screen does with the backend's answer. */
@@ -91,7 +94,10 @@ export function routeStep(view: RouteView): RouteStep {
       if (task === null || !task.canJoin) return { kind: "go", to: fresh };
       return { kind: "offer-join", task, join: taskDestination(task), own: fresh };
     case "new-task":
-      return { kind: "go", to: fresh };
+      return {
+        kind: "go",
+        to: view.needsCode === false ? { ...fresh, repos: [], withoutCode: true } : fresh,
+      };
     case "choose-project": {
       // More than two means nothing in the prompt matched, so no two of them are likelier.
       if (view.choices.length > 2) return { kind: "ask" };
@@ -139,6 +145,34 @@ export type Placement<P> =
   | { readonly kind: "unknown"; readonly name: string };
 
 /**
+ * `repos` as the catalogue names them. Agents write a task's repositories themselves and get owners
+ * wrong, so a name with another owner becomes the one catalogue repository called that. One that is
+ * neither in the catalogue nor in `held` is left out, since there is nothing to clone.
+ */
+function knownRepos(
+  repos: ReadonlyArray<string>,
+  servers: ReadonlyArray<ProjectView>,
+  held: ReadonlyMap<string, string>,
+): ReadonlyArray<string> {
+  const catalogue = new Map(
+    servers.flatMap((server) => server.repos.map(({ name }) => [name.toLowerCase(), name])),
+  );
+  const known = new Map<string, string>();
+  for (const repo of repos) {
+    const key = repo.toLowerCase();
+    if (catalogue.has(key) || held.has(key)) {
+      known.set(key, repo);
+      continue;
+    }
+    const short = shortRepoName(key);
+    const namesakes = [...catalogue].filter(([name]) => shortRepoName(name) === short);
+    const [only] = namesakes;
+    if (only !== undefined && namesakes.length === 1 && !known.has(only[0])) known.set(...only);
+  }
+  return [...known.values()];
+}
+
+/**
  * Where on this machine `to` goes. A task the person already has a worktree for here reuses it;
  * anything else gets new worktrees in its server project, for the repositories it names.
  */
@@ -170,12 +204,13 @@ export function placeOnMachine<P extends LocalProject>(
   const root = local.serverProjectsRoot;
   const project = serverProjectFor(server, local.projects, root);
   if (project === null || root === null) {
-    return { kind: "needs-setup", server, repos: to.repos };
+    return { kind: "needs-setup", server, repos: knownRepos(to.repos, local.servers, new Map()) };
   }
   const folders = repoFolders(project, local.folderRepos, root);
-  const paths = to.repos.map((repo) => folders.get(repo.toLowerCase()));
+  const repos = knownRepos(to.repos, local.servers, folders);
+  const paths = repos.map((repo) => folders.get(repo.toLowerCase()));
   if (paths.some((path) => path === undefined)) {
-    return { kind: "needs-setup", server, repos: to.repos };
+    return { kind: "needs-setup", server, repos };
   }
   return {
     kind: "ready",

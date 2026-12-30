@@ -83,7 +83,8 @@ describe("planSetup", () => {
       found: [],
       untrack: [],
       clone: [
-        { repo: "other/claims", path: "/p/Global/claims" },
+        // acme/claims already sits in /p/Global/claims.
+        { repo: "other/claims", path: "/p/Global/other-claims" },
         { repo: "acme/shops", path: "/p/Global/shops" },
       ],
     });

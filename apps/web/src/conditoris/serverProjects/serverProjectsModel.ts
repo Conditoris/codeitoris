@@ -155,8 +155,11 @@ export function planSetup(input: {
       continue;
     }
     const [owner = "", name = repo] = repo.split("/");
-    // Two owners can each have a repository of the same name.
-    const short = shortNames.has(lower(name)) ? `${owner}-${name}` : name;
+    // Two owners can each have a repository of the same name, here or already on disk.
+    const isTaken =
+      shortNames.has(lower(name)) ||
+      input.folderRepos.some((entry) => sameFolder(entry.folder, joinFolder(folder, name)));
+    const short = isTaken ? `${owner}-${name}` : name;
     shortNames.add(lower(short));
     clone.push({ repo, path: joinFolder(folder, short) });
   }
